@@ -237,7 +237,8 @@ private database and configuration backup first. Download and extract the
 in a temporary directory. Run its `scripts/update.sh` against the existing app:
 
 ```sh
-sh ./framebastion-km-vms-1.0.18/scripts/update.sh --app-dir /path/to/existing/km-vms \
+cd /path/to/existing/km-vms
+sh /path/to/extracted/framebastion-km-vms-1.0.18/scripts/update.sh \
   --github-repo kmishnev87/framebastion-km-vms --branch v1.0.18 --dry-run
 ```
 
