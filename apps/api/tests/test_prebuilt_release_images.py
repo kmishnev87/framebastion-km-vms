@@ -267,6 +267,40 @@ def test_preparer_never_publishes_in_build_only_mode_and_labels_the_exact_commit
         producer.push_digest("wrong-tag: digest: sha256:" + "9" * 64 + " size: 123\n", "registry/image:tag")
 
 
+@pytest.mark.parametrize(
+    "first_error, resolves, retries, expected_error",
+    [
+        ("unknown blob", True, 1, None),
+        ("unknown blob", False, 2, "unknown blob"),
+        ("503 Service Unavailable", True, 1, None),
+        ("denied: unknown blob", False, 0, "registry access denied"),
+        ("no such image", False, 0, "non-retryable"),
+    ],
+)
+def test_registry_push_retries_only_temporary_errors_for_the_same_image(
+    modules, first_error, resolves, retries, expected_error
+):
+    producer = _load("scripts/km-vms-prepare-release-images.py")
+    calls, pauses = [], []
+
+    def run(*args, capture=False):
+        calls.append(args)
+        assert capture
+        if len(calls) == 1 or not resolves:
+            raise subprocess.CalledProcessError(1, args, output="", stderr=first_error)
+        return "ref: digest: sha256:" + "b" * 64 + " size: 345\n"
+
+    kwargs = {"platform": "linux/arm64", "ref": "ghcr.io/example/recorder:ref", "run": run, "pause": pauses.append}
+    if expected_error:
+        with pytest.raises(ValueError, match=expected_error):
+            producer.push_platform(**kwargs)
+    else:
+        assert producer.push_platform(**kwargs) == "sha256:" + "b" * 64
+    assert len(calls) == retries + 1
+    assert set(calls) == {("docker", "image", "push", "--platform", "linux/arm64", "ghcr.io/example/recorder:ref")}
+    assert pauses == list(producer._PUSH_DELAYS[:retries])
+
+
 def test_update_discovery_ignores_tags_drafts_and_prereleases(monkeypatch):
     from app.services import update_check
 

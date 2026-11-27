@@ -8,13 +8,15 @@ import re
 import subprocess
 import tarfile
 import tempfile
+import time
 from pathlib import Path
 
 from km_vms_bridge import release_images as images
 
 
 def command(*args, capture=False):
-    return subprocess.run(args, check=True, text=True, stdout=subprocess.PIPE if capture else None).stdout
+    return subprocess.run(args, check=True, text=True, stdout=subprocess.PIPE if capture else None,
+                          stderr=subprocess.PIPE if capture else None).stdout
 
 
 def push_digest(output: str, tag: str) -> str:
@@ -23,6 +25,35 @@ def push_digest(output: str, tag: str) -> str:
     if len(matches) != 1:
         raise ValueError("Docker did not report exactly one manifest digest for the pushed tag.")
     return matches[0]
+
+
+_TRANSIENT_PUSH = re.compile(
+    r"unknown blob|manifest blob unknown|connection (?:reset|timed out)|TLS handshake timeout"
+    r"|unexpected EOF|\b(?:429|502|503|504)\b|i/o timeout",
+    re.IGNORECASE,
+)
+_PERMISSION_PUSH = re.compile(r"unauthorized|permission denied|denied:|\b(?:401|403)\b", re.IGNORECASE)
+_PUSH_DELAYS = (5, 15)
+
+
+def push_platform(*, platform: str, ref: str, run=command, pause=time.sleep) -> str:
+    """Retry a temporary registry failure on this same already-built platform image."""
+    for attempt in range(len(_PUSH_DELAYS) + 1):
+        try:
+            return push_digest(run("docker", "image", "push", "--platform", platform, ref, capture=True), ref)
+        except subprocess.CalledProcessError as exc:
+            diagnostic = "\n".join((exc.stderr or "", exc.stdout or ""))
+            transient = _TRANSIENT_PUSH.search(diagnostic)
+            if (_PERMISSION_PUSH.search(diagnostic) or not transient or attempt == len(_PUSH_DELAYS)):
+                # Avoid logging registry response URLs that can carry credentials.
+                reason = transient.group(0) if transient else "non-retryable Docker error"
+                if _PERMISSION_PUSH.search(diagnostic):
+                    reason = "registry access denied"
+                raise ValueError(f"Docker push failed for {ref}: {reason}.") from exc
+            delay = _PUSH_DELAYS[attempt]
+            print(f"Registry returned {transient.group(0)} for {ref}; retrying the upload in {delay}s.", flush=True)
+            pause(delay)
+    raise AssertionError("push retry did not terminate")
 
 
 def build_release(source: Path, *, commit: str, version: str, platform: str, publish: bool, run=command) -> dict:
@@ -46,7 +77,7 @@ def build_release(source: Path, *, commit: str, version: str, platform: str, pub
             pushed = f"{images.image_repo(role)}:{tag}"
             run("docker", "tag", image_id, pushed)
             # Export the platform manifest itself, not an index which may include attestations.
-            digest = push_digest(run("docker", "image", "push", "--platform", platform, pushed, capture=True), pushed)
+            digest = push_platform(platform=platform, ref=pushed, run=run)
             published[role] = {"manifest_digest": digest, "image_id": image_id}
             print(f"{role}: {digest}", flush=True)
     return published
