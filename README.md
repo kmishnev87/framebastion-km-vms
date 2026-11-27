@@ -6,7 +6,7 @@ Bring cameras from different manufacturers into one system on your NAS or Linux 
 
 [Install on your NAS](#quick-start) · [Download the Android APK](https://github.com/kmishnev87/framebastion-km-vms/releases/download/v1.0.15/km-vms-android-0.8.26.apk) · [Product overview](docs/OVERVIEW.md) · [Why KM VMS](#why-km-vms) · [Compatibility](#compatibility) · [Complete feature map](#complete-feature-map)
 
-![KM VMS web dashboard with Cameras, Recordings, Chronology, Live, and AI & Recording](https://raw.githubusercontent.com/kmishnev87/framebastion-km-vms/v1.0.15/docs/images/dashboard-en.png)
+![KM VMS web dashboard with Cameras, Recordings, Chronology, Live, and AI & Recording](./docs/images/dashboard-en.png)
 
 ## Why KM VMS
 
@@ -84,7 +84,7 @@ Use the **2×1 widget** to configure alerts, open Live, or jump to events from t
 
 Open **System Health** from Android settings. Beside the installed or available NAS or APK version, tap the icon to see its release notes.
 
-<img width="300" src="https://raw.githubusercontent.com/kmishnev87/framebastion-km-vms/v1.0.15/docs/images/android-home-en.jpg" alt="Native KM VMS Android home screen with access to live video, recordings, and camera events">
+<img width="300" src="./docs/images/android-home-en.jpg" alt="Native KM VMS Android home screen with access to live video, recordings, and camera events">
 
 ## Quick start
 
