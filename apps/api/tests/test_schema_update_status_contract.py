@@ -8,6 +8,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from sqlalchemy import create_engine, text
+from sqlalchemy.orm import Session
 
 from app.services import schema_update_control as control
 from app.services import schema_update_pipeline as pipeline
@@ -212,3 +214,24 @@ def test_terminal_does_not_publish_for_a_different_target_or_change_helper_statu
         ):
             pytest.fail("request must match the sealed target")
     assert excinfo.value.code == "terminal_request_target_mismatch"
+
+
+def test_terminal_schema_request_uses_the_verified_owner_and_real_actor_contract(tmp_path):
+    request, _journal, path = terminal_fixture(tmp_path)
+    sql = create_engine("sqlite://")
+    with Session(sql) as db:
+        db.execute(text("CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT, role TEXT, is_active BOOLEAN)"))
+        db.execute(text("INSERT INTO users VALUES (1, 'observer', 'observer', true), (5, 'retired', 'owner', false)"))
+        with pytest.raises(control.SchemaControlError, match="terminal_schema_owner_not_unique"):
+            pipeline.terminal_schema_owner(db)
+        db.execute(text("INSERT INTO users VALUES (12, 'local-owner', 'owner', true)"))
+        owner_id = pipeline.terminal_schema_owner(db)
+        assert owner_id == 12
+        enriched = bridge.terminal_request_with_owner(request, owner_id)
+        path.with_name("schema-update-request.json").write_text(json.dumps(enriched))
+        assert bridge.terminal_schema_request(tmp_path, REQUEST) == enriched
+        assert control.validate_update_request(enriched) == "historical"
+        assert control.actor_snapshot(db, enriched, installed_version="1.0.14") == (12, "local-owner", "owner")
+        db.execute(text("INSERT INTO users VALUES (19, 'other-owner', 'owner', true)"))
+        with pytest.raises(control.SchemaControlError, match="terminal_schema_owner_not_unique"):
+            pipeline.terminal_schema_owner(db)

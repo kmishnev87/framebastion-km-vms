@@ -2890,6 +2890,7 @@ def run_target_schema_preflight(
     *,
     engine: Any,
     previous_slot_id: str | None = None,
+    terminal_owner: bool = False,
 ) -> dict[str, Any]:
     with tempfile.TemporaryDirectory(
         prefix="km-vms-slot-schema-preflight-",
@@ -2913,6 +2914,7 @@ def run_target_schema_preflight(
                 "-m",
                 "app.services.schema_update_pipeline",
                 "--preflight",
+                *(["--terminal-owner"] if terminal_owner else []),
             ],
             timeout=900,
             error_code="schema_preflight_failed",
@@ -2974,6 +2976,11 @@ def run_target_schema_preflight(
             "schema_previous_runtime_incompatible",
             "Automatic application rollback is not compatible with the planned schema path.",
         )
+    terminal_schema_owner_id = summary.get("terminal_schema_owner_id")
+    if terminal_owner and migration_required and (
+        type(terminal_schema_owner_id) is not int or not 0 < terminal_schema_owner_id <= 2**63 - 1
+    ):
+        raise BridgeError("terminal_schema_owner_invalid", "Schema preflight did not identify a unique active owner.")
     required_protocol = compatibility.get("required_previous_runtime_protocol", 0)
     if type(required_protocol) is not int or required_protocol not in {0, 1}:
         raise BridgeError("schema_preflight_evidence_invalid", "Unknown schema runtime compatibility protocol.")
@@ -3005,6 +3012,7 @@ def run_target_schema_preflight(
         "source_schema_version": source_version,
         "target_schema_version": target_version,
         "compatibility_sha256": compatibility_sha256,
+        "terminal_schema_owner_id": terminal_schema_owner_id,
     }
 
 
@@ -3124,25 +3132,60 @@ def transition_journal(
         ) from exc
 
 
+def _terminal_schema_request_path(app_dir: Path) -> Path:
+    return app_dir / "data/update-control/schema-update-request.json"
+
+
 def terminal_schema_request(app_dir: Path, request_id: str) -> dict[str, Any] | None:
     """Only the normalized request authored by the trusted host terminal path."""
-    value = read_json_object(
-        app_dir / "data/update-control/schema-update-request.json", missing_ok=True,
-    )
+    value = read_json_object(_terminal_schema_request_path(app_dir), missing_ok=True)
     if value is None or value.get("request_id") != request_id:
         return None
+    source = value.get("source")
     if (
-        set(value) == {"schema_version", "request_id", "intent", "confirmed", "requested_at", "source"}
-        and type(value["schema_version"]) is int
-        and value["schema_version"] == 1
-        and value["intent"] == "apply_update"
-        and value["confirmed"] is True
-        and type(value["requested_at"]) is str
-        and type(value["source"]) is dict
-        and set(value["source"]) == {"commit", "version"}
+        type(value.get("schema_version")) is not int or value["schema_version"] != 1
+        or value.get("intent") != "apply_update" or value.get("confirmed") is not True
+        or type(value.get("requested_at")) is not str or type(source) is not dict
+    ):
+        return None
+    basic = {"schema_version", "request_id", "intent", "confirmed", "requested_at", "source"}
+    if set(value) == basic and set(source) == {"commit", "version"}:
+        return value
+    actor = value.get("requested_by")
+    if (
+        set(value) == basic | {"requested_by", "preflight_required", "status_path"}
+        and type(actor) is dict and set(actor) == {"user_id", "role"}
+        and type(actor["user_id"]) is int and actor["user_id"] > 0 and actor["role"] == "owner"
+        and source.get("channel") == "host-terminal"
+        and source.get("repo") == release_images.OFFICIAL_REPO
+        and value["preflight_required"] is True
+        and value["status_path"] == "data/update-control/update-status.json"
     ):
         return value
     return None
+
+
+def terminal_request_with_owner(request: dict[str, Any], owner_id: int) -> dict[str, Any]:
+    if type(owner_id) is not int or not 0 < owner_id <= 2**63 - 1:
+        raise BridgeError("terminal_schema_owner_invalid", "A unique active owner is required for the terminal migration.")
+    source = request["source"]
+    return {
+        **request,
+        "requested_by": {"user_id": owner_id, "role": "owner"},
+        "preflight_required": True,
+        "status_path": "data/update-control/update-status.json",
+        "source": {
+            "version": source["version"], "commit": source["commit"],
+            "kind": "trusted_manifest", "channel": "host-terminal",
+            "apply_ref": source["commit"], "ref": f"v{source['version']}",
+            "repo": release_images.OFFICIAL_REPO, "source_type": "github_tarball",
+        },
+    }
+
+
+def _terminal_schema_target_matches(request: dict[str, Any], target: dict[str, Any]) -> bool:
+    source = request["source"]
+    return source.get("version") == target["version"] and source.get("commit") == target["commit"]
 
 
 def _terminal_status_path(app_dir: Path) -> Path:
@@ -3169,7 +3212,7 @@ def terminal_activation_admission(
     if request is None:
         yield
         return
-    if request["source"] != {"commit": target["commit"], "version": target["version"]}:
+    if not _terminal_schema_target_matches(request, target):
         raise BridgeError("terminal_request_target_mismatch", "Terminal request does not match its verified slot.")
     lock = app_dir / "data/maintenance-control/maintenance-admission.lock"
     fd = None
@@ -3210,7 +3253,7 @@ def update_terminal_activation_status(
     if request is None:
         return
     target = journal["target"]
-    if request["source"] != {"commit": target["commit"], "version": target["version"]}:
+    if not _terminal_schema_target_matches(request, target):
         raise BridgeError("terminal_request_target_mismatch", "Terminal request does not match its verified slot.")
     path = _terminal_status_path(app_dir)
     if claim is None:
@@ -4277,6 +4320,7 @@ def _activate_or_resume(args: argparse.Namespace) -> int:
             target_slot_id,
             engine=engine,
             previous_slot_id=previous_slot_id,
+            terminal_owner=terminal_request is not None,
         )
         write_activation_progress(
             request_id,
@@ -4315,6 +4359,11 @@ def _activate_or_resume(args: argparse.Namespace) -> int:
                     "Active runtime binding changed during schema preflight.",
                 )
             with terminal_activation_admission(app_dir, terminal_request, target=target):
+                if terminal_request is not None and schema["migration_required"]:
+                    terminal_request = terminal_request_with_owner(
+                        terminal_request, schema["terminal_schema_owner_id"],
+                    )
+                    atomic_write_json(_terminal_schema_request_path(app_dir), terminal_request)
                 journal = engine.initialize_activation_journal(
                     app_dir,
                     request_id=request_id,

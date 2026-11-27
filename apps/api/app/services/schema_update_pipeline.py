@@ -6,6 +6,7 @@ import sys
 from contextlib import contextmanager
 from typing import Any, Callable
 
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.db.session import engine
@@ -22,6 +23,8 @@ from app.services.backup_before_upgrade import (
 from app.services.schema_migrations import PRODUCTION_MIGRATIONS
 from app.services.schema_update_control import (
     CONTROL_ROOT,
+    SAFE_SUBJECT_RE,
+    SchemaControlError,
     TARGET_SCHEMA_VERSION,
     acquire_schema_lock,
     atomic_write,
@@ -169,9 +172,25 @@ def _run_phases(
     )
 
 
-def run_update_preflight() -> None:
+def terminal_schema_owner(db: Session) -> int:
+    # A host-initiated update has no web session; bind its ordinary schema
+    # request to the uniquely installed active owner, never a guessed user id.
+    owners = db.execute(
+        text("SELECT id, username FROM users WHERE role='owner' AND is_active ORDER BY id LIMIT 2"),
+    ).all()
+    if len(owners) != 1:
+        raise SchemaControlError("terminal_schema_owner_not_unique")
+    owner_id, username = owners[0]
+    if type(owner_id) is not int or owner_id <= 0 or not isinstance(username, str) or not SAFE_SUBJECT_RE.fullmatch(username):
+        raise SchemaControlError("terminal_schema_owner_invalid")
+    return owner_id
+
+
+def run_update_preflight(*, terminal_owner: bool = False) -> None:
     with Session(engine) as db:
         _context, summary = read_only_update_preflight(db)
+        if terminal_owner and summary["migration_required"]:
+            summary["terminal_schema_owner_id"] = terminal_schema_owner(db)
     print(
         "schema_migration_required="
         + ("true" if summary["migration_required"] else "false")
@@ -286,9 +305,15 @@ def main(argv: list[str] | None = None) -> None:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--preflight", action="store_true")
     mode.add_argument("--migrate", action="store_true")
+    parser.add_argument("--terminal-owner", action="store_true")
     args = parser.parse_args([] if argv is None else argv)
+    if args.terminal_owner and not args.preflight:
+        parser.error("--terminal-owner requires --preflight")
     if args.preflight:
-        run_update_preflight()
+        if args.terminal_owner:
+            run_update_preflight(terminal_owner=True)
+        else:
+            run_update_preflight()
     elif args.migrate:
         run_update_migration()
     else:
