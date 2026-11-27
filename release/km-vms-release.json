@@ -1,14 +1,14 @@
 {
   "schema_version": 1,
   "product": "KM VMS",
-  "version": "1.0.15",
-  "tag": "v1.0.15",
-  "title": "FrameBastion — KM VMS 1.0.15",
-  "summary": "First release in the new FrameBastion repository: scheduled recording, adaptive layouts, shared event state, more efficient archives and Android improvements.",
+  "version": "1.0.16",
+  "tag": "v1.0.16",
+  "title": "FrameBastion — KM VMS 1.0.16",
+  "summary": "Move an official KM VMS 1.0.14 installation to the FrameBastion update channel through the terminal, keeping its data and recording paths.",
   "release_channel": "public-github",
   "source_kind": "github-release",
   "source_repo": "kmishnev87/framebastion-km-vms",
-  "source_ref": "v1.0.15",
+  "source_ref": "v1.0.16",
   "evidence_model": "semver_tag_resolves_to_commit",
   "commit_sha": null,
   "published_at": null,
@@ -20,59 +20,31 @@
     "target_version": 18
   },
   "changelog": [
-    "New FrameBastion repository, installer, update channels and image delivery. Project sources use the KM VMS Own Use License 1.0.",
-    "Record continuously on weekly schedules. Camera and local AI alerts can run all day or follow the camera’s recording schedule.",
-    "Live and Chronology support equal grids or frame fitting, up to 16 views, reorderable camera lists and separate saved layouts.",
-    "Archive times are UTC internally. The interface, local calendar filters and new filenames follow the NAS time zone.",
-    "One unread state per NAS; operator, administrator and owner can acknowledge events. Viewers do not change the shared count.",
-    "Event photos survive video removal. Playback uses the correct camera and recording window with up to five seconds of available lead-in.",
-    "Improved archive indexing, retention, stream reuse, event delivery and background work reduce repeated database, disk and network operations.",
-    "Signed Android 0.8.26 uses the new update channel and adds release notes, a delivery-service selector and fullscreen chronology controls.",
-    "Ready images are selected automatically for the Docker host architecture. Database schema 18 is prepared by the managed updater."
+    "Support the one-time terminal upgrade from the exact published KM VMS 1.0.14 to the FrameBastion repository without resetting accounts, cameras, settings, or archives.",
+    "Enable ordinary updates from FrameBastion 1.0.15. The signed Android APK remains 0.8.26."
   ],
   "title_i18n": {
-    "en": "FrameBastion — KM VMS 1.0.15",
-    "ru": "FrameBastion — KM VMS 1.0.15",
-    "zh-CN": "FrameBastion — KM VMS 1.0.15"
+    "en": "FrameBastion — KM VMS 1.0.16",
+    "ru": "FrameBastion — KM VMS 1.0.16",
+    "zh-CN": "FrameBastion — KM VMS 1.0.16"
   },
   "summary_i18n": {
-    "en": "First release in the new FrameBastion repository: scheduled recording, adaptive layouts, shared event state, more efficient archives and Android improvements.",
-    "ru": "Первый выпуск в новом репозитории: запись по расписанию, адаптивные раскладки, общие оповещения, улучшения архива и Android.",
-    "zh-CN": "新仓库中的首个版本：计划录像、自适应布局、共享事件状态、录像优化和 Android 改进。"
+    "en": "Move an official KM VMS 1.0.14 installation to the FrameBastion update channel through the terminal, keeping its data and recording paths.",
+    "ru": "Переход с официальной KM VMS 1.0.14 на канал обновлений FrameBastion через терминал с сохранением данных и расположений архива.",
+    "zh-CN": "通过终端将官方 KM VMS 1.0.14 迁移到 FrameBastion 更新渠道，保留现有数据和录像路径。"
   },
   "changelog_i18n": {
     "en": [
-      "New FrameBastion repository, installer, update channels and image delivery. Project sources use the KM VMS Own Use License 1.0.",
-      "Record continuously on weekly schedules. Camera and local AI alerts can run all day or follow the camera’s recording schedule.",
-      "Live and Chronology support equal grids or frame fitting, up to 16 views, reorderable camera lists and separate saved layouts.",
-      "Archive times are UTC internally. The interface, local calendar filters and new filenames follow the NAS time zone.",
-      "One unread state per NAS; operator, administrator and owner can acknowledge events. Viewers do not change the shared count.",
-      "Event photos survive video removal. Playback uses the correct camera and recording window with up to five seconds of available lead-in.",
-      "Improved archive indexing, retention, stream reuse, event delivery and background work reduce repeated database, disk and network operations.",
-      "Signed Android 0.8.26 uses the new update channel and adds release notes, a delivery-service selector and fullscreen chronology controls.",
-      "Ready images are selected automatically for the Docker host architecture. Database schema 18 is prepared by the managed updater."
+      "Support the one-time terminal upgrade from the exact published KM VMS 1.0.14 to the FrameBastion repository without resetting accounts, cameras, settings, or archives.",
+      "Enable ordinary updates from FrameBastion 1.0.15. The signed Android APK remains 0.8.26."
     ],
     "ru": [
-      "Новый репозиторий FrameBastion, адреса установки и обновлений, доставка образов. Наши исходники — под лицензией собственного использования 1.0.",
-      "Постоянная запись в заданные часы и дни. Оповещения камеры и локального AI могут работать всегда или следовать расписанию записи.",
-      "Онлайн и Хронология: до 16 камер, равная сетка или укладка по кадру, перетаскивание строк и отдельные сохранённые раскладки.",
-      "Архив внутри работает в UTC. Интерфейс, календарные фильтры и имена новых файлов используют часовой пояс NAS.",
-      "Один статус событий на NAS. Оператор, администратор и владелец отмечают их за всех; наблюдатель не меняет общий счётчик.",
-      "Снимки событий сохраняются при удалении видео. Переход открывает нужный эпизод с доступной предысторией до пяти секунд.",
-      "Индексы архива, очистка, переиспользование потоков и фоновые задачи уменьшают повторные операции с базой, диском и сетью.",
-      "Подписанный APK 0.8.26: новый канал обновлений, заметки о версиях, выбор службы пушей и управление Хронологией в полном экране.",
-      "Готовые образы выбираются по архитектуре Docker. Схему базы 18 готовит управляемый механизм обновления."
+      "Однократный переход с точной опубликованной KM VMS 1.0.14 на репозиторий FrameBastion через терминал. Аккаунты, камеры, настройки и архивы сохраняются.",
+      "Поддержано обычное обновление с FrameBastion 1.0.15. Подписанный Android APK остался версии 0.8.26."
     ],
     "zh-CN": [
-      "迁移至新的 FrameBastion 仓库，安装、更新和容器镜像均使用新地址。项目源代码采用 KM VMS 自用许可 1.0。",
-      "按星期和时段连续录像；摄像机事件与本地 AI 提醒可以全天启用，也可以遵循录像计划。",
-      "实时监控和时间线支持最多 16 台摄像机、等格布局或按画幅布局，可拖动列表并独立保存布局。",
-      "录像时间在内部统一为 UTC；界面、日历筛选和新文件名使用 NAS 设置的时区。",
-      "同一 NAS 共用事件未读状态；操作员、管理员和所有者可处理事件，观察者不会更改公共计数。",
-      "删除录像后仍可查看事件快照；可用时打开对应摄像机的录像并提前最多五秒播放。",
-      "优化录像索引、保留策略、流复用和后台任务，减少重复数据库、磁盘及网络操作。",
-      "签名 Android 0.8.26 使用新更新地址，并提供更新说明、推送服务选择和全屏时间线控制。",
-      "自动选择与 Docker 主机架构匹配的预构建镜像，数据库架构 18 由托管更新流程准备。"
+      "支持通过终端从指定的官方 KM VMS 1.0.14 切换至 FrameBastion 仓库，保留账号、摄像机、设置和录像。",
+      "常规更新现已支持从 FrameBastion 1.0.15 升级。已签名的 Android APK 保持 0.8.26。"
     ]
   }
 }

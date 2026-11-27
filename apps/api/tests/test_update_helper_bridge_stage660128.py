@@ -785,6 +785,82 @@ def test_terminal_handoff_writes_bounded_schema_request_without_api_admission(
     ).exists()
 
 
+@pytest.mark.parametrize(
+    ("case", "expected_version"),
+    [
+        ("legacy-terminal", "1.0.14"),
+        ("new-origin-api", "1.0.15"),
+        ("legacy-api", None),
+        ("wrong-repo", None),
+        ("wrong-kind", None),
+        ("wrong-ref", None),
+        ("wrong-commit", None),
+        ("wrong-target", None),
+        ("without-active-slot", None),
+    ],
+)
+def test_channel_transfer_matches_only_the_published_legacy_terminal_pair(
+    tmp_path: Path, case: str, expected_version: str | None
+) -> None:
+    request_id = "update-" + ("d" * 32)
+    _fixture(tmp_path, request_id)
+    active = tmp_path / "active-source"
+    active.mkdir()
+    source = {
+        "schema_version": 1,
+        "source_kind": "github-tarball",
+        "github_repo": "kmishnev87/km-vms",
+        "ref": "v1.0.14",
+        "commit_sha": "31863991e4fecd3ebc82cf1c1a1e6556ff755ebf",
+    }
+    target_version = "1.0.16"
+    if case == "new-origin-api":
+        source.update(
+            github_repo="kmishnev87/framebastion-km-vms",
+            ref="v1.0.15",
+            commit_sha=bridge.SOURCE_TAG_COMMITS["1.0.15"],
+        )
+    elif case == "wrong-repo":
+        source["github_repo"] = "example/km-vms"
+    elif case == "wrong-kind":
+        source["source_kind"] = "git-clone"
+    elif case == "wrong-ref":
+        source["ref"] = "main"
+    elif case == "wrong-commit":
+        source["commit_sha"] = bridge.SOURCE_TAG_COMMITS["1.0.13"]
+    elif case == "wrong-target":
+        target_version = "1.0.17"
+    _write_json(active / ".km-vms-source.json", source)
+    _write_json(tmp_path / ".km-vms-source.json", source)
+    target_path = tmp_path / "release/km-vms-release.json"
+    target = json.loads(target_path.read_text(encoding="utf-8"))
+    target.update(version=target_version, tag=f"v{target_version}", source_ref=f"v{target_version}")
+    _write_json(target_path, target)
+    terminal = None if case in {"legacy-api", "new-origin-api"} else {
+        "schema_version": 1,
+        "request_id": request_id,
+        "requested_at": "2026-07-28T00:00:00Z",
+        "intent": "apply_update",
+        "confirmed": True,
+        "source": {"version": target_version, "commit": TARGET_COMMIT},
+    }
+    kwargs = dict(
+        request_id=request_id,
+        installed_source_dir=None if case == "without-active-slot" else active,
+        request_override=terminal,
+    )
+    if expected_version is None:
+        with pytest.raises(bridge.BridgeError) as captured:
+            bridge.capture_installed_source_identity(tmp_path, **kwargs)
+        assert captured.value.code == "source_handoff_invalid"
+        assert not (tmp_path / "data/update-control/pre-overlay-source-identity.json").exists()
+    else:
+        installed = bridge.capture_installed_source_identity(tmp_path, **kwargs)
+        assert installed["installed_version"] == expected_version
+        assert installed["installed_commit"] == source["commit_sha"]
+    assert json.loads((active / ".km-vms-source.json").read_text(encoding="utf-8")) == source
+
+
 def test_bridge_prefers_candidate_lineage_over_stale_installed_cwd(
     tmp_path: Path,
 ) -> None:
