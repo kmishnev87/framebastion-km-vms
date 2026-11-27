@@ -1,0 +1,807 @@
+/* Live grid, compact controls, camera chips and live video states. */
+
+.liveTileCompactBar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 110px;
+  gap: 8px;
+  padding: 10px 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.liveSelectCompact {
+  min-height: 32px;
+  height: 32px;
+  padding: 4px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(203, 213, 225, 0.45);
+  background: rgba(241, 245, 249, 0.96);
+  color: #0f172a;
+  font-size: 14px;
+}
+
+.liveCameraSelect {
+  font-size: 13px;
+}
+
+.liveStreamSelect {
+  font-size: 13px;
+}
+
+.liveTile {
+  min-height: 235px;
+}
+
+.liveTileCameraName {
+  font-size: 20px;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+@media (max-width: 720px) {
+  .liveTileCompactBar {
+    grid-template-columns: 1fr;
+  }
+}
+
+.liveTileVideoBody {
+  padding: 0;
+  position: relative;
+  overflow: hidden;
+}
+
+.liveVideoWrap {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 210px;
+  background: #000;
+}
+
+.liveVideo {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+  background: #000;
+}
+
+.liveCompactVideoCanvas {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  visibility: hidden;
+  background: #000;
+}
+
+.compactVideoCanvasActive .liveCompactVideoCanvas { visibility: visible; }
+
+.liveVideo.nativeVideoSuppressed {
+  opacity: 0;
+}
+
+.liveBufferingHint {
+  position: absolute;
+  z-index: 3;
+  left: 10px;
+  bottom: 10px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  max-width: calc(100% - 20px);
+  padding: 4px 8px;
+  border: 1px solid #475569;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, .92);
+  color: #f8fafc;
+  font-size: .75rem;
+  font-weight: 600;
+  line-height: 1.3;
+  pointer-events: none;
+}
+
+.liveBufferingDot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: #93c5fd;
+}
+
+.liveOverlay {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  z-index: 3;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.52);
+  color: #fff;
+  backdrop-filter: blur(4px);
+}
+
+.liveOverlayTitle {
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.liveOverlayMeta {
+  margin-top: 4px;
+  font-size: 12px;
+  color: #dbeafe;
+}
+
+.liveCenterHint {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  text-align: center;
+  color: #cbd5e1;
+  background: rgba(2, 6, 23, 0.35);
+}
+
+.liveCenterHintError {
+  color: #fecaca;
+}
+
+.liveTopPanelCard {
+  padding-top: 18px;
+  padding-bottom: 18px;
+}
+
+.liveTopToolbar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.liveSearchInput {
+  flex: 1 1 360px;
+  min-width: 260px;
+}
+
+.liveGridSelect {
+  width: 180px;
+  flex: 0 0 180px;
+}
+
+.liveCameraStrip {
+  display: flex;
+  gap: 12px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+
+.liveCameraStrip::-webkit-scrollbar {
+  height: 10px;
+}
+
+.liveCameraStrip::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 999px;
+}
+
+.liveCameraChip {
+  min-width: 240px;
+  max-width: 280px;
+  padding: 14px;
+  border: 1px solid #dbe3ee;
+  border-radius: 18px;
+  background: #f8fbff;
+  flex: 0 0 auto;
+}
+
+.liveCameraChipTitle {
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.liveCameraChipAddr {
+  margin-top: 6px;
+  color: #64748b;
+  font-size: 14px;
+}
+
+.liveCameraChipBadges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.liveCameraStripEmpty {
+  color: #64748b;
+  padding: 6px 2px;
+}
+
+.liveGrid {
+  display: grid;
+  gap: 16px;
+}
+
+.liveGrid1 {
+  grid-template-columns: 1fr;
+}
+
+.liveGrid4 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.liveGrid6 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.liveGrid9 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.liveTile {
+  border-radius: 22px;
+  overflow: hidden;
+  background: #020b3a;
+  border: 1px solid #16204f;
+}
+
+.liveTileCompactBar {
+  display: flex;
+  gap: 10px;
+  padding: 10px;
+  background: #11193f;
+}
+
+.liveSelectCompact {
+  min-height: 40px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  font-size: 14px;
+}
+
+.liveCameraSelect {
+  flex: 1 1 auto;
+}
+
+.liveStreamSelect {
+  width: 120px;
+  flex: 0 0 120px;
+}
+
+.liveTileBody {
+  min-height: 260px;
+  background: #020b3a;
+}
+
+.liveTileVideoBody {
+  padding: 0;
+  position: relative;
+  overflow: hidden;
+}
+
+.liveTilePlaceholder {
+  min-height: 260px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  color: #cbd5e1;
+  background: #020b3a;
+}
+
+.liveTileHint {
+  font-size: 24px;
+  line-height: 1.2;
+}
+
+.liveVideoWrap {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 260px;
+  background: #000;
+}
+
+.liveVideo {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+  background: #000;
+}
+
+.liveCenterHint {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  text-align: center;
+  color: #cbd5e1;
+  background: rgba(2, 6, 23, 0.35);
+}
+
+.liveCenterHintError {
+  color: #fecaca;
+}
+
+@media (max-width: 1200px) {
+  .liveGrid6,
+  .liveGrid9 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 900px) {
+  .liveGrid4,
+  .liveGrid6,
+  .liveGrid9 {
+    grid-template-columns: 1fr;
+  }
+
+  .liveTileBody,
+  .liveTilePlaceholder,
+  .liveVideoWrap {
+    min-height: 220px;
+  }
+
+  .liveTileHint {
+    font-size: 20px;
+  }
+}
+
+@media (max-width: 640px) {
+  .liveTopToolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .liveGridSelect {
+    width: 100%;
+    flex: 1 1 auto;
+  }
+
+  .liveTileCompactBar {
+    flex-direction: column;
+  }
+
+  .liveStreamSelect {
+    width: 100%;
+    flex: 1 1 auto;
+  }
+}
+
+.liveTopPanelCard {
+  padding: 14px 16px 16px;
+}
+
+.liveTopToolbarCompact {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  margin-bottom: 12px;
+}
+
+.liveGridSelectSmall {
+  width: 132px;
+  min-height: 40px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  font-size: 14px;
+}
+
+.liveCameraChipsWrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.liveCameraChipWide {
+  width: 280px;
+  min-height: auto;
+  padding: 14px 14px 12px;
+}
+
+.liveCameraChipTitle {
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.liveCameraChipAddr {
+  margin-top: 6px;
+  color: #64748b;
+  font-size: 14px;
+}
+
+.liveCameraChipBadges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.liveWorkspaceCard {
+  padding: 12px;
+}
+
+.liveGrid {
+  display: grid;
+  gap: 16px;
+}
+
+.liveGrid1 {
+  grid-template-columns: 1fr;
+}
+
+.liveGrid4 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.liveGrid6 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.liveGrid9 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.liveTile {
+  border-radius: 22px;
+  overflow: hidden;
+  background: #020b3a;
+  border: 1px solid #16204f;
+}
+
+.liveTileCompactBar {
+  display: flex;
+  gap: 10px;
+  padding: 10px;
+  background: #11193f;
+}
+
+.liveSelectCompact {
+  min-height: 40px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  font-size: 14px;
+}
+
+.liveCameraSelect {
+  flex: 1 1 auto;
+}
+
+.liveStreamSelect {
+  width: 112px;
+  flex: 0 0 112px;
+}
+
+.liveTileBody {
+  min-height: 320px;
+  background: #020b3a;
+}
+
+.liveTileVideoBody {
+  padding: 0;
+  position: relative;
+  overflow: hidden;
+}
+
+.liveTilePlaceholder {
+  min-height: 320px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  color: #cbd5e1;
+  background: #020b3a;
+}
+
+.liveTileHint {
+  font-size: 24px;
+  line-height: 1.2;
+}
+
+.liveVideoWrap {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 320px;
+  background: #000;
+  cursor: pointer;
+}
+
+.liveVideo {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+  background: #000;
+}
+
+.liveCenterHint {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  text-align: center;
+  color: #cbd5e1;
+  background: rgba(2, 6, 23, 0.35);
+}
+
+.liveCenterHintError {
+  color: #fecaca;
+}
+
+@media (max-width: 1200px) {
+  .liveGrid6,
+  .liveGrid9 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 900px) {
+  .liveGrid4,
+  .liveGrid6,
+  .liveGrid9 {
+    grid-template-columns: 1fr;
+  }
+
+  .liveTileBody,
+  .liveTilePlaceholder,
+  .liveVideoWrap {
+    min-height: 240px;
+  }
+
+  .liveTileHint {
+    font-size: 20px;
+  }
+
+  .liveCameraChipWide {
+    width: 100%;
+  }
+}
+
+@media (max-width: 640px) {
+  .liveTileCompactBar {
+    flex-direction: column;
+  }
+
+  .liveStreamSelect {
+    width: 100%;
+    flex: 1 1 auto;
+  }
+}
+
+.liveTopPanelCardCompact {
+  padding: 10px 12px 12px;
+}
+
+.liveTopRowCompact {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  margin-bottom: 10px;
+}
+
+.liveGridSelectMini {
+  width: 108px;
+  min-height: 34px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  font-size: 13px;
+}
+
+.liveCameraChipsWrapCompact {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.liveCameraChipCompact {
+  width: 330px;
+  padding: 12px 14px 10px;
+  border: 1px solid #dbe3ee;
+  border-radius: 18px;
+  background: #f8fbff;
+}
+
+.liveCameraChipCompactTitle {
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.2;
+  margin-bottom: 8px;
+}
+
+.liveCameraChipCompactMetaRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.liveCameraChipCompactAddr {
+  color: #64748b;
+  font-size: 14px;
+  line-height: 1.2;
+}
+
+.liveCameraChipCompactBadges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.liveWorkspaceCardCompact {
+  padding: 12px;
+}
+
+.liveGrid {
+  display: grid;
+  gap: 16px;
+}
+
+.liveGrid1 {
+  grid-template-columns: 1fr;
+}
+
+.liveGrid4 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.liveGrid6 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.liveGrid9 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.liveTile {
+  border-radius: 22px;
+  overflow: hidden;
+  background: #020b3a;
+  border: 1px solid #16204f;
+}
+
+.liveTileCompactBar {
+  display: flex;
+  gap: 10px;
+  padding: 10px;
+  background: #11193f;
+}
+
+.liveSelectCompact {
+  min-height: 40px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  font-size: 14px;
+}
+
+.liveCameraSelect {
+  flex: 1 1 auto;
+}
+
+.liveStreamSelect {
+  width: 112px;
+  flex: 0 0 112px;
+}
+
+.liveTileBody {
+  min-height: 320px;
+  background: #020b3a;
+}
+
+.liveTileVideoBody {
+  padding: 0;
+  position: relative;
+  overflow: hidden;
+}
+
+.liveTilePlaceholder {
+  min-height: 320px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  color: #cbd5e1;
+  background: #020b3a;
+}
+
+.liveTileHint {
+  font-size: 24px;
+  line-height: 1.2;
+}
+
+.liveVideoWrap {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 320px;
+  background: #000;
+  cursor: pointer;
+}
+
+.liveVideo {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+  background: #000;
+}
+
+.liveCenterHint {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  text-align: center;
+  color: #cbd5e1;
+  background: rgba(2, 6, 23, 0.35);
+}
+
+.liveCenterHintError {
+  color: #fecaca;
+}
+
+@media (max-width: 1200px) {
+  .liveGrid6,
+  .liveGrid9 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 900px) {
+  .liveGrid4,
+  .liveGrid6,
+  .liveGrid9 {
+    grid-template-columns: 1fr;
+  }
+
+  .liveTileBody,
+  .liveTilePlaceholder,
+  .liveVideoWrap {
+    min-height: 240px;
+  }
+
+  .liveTileHint {
+    font-size: 20px;
+  }
+
+  .liveCameraChipCompact {
+    width: 100%;
+  }
+}
+
+@media (max-width: 640px) {
+  .liveTileCompactBar {
+    flex-direction: column;
+  }
+
+  .liveStreamSelect {
+    width: 100%;
+    flex: 1 1 auto;
+  }
+
+  .liveCameraChipCompactMetaRow {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

@@ -1,0 +1,242 @@
+FrameBastion — KM VMS
+Лицензия для собственного использования / Own Use License
+Версия / Version 1.0
+
+Правообладатель / Licensor (© 2026): Mishnev Konstantin Valeryevich
+Контакт по лицензии / Licensing contact: k.mishnev87@mail.ru
+
+1. К чему применяется лицензия
+
+Эта лицензия применяется к выпускам FrameBastion — KM VMS (далее —
+«Программа»), которые Правообладатель распространяет с этим текстом.
+Она охватывает исходный код, сборки и оригинальные элементы оформления
+Программы в пределах прав, которыми Правообладатель вправе распоряжаться.
+Сторонние материалы регулируются разделом 6.
+
+Устанавливая или запуская Программу либо осуществляя иное действие на
+основании этой лицензии, пользователь принимает её условия. Принимать
+условия от имени организации вправе уполномоченное ею лицо. Само по себе
+ознакомление с публичным репозиторием не означает принятия лицензии.
+
+2. Собственное использование
+
+Правообладатель предоставляет простую (неисключительную), безвозмездную
+лицензию без права передавать её или выдавать сублицензии. Она действует
+во всём мире на срок действия исключительных прав при соблюдении
+настоящих условий.
+
+Для собственного использования разрешено получать Программу из
+официальных источников, копировать, устанавливать, запускать, изучать,
+изменять и собирать её, а также хранить резервные копии. В копиях
+сохраняются условия лицензии и уведомления об авторских правах.
+Публиковать свои внутренние изменения не требуется.
+
+Собственное использование разрешено любому физическому лицу для своих
+нужд, а также любому юридическому лицу для его внутренних нужд. Размер,
+организационно-правовая форма и вид деятельности значения не имеют.
+Коммерческие, некоммерческие и государственные организации вправе
+использовать Программу, например, для видеонаблюдения на объектах,
+которыми они владеют или которые используют для своей деятельности.
+Лица, ведущие деятельность без образования юридического лица, вправе
+использовать Программу для собственных внутренних нужд. Получение дохода
+от иной деятельности само по себе не ограничивает собственное
+использование. Можно использовать собственную или арендованную
+инфраструктуру, если пользователь контролирует свою установку.
+
+3. Использование внутри организации или группы
+
+Организация может предоставлять сотрудникам и подразделениям доступ
+к своей установке для внутренних задач. Одной установкой можно
+пользоваться, а внутренние сборки передавать между юридическими лицами
+одной группы для общих внутренних задач. В одну группу входят лица,
+которые прямо или косвенно контролируют друг друга либо находятся под
+общим контролем. Контроль означает возможность определять решения
+другого лица. Договор с партнёром, франчайзи или клиентом сам по себе
+не делает его частью группы.
+
+4. Работа привлечённого специалиста
+
+Пользователь вправе привлечь специалиста, в том числе за плату, для
+установки, настройки, обслуживания или доработки своей установки.
+Специалист может получить доступ к этой установке и необходимым
+рабочим копиям. Специалист действует по поручению пользователя только
+для этой установки и не вправе раздавать или повторно использовать
+полученные от пользователя рабочие копии для других заказов. Оплата
+работы специалиста не является оплатой права на Программу.
+
+5. Что требует отдельного разрешения
+
+За пределами прямо разрешённого этой лицензией или иных прав по
+разделу 6 требуется отдельное письменное разрешение Правообладателя,
+чтобы:
+
+— продавать, сдавать в аренду, передавать или публично распространять
+  Программу, её охраняемые части или изменённые версии, в том числе
+  бесплатно;
+— включать Программу в поставку другого продукта или оборудования;
+— переносить охраняемый код, оригинальную графику, иконки или логотипы
+  Программы в другой продукт, в том числе внутренний;
+— предоставлять Программу как услугу для третьих лиц либо использовать
+  её для оказания им услуг видеонаблюдения, даже без предоставления
+  доступа к интерфейсу. Работы со своей установкой по разделу 4
+  разрешены.
+
+Пользователь может отправлять свои предложенные изменения
+Правообладателю через официальный проект. Это не даёт общего права
+распространять копии или модифицированные сборки.
+
+6. Права по условиям площадки, лицензиям компонентов и закону
+
+Эта лицензия не изменяет права, отдельно предоставленные по условиям
+GitHub, в том числе просматривать и форкать публичный репозиторий
+в рамках функций GitHub. Само наличие форка не означает разрешения
+продавать Программу или раздавать её сборки.
+
+Лицензии сторонних компонентов и иных материалов с отдельно указанными
+условиями действуют самостоятельно. Настоящий текст их не заменяет и
+не ограничивает предоставленные ими права. Когда условия лицензии
+сторонней библиотеки требуют этого для совместной сборки, пользователь
+вправе изменять и пересобирать такую сборку для собственного
+использования, в том числе с изменённой библиотекой, и выполнять
+обратную разработку для отладки этих изменений.
+
+Лицензия не ограничивает права, которыми пользователи обладают по
+применимому закону или которые получили на иных законных основаниях.
+Она не регулирует права на видеозаписи и другие данные пользователя и
+не препятствует независимой реализации сходных функций без
+использования защищённых материалов Программы.
+
+7. Соблюдение условий
+
+При существенном нарушении условий Правообладатель может прекратить
+лицензию в отношении нарушителя, если тот не устранил нарушение
+в течение 30 календарных дней с момента получения письменного
+уведомления. Этот срок не разрешает действий, не покрытых лицензией.
+При прекращении лицензии пользователь прекращает действия, на которые
+она давала право. Это не лишает его прав, указанных в разделе 6.
+
+8. Гарантии
+
+В пределах, допускаемых применимым законом, Программа предоставляется
+«как есть», без гарантий. Правообладатель не обязан предоставлять
+поддержку или обновления. Это не исключает предусмотренные законом
+гарантии или ответственность, которые нельзя исключить или ограничить.
+
+Русский и английский тексты описывают одну и ту же лицензию. При
+расхождении применяется русский текст, если закон не требует иного.
+
+
+ENGLISH VERSION
+
+1. Scope
+
+This license applies to releases of FrameBastion — KM VMS (the
+“Software”) that the Licensor distributes with these terms. It covers the
+source code, builds, and original visual elements of the Software to the
+extent the Licensor is authorized to license them. Section 6 applies to
+third-party materials.
+
+By installing or running the Software, or by taking any other action
+under this license, the user accepts these terms. A person accepting
+them on behalf of an organization must be authorized to do so. Merely
+viewing the public repository does not constitute acceptance.
+
+2. Own use
+
+The Licensor grants a non-exclusive, royalty-free license, without the
+right to transfer it or grant sublicenses. It applies worldwide for the
+duration of the exclusive rights, subject to these terms.
+
+For own use, the user may obtain the Software from official sources,
+copy, install, run, study, modify, and build it, and keep backup copies.
+Keep the license terms and copyright notices in copies. There is no
+obligation to publish internal modifications.
+
+Any individual may use the Software for their own needs, and any legal
+entity may use it for its own internal needs. Size, legal form, and line
+of activity do not matter. Commercial, nonprofit, and public-sector
+organizations may use the Software, for example, to monitor premises
+they own or use for their own activities. Sole proprietors and others
+operating without a separate legal entity may use it for their own
+internal needs. Earning revenue from other activities does not, by
+itself, limit own use. Users may use their own or rented infrastructure
+as long as they control their installation.
+
+3. Use within an organization or group
+
+An organization may give its staff and divisions access to its
+installation for internal needs. Legal entities in the same group may
+share an installation and transfer internal builds between those
+entities for the group's internal needs. Members of a group directly
+or indirectly control one another or are under common control. Control
+means the ability to direct another entity's decisions. An agreement
+with a partner, franchisee, or customer does not by itself make that
+party a member of the group.
+
+4. Engaging a specialist
+
+Users may engage a specialist, including for a fee, to install,
+configure, maintain, or modify their own installation. The specialist
+may access that installation and the working copies needed for the job.
+The specialist acts on the user's behalf for that installation only and
+may not distribute or reuse working copies received from the user for
+other jobs. Payment for the specialist's work is not payment for rights
+to the Software.
+
+5. What requires separate permission
+
+Except as expressly allowed by this license or by other rights under
+section 6, separate written permission from the Licensor is required to:
+
+— sell, rent, transfer, or publicly distribute the Software, protected
+  parts of it, or modified versions, whether or not a fee is charged;
+— bundle the Software with another product or with equipment;
+— incorporate the Software's protected code, original graphics, icons,
+  or logos into another product, including an internal one;
+— offer the Software as a service to third parties or use it to provide
+  video surveillance services to them, even if they have no access to
+  the interface. Work on the user's own installation as described in
+  section 4 is allowed.
+
+Users may submit proposed changes to the Licensor through the official
+project. This does not give anyone a general right to distribute copies
+or modified builds.
+
+6. Platform terms, component licenses, and legal rights
+
+This license does not change rights granted separately under GitHub's
+terms, including the ability to view and fork a public repository using
+GitHub's features. A fork does not by itself confer permission to sell
+the Software or distribute its builds.
+
+Third-party components and other materials with separately identified
+terms remain under those terms. This license does not replace or limit
+the rights they grant. Where a third-party library's license requires
+it for a combined build, the user may modify and rebuild that build
+for their own use, including with a modified library, and reverse
+engineer it to debug those modifications.
+
+This license does not restrict rights available under applicable law
+or otherwise lawfully obtained. It does not govern rights in the user's
+video recordings or other data, or prohibit independent implementation
+of similar functionality without using the Software's protected
+materials.
+
+7. Compliance
+
+If a user materially breaches these terms and fails to remedy the
+breach within 30 calendar days of receiving written notice, the
+Licensor may terminate that user's license. This period does not
+authorize actions outside the license. On termination, the user must
+stop activities authorized by this license. This does not affect the
+rights described in section 6.
+
+8. Warranties
+
+To the extent permitted by applicable law, the Software is provided
+as is, without warranties. The Licensor is not required to provide
+support or updates. This does not exclude any warranties or liability
+that applicable law does not allow to be excluded or limited.
+
+The Russian and English texts state the same license. If they differ,
+the Russian text controls unless applicable law requires otherwise.

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="events_view_photos">带照片</string>
+    <string name="events_period_custom">日期或时间范围</string>
+    <string name="events_period_from">开始</string>
+    <string name="events_period_to">结束（可选）</string>
+    <string name="events_period_invalid">结束日期不能早于开始日期。</string>
+</resources>

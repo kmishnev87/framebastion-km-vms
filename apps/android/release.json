@@ -1,0 +1,36 @@
+{
+  "format": 1,
+  "published": true,
+  "package_name": "ru.kmvms.mobile",
+  "version_name": "0.8.26",
+  "version_code": 826,
+  "release_tag": "v1.0.15",
+  "size_bytes": 8179969,
+  "sha256": "7952d6d8b991f4eface696d82ed14def8cfba31054dc99966146dcc9b289d923",
+  "certificate_sha256": "2d3a85fdd3b2573be0eceb33aebb05b9cac8cd1f4fb07bc72416899feca1fbff",
+  "min_android_sdk": 26,
+  "summary": "Use the new FrameBastion download and update channel without changing your saved NAS profiles.",
+  "changelog": [
+    "Use the new FrameBastion download and update channel without changing your saved NAS profiles.",
+    "Read available NAS and APK release notes, choose an available push distributor, and seek in fullscreen Chronology with double tap."
+  ],
+  "summary_i18n": {
+    "en": "Use the new FrameBastion download and update channel without changing your saved NAS profiles.",
+    "ru": "Новый канал загрузки и обновлений FrameBastion без сброса сохранённых профилей NAS.",
+    "zh-CN": "使用新的 FrameBastion 下载和更新渠道，保留已保存的 NAS 配置。"
+  },
+  "changelog_i18n": {
+    "en": [
+      "Use the new FrameBastion download and update channel without changing your saved NAS profiles.",
+      "Read available NAS and APK release notes, choose an available push distributor, and seek in fullscreen Chronology with double tap."
+    ],
+    "ru": [
+      "Новый канал загрузки и обновлений FrameBastion без сброса сохранённых профилей NAS.",
+      "Описание версий NAS и APK, выбор доступной службы доставки и перемотка двойным тапом в полноэкранной Хронологии."
+    ],
+    "zh-CN": [
+      "使用新的 FrameBastion 下载和更新渠道，保留已保存的 NAS 配置。",
+      "查看 NAS 和 APK 更新说明，选择可用推送服务，在全屏时间线中双击快进或快退。"
+    ]
+  }
+}

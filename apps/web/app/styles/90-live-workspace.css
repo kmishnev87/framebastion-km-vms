@@ -1,0 +1,1009 @@
+/* Live workspace shell and shared workspace resize handles retained before chronology shell overrides. */
+
+.liveWorkspaceLayout {
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+}
+
+.liveWorkspaceLayout > .topNav {
+  flex-shrink: 0;
+}
+
+.liveWorkspaceLayout > .mainContent {
+  display: flex;
+  min-height: 0;
+}
+
+.liveWorkspaceShell {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  gap: 8px;
+}
+
+.liveSystemFullscreenBody .topNav {
+  display: none;
+}
+
+.liveSystemFullscreenBody .mainContent {
+  padding: 0;
+}
+
+.liveSystemFullscreenBody .liveWorkspaceWarnings {
+  display: none;
+}
+
+.liveWorkspaceShell.systemFullscreen,
+.liveWorkspaceShell.systemFullscreen:fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 5000;
+  width: 100vw;
+  height: 100vh;
+  min-height: 0;
+  padding: 8px;
+  background: #020617;
+  gap: 6px;
+  overflow: hidden;
+}
+
+.liveWorkspaceShell.systemFullscreen .liveWorkspaceCanvas {
+  border-color: rgba(96, 165, 250, 0.45);
+  border-radius: 8px;
+  min-height: 0;
+}
+
+.liveWorkspaceShell.systemFullscreen .liveWorkspaceCameraPanel {
+  border-color: rgba(96, 165, 250, 0.34);
+  background: rgba(15, 23, 42, 0.96);
+  box-shadow: 0 20px 46px rgba(0, 0, 0, 0.34);
+}
+
+.liveWorkspaceShell.systemFullscreen.sidebarCollapsed .liveWorkspaceCameraPanel {
+  width: 0;
+  flex-basis: 0;
+  padding: 0;
+  border-width: 0;
+  overflow: hidden;
+  opacity: 0;
+  transform: translateX(-12px);
+  pointer-events: none;
+}
+
+.liveWorkspaceShell.systemFullscreen.sidebarOpen .liveWorkspaceCameraPanel {
+  width: 204px;
+  flex-basis: 204px;
+  opacity: 1;
+  transform: translateX(0);
+}
+
+.liveWorkspaceSidebarTab {
+  position: absolute;
+  left: 8px;
+  top: 50%;
+  z-index: 5100;
+  width: 30px;
+  height: 56px;
+  border: 1px solid rgba(148, 163, 184, 0.44);
+  border-radius: 0 8px 8px 0;
+  background: rgba(15, 23, 42, 0.94);
+  color: #e2e8f0;
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.liveWorkspaceShell.systemFullscreen.sidebarOpen .liveWorkspaceSidebarTab {
+  left: 212px;
+}
+
+.liveWorkspaceFullscreenExitButton {
+  position: absolute;
+  right: 14px;
+  top: 12px;
+  z-index: 5100;
+  width: 34px;
+  height: 30px;
+  border: 1px solid rgba(148, 163, 184, 0.44);
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.94);
+  color: #e2e8f0;
+  cursor: pointer;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.liveWorkspaceSidebarTab:hover,
+.liveWorkspaceSidebarTab:focus-visible,
+.liveWorkspaceFullscreenExitButton:hover,
+.liveWorkspaceFullscreenExitButton:focus-visible {
+  border-color: #60a5fa;
+  color: #ffffff;
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(96, 165, 250, 0.18);
+}
+
+.liveWorkspaceCameraPanel {
+  width: 204px;
+  flex: 0 0 204px;
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid #dbe3ef;
+  border-radius: 12px;
+  background: #ffffff;
+  padding: 8px;
+  overflow: auto;
+  transition: width 140ms ease, flex-basis 140ms ease, opacity 140ms ease, transform 140ms ease;
+}
+
+.liveWorkspacePanelHeader {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 30px;
+  margin-bottom: 4px;
+}
+
+.liveWorkspacePanelTitle {
+  min-width: 0;
+  color: #0f172a;
+  font-size: 15px;
+  font-weight: 800;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.liveWorkspaceShell.systemFullscreen .liveWorkspacePanelTitle,
+.liveWorkspaceShell.systemFullscreen .liveWorkspaceCameraName {
+  color: #f8fafc;
+}
+
+.liveWorkspaceShell.systemFullscreen .liveWorkspaceCameraMeta {
+  color: #94a3b8;
+}
+
+.liveWorkspaceShell.systemFullscreen .liveWorkspaceStreamInfo {
+  color: #cbd5e1;
+}
+
+.liveWorkspaceShell.systemFullscreen .liveWorkspaceAlignButton {
+  border-color: rgba(148, 163, 184, 0.38);
+  background: rgba(248, 250, 252, 0.08);
+  color: #e2e8f0;
+}
+
+.liveWorkspaceShell.systemFullscreen .liveWorkspaceAlignButton:hover {
+  border-color: rgba(147, 197, 253, 0.78);
+  background: rgba(37, 99, 235, 0.28);
+  color: #ffffff;
+}
+
+.chronologyPanelActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+
+.liveWorkspacePanelActions {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+  width: 100%;
+  margin-bottom: 8px;
+}
+
+.liveWorkspacePanelActions > button {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  padding: 0;
+}
+
+.liveWorkspacePanelActions svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.liveWorkspacePanelActions > button:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+.liveWorkspaceAlignButton {
+  height: 26px;
+  min-width: 0;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #0f172a;
+  padding: 0 8px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.liveWorkspaceAlignButton[aria-pressed="true"] {
+  border-color: #93c5fd;
+  color: #1d4ed8;
+  background: #eff6ff;
+}
+
+.liveWorkspaceShell.systemFullscreen .liveWorkspaceAlignButton[aria-pressed="true"] {
+  border-color: #60a5fa;
+  color: #f8fafc;
+  background: rgba(37, 99, 235, .28);
+}
+
+.workspaceAlignGridIcon {
+  position: relative;
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  vertical-align: -3px;
+}
+
+.workspaceAlignGridIconLine {
+  position: absolute;
+  display: block;
+  border-radius: 999px;
+  background: currentColor;
+}
+
+.workspaceAlignGridIconLine.vertical {
+  top: 2px;
+  bottom: 2px;
+  width: 2px;
+}
+
+.workspaceAlignGridIconLine.vertical.left {
+  left: 5px;
+}
+
+.workspaceAlignGridIconLine.vertical.right {
+  right: 5px;
+}
+
+.workspaceAlignGridIconLine.horizontal {
+  left: 2px;
+  right: 2px;
+  height: 2px;
+}
+
+.workspaceAlignGridIconLine.horizontal.top {
+  top: 5px;
+}
+
+.workspaceAlignGridIconLine.horizontal.bottom {
+  bottom: 5px;
+}
+
+.liveWorkspaceAlignButton:hover {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #1d4ed8;
+}
+
+.liveWorkspaceAlignButton:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.liveWorkspaceError {
+  margin-bottom: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #fee2e2;
+  color: #991b1b;
+  font-size: 13px;
+}
+
+.liveWorkspaceCameraList {
+  display: grid;
+  gap: 6px;
+}
+
+.liveWorkspaceCameraItem {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  border: 1px solid #dbe3ef;
+  border-radius: 10px;
+  background: #f8fafc;
+  padding: 8px;
+  cursor: grab;
+  touch-action: pan-y;
+  user-select: none;
+  transition: border-color 150ms ease, background 150ms ease, box-shadow 150ms ease;
+}
+
+.liveWorkspaceSidebarDragGhost {
+  position: fixed;
+  z-index: 6000;
+  width: min(260px, calc(100vw - 24px));
+  pointer-events: none;
+  transform: translate(-18px, -18px);
+  border: 1px solid rgba(37, 99, 235, 0.7);
+  border-radius: 10px;
+  background: rgba(248, 250, 252, 0.96);
+  box-shadow: 0 18px 42px rgba(15, 23, 42, 0.28);
+  padding: 9px 10px;
+}
+
+.liveWorkspaceSidebarDragGhost.workspace {
+  border-color: #14b8a6;
+  box-shadow: 0 18px 42px rgba(20, 184, 166, 0.22);
+}
+
+.liveWorkspaceSidebarDragGhost.cancel {
+  opacity: 0.72;
+}
+
+.liveWorkspaceSidebarDragGhostName {
+  color: #0f172a;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.liveWorkspaceSidebarDragGhostMeta {
+  margin-top: 3px;
+  color: #64748b;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.liveWorkspaceShell.systemFullscreen .liveWorkspaceCameraItem {
+  border-color: rgba(71, 85, 105, 0.88);
+  background: rgba(30, 41, 59, 0.86);
+}
+
+.liveWorkspaceCameraItem.isReorderDragging {
+  opacity: .55;
+  cursor: grabbing;
+}
+
+.liveWorkspaceCameraItem[data-sidebar-pointer-drag-mode="workspace"] {
+  border-color: #14b8a6;
+  box-shadow: 0 10px 24px rgba(20, 184, 166, 0.16);
+}
+
+.liveWorkspaceCameraItem:active {
+  cursor: grabbing;
+}
+
+.liveWorkspaceCameraName {
+  color: #0f172a;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.liveWorkspaceCameraMeta {
+  margin-top: 3px;
+  color: #64748b;
+  font-size: 10px;
+  line-height: 1.2;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.liveWorkspaceCameraEndpoint {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 400;
+}
+
+.liveWorkspaceStreamInfo {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 23px 7px 20px;
+  flex: 0 0 auto;
+  column-gap: 2px;
+  min-width: 56px;
+  margin-left: auto;
+  color: inherit;
+  font-size: inherit;
+  line-height: 1.2;
+  font-weight: 400;
+}
+
+.liveWorkspaceStreamText {
+  min-width: 0;
+  overflow: hidden;
+  text-align: left;
+}
+
+.liveWorkspaceStreamText.empty {
+  visibility: hidden;
+}
+
+.liveWorkspaceStreamPipe {
+  color: #94a3b8;
+  font-weight: 400;
+  text-align: center;
+  opacity: 0.9;
+}
+
+.liveWorkspaceCanvas {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid #172554;
+  border-radius: 12px;
+  background:
+    linear-gradient(rgba(148, 163, 184, 0.08) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(148, 163, 184, 0.08) 1px, transparent 1px),
+    #020617;
+  background-size: 32px 32px;
+}
+
+.liveWorkspaceCanvas.isEditing {
+  user-select: none;
+}
+
+/* Keep contextual warnings outside the camera toolbar and above fullscreen tiles. */
+.liveWorkspaceCanvas > .liveWorkspaceProblemAnchor {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  z-index: 5200;
+}
+
+.liveWorkspaceEmpty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.liveWorkspaceEmptyTitle {
+  padding: 10px 14px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.72);
+  color: #cbd5e1;
+  font-size: 14px;
+}
+
+.liveWorkspaceTile {
+  position: absolute;
+  z-index: 2;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid rgba(96, 165, 250, 0.36);
+  border-radius: 8px;
+  background: #000000;
+  box-shadow: 0 16px 34px rgba(0, 0, 0, 0.28);
+  touch-action: pan-y;
+}
+
+.liveWorkspaceTile.fullscreen {
+  position: fixed;
+  inset: 8px;
+  width: auto;
+  height: auto;
+  border-radius: 12px;
+  box-shadow: 0 22px 70px rgba(0, 0, 0, 0.48);
+}
+
+.liveWorkspaceTileBar {
+  position: relative;
+  z-index: 30;
+  height: 34px;
+  flex: 0 0 34px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 5px 4px 8px;
+  background: rgba(15, 23, 42, 0.92);
+  color: #f8fafc;
+  cursor: move;
+  touch-action: none;
+}
+
+.liveWorkspaceTileActions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.liveWorkspaceTileTitle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.liveWorkspaceCameraName { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.liveWorkspaceTileTitle .liveWorkspaceCameraName { color: inherit; }
+.liveHlsFallback { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 11px; font-weight: 400; color: #cbd5e1; }
+
+.workspaceFrameName {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 4px;
+}
+
+.workspaceFrameFlag {
+  display: grid;
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #94a3b8;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.workspaceFrameFlag svg { width: 15px; height: 15px; }
+.workspaceFrameFlag:hover { background: rgba(148, 163, 184, .13); }
+.workspaceFrameFlag:focus-visible { outline: 1px solid #60a5fa; outline-offset: -1px; }
+.workspaceFrameFlag[aria-pressed="true"] { color: #93c5fd; }
+.workspaceFrameFlag[aria-pressed="true"] .workspaceFrameFlagCloth { fill: currentColor; }
+
+.liveWorkspaceTileSelect {
+  position: relative;
+  z-index: 40;
+  width: 76px;
+  height: 26px;
+  min-height: 26px;
+  border: 1px solid rgba(148, 163, 184, 0.5);
+  border-radius: 8px;
+  background: #f8fafc;
+  color: #0f172a;
+  padding: 3px 6px;
+  font-size: 12px;
+  touch-action: manipulation;
+}
+
+.liveWorkspaceIconButton {
+  position: relative;
+  z-index: 40;
+  flex: 0 0 26px;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 8px;
+  background: rgba(248, 250, 252, 0.1);
+  color: #f8fafc;
+  cursor: pointer;
+  font-size: 21px;
+  line-height: 1;
+  touch-action: manipulation;
+}
+
+.liveWorkspaceIconButton:hover {
+  background: rgba(239, 68, 68, 0.7);
+}
+
+.liveWorkspaceAudioButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(248, 250, 252, 0.1);
+}
+
+.liveWorkspaceAudioButton:hover,
+.liveWorkspaceAudioButton:focus-visible {
+  background: rgba(37, 99, 235, 0.64);
+  outline: none;
+}
+
+.liveWorkspaceAudioButton.isActive {
+  background: rgba(34, 197, 94, 0.76);
+  color: #ffffff;
+  box-shadow: 0 0 0 1px rgba(187, 247, 208, 0.32);
+}
+
+.liveWorkspaceAudioButton:disabled {
+  cursor: not-allowed;
+  opacity: 0.42;
+}
+
+.liveWorkspaceAudioIcon {
+  width: 16px;
+  height: 16px;
+  display: block;
+  flex: 0 0 16px;
+}
+
+.liveWorkspaceAudioSpeaker {
+  fill: currentColor;
+}
+
+.liveWorkspaceAudioWave {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.92;
+}
+
+.liveWorkspaceAudioButton:not(.isActive) .liveWorkspaceAudioWave.two,
+.liveWorkspaceAudioButton:disabled .liveWorkspaceAudioWave {
+  display: none;
+}
+
+.liveWorkspaceTile.audioActive {
+  border-color: rgba(34, 197, 94, 0.72);
+}
+
+.liveWorkspaceTileVideo {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  background: #000000;
+  touch-action: pan-y;
+}
+
+.liveWorkspaceTile.fullscreen .videoZoomPanSurface,
+.liveWorkspaceTileVideo:fullscreen .videoZoomPanSurface {
+  touch-action: pan-y;
+}
+
+.workspaceSidebarDragHandle {
+  display: none;
+  position: absolute; right: 4px; top: calc(50% - 14px); width: 26px; height: 28px;
+  padding: 0; border: 0; border-radius: 6px; background: transparent; color: #64748b;
+  font-size: 22px; line-height: 1; cursor: grab; touch-action: none;
+}
+.workspaceSidebarDragHandle:focus-visible { outline: 2px solid #2563eb; outline-offset: 1px; }
+
+[data-sidebar-camera-row]:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: -2px;
+}
+
+[data-sidebar-camera-list][data-sidebar-previewing="true"] > [data-sidebar-camera-row] {
+  translate: 0 var(--sidebar-insertion-offset, 0px);
+  transition: translate 165ms cubic-bezier(.2, .7, .24, 1), opacity 100ms ease;
+}
+
+[data-sidebar-camera-list][data-sidebar-previewing="true"] > [data-sidebar-pointer-drag-mode="reorder"] {
+  opacity: 0;
+}
+
+@media (pointer: coarse) {
+  .workspaceSidebarDragHandle { display: block; }
+  [data-sidebar-camera-list] > [data-sidebar-camera-row] { padding-right: 34px; }
+  .liveWorkspaceCameraItem > .liveSidebarPtz { margin-right: -26px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-sidebar-camera-list][data-sidebar-previewing="true"] > [data-sidebar-camera-row] { transition: none; }
+}
+
+.liveWorkspaceTileVideo:fullscreen {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  background: #000000;
+}
+
+.liveFullscreenStreamSwitch {
+  position: absolute;
+  z-index: 20;
+  top: max(12px, env(safe-area-inset-top));
+  right: max(12px, env(safe-area-inset-right));
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  border-radius: 8px;
+  background: rgba(2, 6, 23, 0.6);
+  color: #f1f5f9;
+  backdrop-filter: blur(3px);
+  touch-action: manipulation;
+}
+
+.liveFullscreenStreamSwitch button {
+  min-width: 46px;
+  min-height: 30px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.liveFullscreenStreamSwitch button:hover:not(:disabled):not([aria-pressed="true"]) {
+  background: rgba(148, 163, 184, 0.2);
+}
+
+.liveFullscreenStreamSwitch .liveWorkspaceAudioButton {
+  width: 30px;
+  min-width: 30px;
+  height: 30px;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.liveFullscreenStreamSwitch .liveWorkspaceAudioButton:hover:not(:disabled):not(.isActive) {
+  background: rgba(148, 163, 184, 0.2);
+}
+
+.liveFullscreenStreamSwitch button[aria-pressed="true"] {
+  background: rgba(37, 99, 235, 0.65);
+  color: #ffffff;
+}
+
+.liveFullscreenStreamSwitch button:focus-visible {
+  outline: 2px solid #93c5fd;
+  outline-offset: -2px;
+}
+
+.liveWorkspaceTileVideo .liveVideoWrap {
+  min-height: 0;
+  height: 100%;
+}
+
+.liveWorkspaceTileVideo .liveVideo {
+  object-fit: contain;
+}
+
+.liveAiContours { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; overflow: hidden; }
+.liveWorkspaceIconButton.liveAiButton { font-size: 11px; font-weight: 700; flex: none; }
+.liveWorkspaceIconButton.liveAiButton[aria-pressed="true"] { color: #0c586a; background: #dff0f3; }
+.liveFullscreenStreamSwitch .liveAiButton[aria-pressed="true"] { color: #fff; background: #2c6375; }
+
+.liveWorkspaceTileVideo .liveCenterHint {
+  pointer-events: none;
+}
+
+.liveWorkspaceMissing {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #cbd5e1;
+  font-size: 14px;
+}
+
+.workspaceResizeHandle {
+  position: absolute;
+  z-index: 12;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  opacity: 0.82;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.workspaceResizeHandle::after {
+  content: "";
+  position: absolute;
+  inset: 7px;
+  border: 2px solid rgba(226, 232, 240, 0.82);
+}
+
+.workspaceResizeHandle.top-left {
+  top: 34px;
+  left: 0;
+  width: 20px;
+  height: 20px;
+  cursor: nwse-resize;
+}
+
+.workspaceResizeHandle.top-left::after {
+  inset: 4px;
+  border-right: 0;
+  border-bottom: 0;
+}
+
+.workspaceResizeHandle.top-right {
+  top: 34px;
+  right: 0;
+  width: 20px;
+  height: 20px;
+  cursor: nesw-resize;
+}
+
+.workspaceResizeHandle.top-right::after {
+  inset: 4px;
+  border-left: 0;
+  border-bottom: 0;
+}
+
+.workspaceResizeHandle.bottom-left {
+  bottom: 0;
+  left: 0;
+  cursor: nesw-resize;
+}
+
+.workspaceResizeHandle.bottom-left::after {
+  border-right: 0;
+  border-top: 0;
+}
+
+.workspaceResizeHandle.bottom-right {
+  right: 0;
+  bottom: 0;
+  cursor: nwse-resize;
+}
+
+.workspaceResizeHandle.bottom-right::after {
+  border-left: 0;
+  border-top: 0;
+}
+
+.liveWorkspaceResizeHandle {
+  color: #e2e8f0;
+}
+
+@media (max-width: 900px) {
+  .liveWorkspaceShell {
+    flex-direction: column;
+  }
+
+  .liveWorkspaceCameraPanel {
+    width: 100%;
+    flex: 0 0 auto;
+    max-height: 260px;
+    max-height: min(260px, 40%);
+  }
+
+  .liveWorkspaceCanvas {
+    height: auto;
+  }
+}
+
+@media (max-width: 640px) {
+  .liveWorkspaceCameraPanel {
+    --live-camera-scroll-gutter: 32px;
+  }
+
+  .liveWorkspacePanelHeader,
+  .liveWorkspaceCameraList {
+    width: 100%;
+    box-sizing: border-box;
+    padding-inline-end: var(--live-camera-scroll-gutter);
+  }
+
+  .liveWorkspacePanelHeader {
+    padding-inline-start: var(--live-camera-scroll-gutter);
+  }
+}
+
+@media (max-width: 1100px) {
+  .chronologyTimelineFrame {
+    --chronology-axis-left: 10px;
+  }
+
+  .chronologyTimelineTrackRow {
+    padding-left: 0;
+    display: grid;
+    gap: 6px;
+  }
+
+  .chronologyTimelineTrackLabel {
+    position: static;
+    width: auto;
+    transform: none;
+    min-width: 0;
+  }
+
+  .chronologyTimelineStatus {
+    left: 10px;
+  }
+}
+
+@media (max-width: 640px) {
+  .chronologyTimelineHeader {
+    height: 82px;
+    align-items: flex-start;
+  }
+
+  .chronologyTimelineHeaderCenter {
+    top: 34px;
+  }
+}
+
+@media (max-width: 900px) {
+  .chronologyTimelineBody {
+    min-height: 132px;
+  }
+
+  .chronologyTimelineCenterLabel {
+    max-width: calc(100% - 20px);
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .chronologyTimelineCenterLabel span:last-child,
+  .chronologyTimelineCommittedLabel span:last-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .chronologyTimelineTracks {
+    padding-top: 46px;
+  }
+
+  .chronologyTimelineStatus {
+    position: relative;
+    left: auto;
+    right: auto;
+    bottom: auto;
+    margin: 43px 8px 0;
+  }
+
+  .chronologyViewOverlay {
+    padding: 8px;
+  }
+
+  .chronologyViewChrome {
+    top: 8px;
+    left: 8px;
+    right: 8px;
+  }
+
+  .chronologyViewHandle {
+    top: 8px;
+    right: 8px;
+  }
+
+  .chronologyViewWorkspace {
+    padding: 8px;
+  }
+
+  .chronologyGridFullscreen.chronologyGrid2,
+  .chronologyGridFullscreen.chronologyGrid4,
+  .chronologyGridFullscreen2,
+  .chronologyGridFocused {
+    grid-template-columns: 1fr;
+    grid-template-rows: none;
+  }
+}

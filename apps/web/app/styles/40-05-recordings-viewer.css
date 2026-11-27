@@ -1,0 +1,517 @@
+
+.recordingsHeader {
+  margin-bottom: 12px;
+}
+
+/* The header and row checkboxes share the same column axis. */
+.recordingsTable th:first-child, .recordingsTable td:first-child { text-align: center; }
+.recordingsTable th:first-child input[type="checkbox"], .recordingsTable td:first-child input[type="checkbox"] { display: block; margin: 0 auto; }
+
+.recordingsErrorBadge {
+  margin-bottom: 12px;
+}
+
+.recordingsFilterCard {
+  margin-bottom: 12px;
+  padding: 8px 12px;
+}
+
+.recordingsFilterBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+
+.recordingsFilterGroup {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: nowrap;
+  flex: 0 1 auto;
+  min-width: max-content;
+}
+
+.recordingsFilterCard .recordingsFilterSelect {
+  width: 280px;
+  min-width: 260px;
+  max-width: 320px;
+  height: 36px;
+  min-height: 36px;
+  box-sizing: border-box;
+  padding: 6px 10px;
+  border-radius: 10px;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.recordingsFilterCard .recordingsFilterDate {
+  width: 170px;
+  min-width: 160px;
+  max-width: 180px;
+  height: 36px;
+  min-height: 36px;
+  box-sizing: border-box;
+  padding: 6px 10px;
+  border-radius: 10px;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.archiveCameraChevron { display: block; flex: 0 0 16px; }
+
+.recordingsFilterCard .button.secondary.small.recordingsActionButton,
+.recordingsFilterCard .button.secondary.small.recordingsDangerTrigger {
+  width: 36px;
+  min-width: 36px;
+  height: 36px;
+  min-height: 36px;
+  border-radius: 10px;
+}
+
+@media (pointer: coarse) {
+  .recordingsFilterCard .recordingsFilterSelect,
+  .recordingsFilterCard .recordingsFilterDate,
+  .recordingsFilterCard .button.secondary.small.recordingsActionButton,
+  .recordingsFilterCard .button.secondary.small.recordingsDangerTrigger { height: 44px; min-height: 44px; }
+  .recordingsFilterCard .button.secondary.small.recordingsActionButton,
+  .recordingsFilterCard .button.secondary.small.recordingsDangerTrigger { width: 44px; min-width: 44px; }
+}
+
+@media (max-width: 760px) {
+  .recordingsFilterCard .recordingsFilterSelect,
+  .recordingsFilterCard .recordingsFilterDate { width: 100%; min-width: 0; }
+}
+
+.recordingsToolbarCompact {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: max-content;
+}
+
+.recordingsActionButton {
+  min-width: 40px;
+  width: 40px;
+  height: 40px;
+  min-height: 40px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+
+.recordingsActionButton,
+.recordingsDangerTrigger {
+  color: #1f2937;
+}
+
+.recordingsToolbarIconButton {
+  font-size: 18px;
+  line-height: 1;
+}
+
+.recordingsDangerMenu {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.recordingsToolbarMenu {
+  margin-left: 0;
+}
+
+.recordingsDangerTrigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 40px;
+  width: 40px;
+  height: 40px;
+  min-height: 40px;
+  padding: 0;
+  font-size: 22px;
+  line-height: 1;
+}
+
+.recordingsDangerDropdown {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 15;
+  min-width: 250px;
+  padding: 8px;
+  border: 1px solid #dbe3ef;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.98);
+  box-shadow: 0 18px 38px rgba(15, 23, 42, 0.12);
+}
+
+.recordingsDangerTitle {
+  padding: 6px 8px 10px;
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.recordingsDangerItem {
+  width: 100%;
+  min-height: 38px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: #0f172a;
+  text-align: left;
+  padding: 9px 10px;
+  cursor: pointer;
+}
+
+.recordingsDangerItem:hover {
+  background: #f8fafc;
+}
+
+.recordingsDangerItem:disabled {
+  color: #94a3b8;
+  cursor: not-allowed;
+}
+
+.recordingsDangerItemAlert {
+  color: #b91c1c;
+}
+
+.recordingsStatsRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.recordingsStatsRow > .badge:last-child { min-width: 120px; }
+.recordingsTableCard[aria-busy="true"] .recordingsTableWrap { opacity: .6; }
+
+.recordingsTableCard {
+  padding: 12px;
+}
+
+.recordingsMobileControls {
+  display: none;
+}
+
+.recordingsTableWrap {
+  overflow-x: auto;
+  overflow-y: visible;
+  border: 1px solid #e5e7eb;
+  border-radius: 18px;
+}
+
+.recordingsTable {
+  width: 100%;
+  min-width: 1060px;
+  table-layout: fixed;
+}
+
+.recordingsSelectCol {
+  width: 44px;
+}
+
+.recordingsCameraCol {
+  width: 220px;
+}
+
+.recordingsSpacerCol {
+  width: 24px;
+}
+
+.recordingsFileCol {
+  width: 360px;
+}
+
+.recordingsDateCol {
+  width: 180px;
+}
+
+.recordingsSizeCol {
+  width: 100px;
+}
+
+.recordingsActionsCol {
+  width: 126px;
+}
+
+.recordingsTable th,
+.recordingsTable td {
+  padding: 8px 10px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.recordingsTable thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: rgba(248, 250, 252, 0.96);
+  backdrop-filter: blur(8px);
+  box-shadow: inset 0 -1px 0 #e5e7eb;
+  text-align: center;
+  font-size: 12px;
+}
+
+.recordingsTable thead th > * {
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.recordingsSortButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: #475569;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 700;
+}
+
+.recordingsDateHeader,
+.recordingsSizeHeader {
+  text-align: center !important;
+}
+
+.recordingsSizeHeader .recordingsSortButton {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  width: 100%;
+}
+
+.recordingsSizeHeader .recordingsSortLabel {
+  grid-column: 2;
+  justify-self: center;
+}
+
+.recordingsSizeHeader .recordingsSortIcon {
+  grid-column: 3;
+  justify-self: start;
+  margin-left: 6px;
+}
+
+.recordingsSortButton span,
+.recordingsSortIcon {
+  color: #94a3b8;
+  font-size: 12px;
+}
+
+.recordingsSortButton.active {
+  color: #0f172a;
+}
+
+.recordingsSortButton.active span {
+  color: #2563eb;
+}
+
+.recordingsActionsHeader {
+  text-align: center;
+}
+
+.recordingsCameraCell,
+.recordingsFilenameCell {
+  max-width: 0;
+}
+
+.recordingsFilenameCell {
+  text-align: left;
+}
+
+.recordingsSpacerHeader,
+.recordingsSpacerCell {
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+}
+
+.recordingsTable td.recordingsDateCell,
+.recordingsTable td.recordingsSizeCell {
+  text-align: center;
+}
+
+.recordingsDateTime {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+
+.recordingsDateDivider {
+  width: 4px;
+  height: 4px;
+  border-radius: 999px;
+  background: #aab7c7;
+  box-shadow: 0 0 0 3px rgba(170, 183, 199, 0.23);
+}
+
+.recordingsCameraCell {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.recordingsFileLink {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  vertical-align: middle;
+}
+
+.recordingsActions {
+  justify-content: center;
+  align-items: center;
+  width: 100%;
+  gap: 5px;
+}
+
+.recordingsIconButton {
+  width: 31px;
+  min-width: 31px;
+  height: 31px;
+  border: 1px solid #dbe3ef;
+  border-radius: 8px;
+  background: #f8fafc;
+  color: #0f172a;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.recordingsIconButton:hover {
+  background: #eef4ff;
+  border-color: #bfdbfe;
+  color: #1d4ed8;
+}
+
+.recordingsIconButton.danger:hover {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #b91c1c;
+}
+
+.recordingsIconButton:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.recordingPlaybackNotice {
+  display: flex;
+  min-height: 260px;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  border: 1px solid #fecaca;
+  border-radius: 10px;
+  background: #fef2f2;
+  color: #991b1b;
+  text-align: center;
+  font-weight: 700;
+}
+
+.recordingsMissingStatus {
+  margin-top: 4px;
+  color: #b45309;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.recordingsEmptyCell {
+  padding: 26px 12px !important;
+  color: #64748b;
+  text-align: center;
+}
+
+.recordingsPagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding-top: 12px;
+}
+
+.recordingsPageButton {
+  min-width: 36px;
+  height: 36px;
+  border: 1px solid #dbe3ef;
+  border-radius: 10px;
+  background: #fff;
+  color: #0f172a;
+  cursor: pointer;
+}
+
+.recordingsPageButton:hover {
+  background: #f8fafc;
+}
+
+.recordingsPageButton.active {
+  border-color: #0f172a;
+  background: #0f172a;
+  color: #fff;
+}
+
+.recordingsPageButton:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.recordingsPageSizeControl,
+.recordingsPageJump {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+}
+
+.recordingsPageSizeControl {
+  color: #475569;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.recordingsPageSizeControl select,
+.recordingsPageJump input {
+  height: 36px;
+  border: 1px solid #dbe3ef;
+  border-radius: 8px;
+  background: #fff;
+  color: #64748b;
+  font: inherit;
+}
+
+.recordingsPageSizeControl select {
+  min-width: 68px;
+  padding: 0 8px;
+}
+
+.recordingsPageJump input {
+  width: 72px;
+  padding: 0 8px;
+}
+
+.recordingsPageGap {
+  padding: 0 2px;
+  color: #94a3b8;
+}

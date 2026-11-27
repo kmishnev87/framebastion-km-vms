@@ -1,0 +1,1270 @@
+/* Chronology shell, system fullscreen, workspace, tiles and responsive overrides. */
+
+.chronologyArchivedDivider { margin: 14px 2px 7px; padding-top: 10px; border-top: 1px solid var(--border, #dbe3ef); color: #64748b; font-size: 11px; line-height: 1.4; }
+.chronologyDeletedLabel { color: #64748b; font-weight: 400; font-size: .86em; }
+
+.chronologyShell {
+  height: calc(100vh - 78px);
+  min-height: 620px;
+  display: flex;
+  gap: 8px;
+}
+
+.chronologySystemFullscreenBody .topNav {
+  display: none;
+}
+
+.chronologySystemFullscreenBody .mainContent {
+  padding: 0;
+}
+
+.chronologyShell.systemFullscreen,
+.chronologyShell.systemFullscreen:fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 5000;
+  width: 100vw;
+  height: 100vh;
+  min-height: 0;
+  padding: 8px;
+  background: #020617;
+  gap: 6px;
+  overflow: hidden;
+}
+
+.chronologyShell.systemFullscreen .chronologyMain {
+  position: relative;
+  gap: 6px;
+}
+
+.chronologyTimelinePanel {
+  position: relative;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 0 0 auto;
+  min-height: 0;
+  transition: flex-basis 140ms ease, opacity 140ms ease, transform 140ms ease;
+}
+
+.chronologyShell.systemFullscreen .chronologyTimelinePanel {
+  gap: 6px;
+}
+
+.chronologyShell.systemFullscreen .chronologyToolbar {
+  min-height: 34px;
+  padding: 4px;
+  border-color: rgba(148, 163, 184, 0.32);
+  background: rgba(15, 23, 42, 0.96);
+}
+
+.chronologyShell.systemFullscreen .chronologyDateInput,
+.chronologyShell.systemFullscreen .chronologyTimeInput,
+.chronologyShell.systemFullscreen .chronologyPrimaryButton,
+.chronologyShell.systemFullscreen .chronologySecondaryButton,
+.chronologyShell.systemFullscreen .chronologyIconButton,
+.chronologyShell.systemFullscreen .chronologySpeedButton {
+  border-color: rgba(148, 163, 184, 0.38);
+  background: rgba(248, 250, 252, 0.08);
+  color: #e2e8f0;
+}
+
+.chronologyShell.systemFullscreen .chronologyPrimaryButton,
+.chronologyShell.systemFullscreen .chronologySpeedButton.active {
+  border-color: #93c5fd;
+  background: #dbeafe;
+  color: #1e40af;
+}
+
+.chronologyShell.systemFullscreen .chronologyDateInput,
+.chronologyShell.systemFullscreen .chronologyTimeInput,
+.chronologyShell.systemFullscreen .chronologyIconButton,
+.chronologyShell.systemFullscreen .chronologySpeedButton,
+.chronologyShell.systemFullscreen .chronologyTimeBox {
+  height: 28px;
+  min-height: 28px;
+}
+
+.chronologyShell.systemFullscreen .chronologyTimeBox {
+  background: rgba(248, 250, 252, 0.08);
+  border-color: rgba(148, 163, 184, 0.32);
+  color: #e2e8f0;
+}
+
+.chronologyShell.systemFullscreen .chronologyTimelineWrap .chronologyTimelineCard {
+  padding: 5px 8px 7px;
+  border-color: rgba(148, 163, 184, 0.32);
+  background: rgba(15, 23, 42, 0.96);
+  color: #e2e8f0;
+}
+
+.chronologyShell.systemFullscreen .chronologyTimelineWrap .chronologyTimelineBody {
+  min-height: 74px;
+  border-color: rgba(51, 65, 85, 0.96);
+  background: linear-gradient(180deg, rgba(15, 23, 42, 0.98) 0%, rgba(2, 6, 23, 0.94) 100%);
+}
+
+.chronologyShell.systemFullscreen .chronologyTimelineAxis {
+  border-bottom-color: rgba(71, 85, 105, 0.72);
+  background: linear-gradient(180deg, rgba(15, 23, 42, 0.96), rgba(15, 23, 42, 0.88));
+}
+
+.chronologyShell.systemFullscreen .chronologyTimelineAxisLine {
+  background: rgba(148, 163, 184, 0.28);
+}
+
+.chronologyShell.systemFullscreen .chronologyTimelineAxisMark.major .chronologyTimelineAxisLine {
+  background: rgba(203, 213, 225, 0.44);
+}
+
+.chronologyShell.systemFullscreen .chronologyTimelineAxisLabel,
+.chronologyShell.systemFullscreen .chronologyTimelineTrackEmpty,
+.chronologyShell.systemFullscreen .chronologyTimelineEmpty {
+  color: #94a3b8;
+}
+
+.chronologyShell.systemFullscreen .chronologyTimelineTrackLabel {
+  color: #e2e8f0;
+}
+
+.chronologyShell.systemFullscreen .chronologyTimelineTrackLane {
+  border-color: rgba(71, 85, 105, 0.82);
+  background: rgba(15, 23, 42, 0.78);
+}
+
+.chronologyShell.systemFullscreen .chronologyTimelineCenterLine {
+  background: #60a5fa;
+  box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.84), 0 0 12px rgba(37, 99, 235, 0.3);
+}
+
+.chronologyShell.systemFullscreen .chronologyTimelineCenterLabel,
+.chronologyShell.systemFullscreen .chronologyTimelineCenterLabel.preview {
+  border-color: rgba(96, 165, 250, 0.58);
+  background: rgba(15, 23, 42, 0.94);
+  color: #bfdbfe;
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.24);
+}
+
+.chronologyShell.systemFullscreen .chronologyTimelineStateText {
+  color: #64748b;
+}
+
+.chronologyShell.systemFullscreen .chronologyTimelineCommittedLine {
+  background: rgba(226, 232, 240, 0.58);
+}
+
+.chronologyShell.systemFullscreen .chronologyTimelineCommittedLabel,
+.chronologyShell.systemFullscreen .chronologyTimelineStatus {
+  border-color: rgba(71, 85, 105, 0.72);
+  background: rgba(15, 23, 42, 0.9);
+  color: #cbd5e1;
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.22);
+}
+
+.chronologyShell.systemFullscreen .chronologyTimelineStatus.error {
+  border-color: rgba(248, 113, 113, 0.48);
+  background: rgba(69, 10, 10, 0.76);
+  color: #fecaca;
+}
+
+.chronologyShell.systemFullscreen .chronologyWorkspace {
+  border-color: rgba(96, 165, 250, 0.45);
+  border-radius: 8px;
+  min-height: 0;
+}
+
+.chronologyShell.systemFullscreen .chronologyCameraPanel {
+  border-color: rgba(96, 165, 250, 0.34);
+  background: rgba(15, 23, 42, 0.96);
+  box-shadow: 0 20px 46px rgba(0, 0, 0, 0.34);
+}
+
+.chronologyShell.systemFullscreen.timelineCollapsed .chronologyTimelinePanel {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  z-index: 5100;
+  flex-basis: auto;
+  height: 0;
+  gap: 0;
+  opacity: 1;
+  transform: none;
+  pointer-events: none;
+}
+
+.chronologyShell.systemFullscreen.timelineCollapsed .chronologyToolbar,
+.chronologyShell.systemFullscreen.timelineCollapsed .chronologyTimelineWrap {
+  display: none;
+}
+
+.chronologyShell.systemFullscreen.timelineCollapsed .chronologyWorkspace {
+  flex: 1 1 auto;
+}
+
+.chronologyShell.systemFullscreen.sidebarCollapsed .chronologyCameraPanel {
+  width: 0;
+  flex-basis: 0;
+  padding: 0;
+  border-width: 0;
+  overflow: hidden;
+  opacity: 0;
+  transform: translateX(-12px);
+  pointer-events: none;
+}
+
+.chronologyShell.systemFullscreen.sidebarOpen .chronologyCameraPanel {
+  width: 204px;
+  flex-basis: 204px;
+  opacity: 1;
+  transform: translateX(0);
+}
+
+.chronologySidebarTab,
+.chronologyTimelineTab {
+  position: absolute;
+  z-index: 5100;
+  width: 30px;
+  height: 56px;
+  border: 1px solid rgba(148, 163, 184, 0.44);
+  border-radius: 0 8px 8px 0;
+  background: rgba(15, 23, 42, 0.94);
+  color: #e2e8f0;
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.chronologySidebarTab {
+  left: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.chronologyShell.systemFullscreen.sidebarOpen .chronologySidebarTab {
+  left: 212px;
+}
+
+.chronologyTimelineTab {
+  left: var(--chronology-timeline-tab-left, 50%);
+  right: auto;
+  bottom: -30px;
+  width: 56px;
+  height: 30px;
+  border-radius: 0 0 8px 8px;
+  font-size: 17px;
+  transform: translateX(-50%);
+  pointer-events: auto;
+}
+
+@media (max-width: 1100px) {
+  .chronologyTimelineTab {
+    left: var(--chronology-timeline-tab-left, 50%);
+  }
+}
+
+.chronologyShell.systemFullscreen.timelineCollapsed .chronologyTimelineTab {
+  top: 0;
+  bottom: auto;
+}
+
+.chronologySidebarTab:hover,
+.chronologySidebarTab:focus-visible,
+.chronologyTimelineTab:hover,
+.chronologyTimelineTab:focus-visible {
+  border-color: #60a5fa;
+  color: #ffffff;
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(96, 165, 250, 0.18);
+}
+
+.chronologyCameraPanel {
+  width: 204px;
+  flex: 0 0 204px;
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid #dbe3ef;
+  border-radius: 12px;
+  background: #ffffff;
+  padding: 8px;
+  overflow: auto;
+  transition: width 140ms ease, flex-basis 140ms ease, opacity 140ms ease, transform 140ms ease;
+}
+
+.chronologyPanelHeader {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 30px;
+  margin-bottom: 4px;
+}
+
+.chronologyPanelTitle {
+  color: #0f172a;
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.chronologyShell.systemFullscreen .chronologyPanelTitle,
+.chronologyShell.systemFullscreen .chronologyCameraName {
+  color: #f8fafc;
+}
+
+.chronologyShell.systemFullscreen .chronologyCameraMeta {
+  color: #94a3b8;
+}
+
+.chronologyShell.systemFullscreen .chronologyAlignButton {
+  border-color: rgba(148, 163, 184, 0.38);
+  background: rgba(248, 250, 252, 0.08);
+  color: #e2e8f0;
+}
+
+.chronologyShell.systemFullscreen .chronologyAlignButton:hover {
+  border-color: rgba(147, 197, 253, 0.78);
+  background: rgba(37, 99, 235, 0.28);
+  color: #ffffff;
+}
+
+.chronologyAlignButton {
+  height: 26px;
+  min-width: 0;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #0f172a;
+  padding: 0 8px;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.chronologyPanelActions {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+  width: 100%;
+  margin-bottom: 8px;
+}
+
+.chronologyPanelActions > button {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  padding: 0;
+}
+
+.chronologyPanelActions svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.chronologyPanelActions > button:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+.chronologyAlignButton[aria-pressed="true"] {
+  border-color: #93c5fd;
+  color: #1d4ed8;
+  background: #eff6ff;
+}
+
+.chronologyShell.systemFullscreen .chronologyAlignButton[aria-pressed="true"] {
+  border-color: #60a5fa;
+  color: #f8fafc;
+  background: rgba(37, 99, 235, .28);
+}
+
+.chronologyAlignButton:hover {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #1d4ed8;
+}
+
+.chronologyAlignButton:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.chronologyError {
+  margin-bottom: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #fee2e2;
+  color: #991b1b;
+  font-size: 13px;
+}
+
+.chronologyCameraList {
+  display: grid;
+  gap: 6px;
+}
+
+.chronologyCameraItem {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  border: 1px solid #dbe3ef;
+  border-radius: 10px;
+  background: #f8fafc;
+  padding: 8px;
+  cursor: grab;
+  touch-action: pan-y;
+  user-select: none;
+  transition: border-color 150ms ease, background 150ms ease, box-shadow 150ms ease;
+}
+
+.chronologySidebarDragGhost {
+  position: fixed;
+  z-index: 6000;
+  width: min(260px, calc(100vw - 24px));
+  pointer-events: none;
+  transform: translate(-18px, -18px);
+  border: 1px solid rgba(37, 99, 235, 0.7);
+  border-radius: 10px;
+  background: rgba(248, 250, 252, 0.96);
+  box-shadow: 0 18px 42px rgba(15, 23, 42, 0.28);
+  padding: 9px 10px;
+}
+
+.chronologySidebarDragGhost.workspace {
+  border-color: #14b8a6;
+  box-shadow: 0 18px 42px rgba(20, 184, 166, 0.22);
+}
+
+.chronologySidebarDragGhost.cancel {
+  opacity: 0.72;
+}
+
+.chronologySidebarDragGhostName {
+  color: #0f172a;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chronologySidebarDragGhostMeta {
+  margin-top: 3px;
+  color: #64748b;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chronologyShell.systemFullscreen .chronologyCameraItem {
+  border-color: rgba(71, 85, 105, 0.88);
+  background: rgba(30, 41, 59, 0.86);
+}
+
+.chronologyCameraItem.isReorderDragging {
+  opacity: .55;
+  cursor: grabbing;
+}
+
+.chronologyCameraItem[data-sidebar-pointer-drag-mode="workspace"] {
+  border-color: #14b8a6;
+  box-shadow: 0 10px 24px rgba(20, 184, 166, 0.16);
+}
+
+.chronologyCameraItem:active {
+  cursor: grabbing;
+}
+
+.chronologyCameraName {
+  color: #0f172a;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chronologyCameraMeta {
+  margin-top: 3px;
+  color: #64748b;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chronologyMain {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.chronologyToolbar {
+  min-height: 40px;
+  border: 1px solid #dbe3ef;
+  border-radius: 12px;
+  background: #ffffff;
+  padding: 6px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.chronologyToolbar.isPreviewing {
+  border-color: rgba(37, 99, 235, 0.42);
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.08);
+}
+
+.chronologyDateInput,
+.chronologyTimeInput {
+  height: 30px;
+  min-height: 30px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #0f172a;
+  padding: 4px 8px;
+  font-size: 12px;
+}
+
+.chronologyDateInput {
+  width: 136px;
+}
+
+.chronologyTimeInput {
+  width: 112px;
+}
+
+.chronologyPrimaryButton,
+.chronologySecondaryButton,
+.chronologyIconButton,
+.chronologySpeedButton {
+  height: 30px;
+  min-height: 30px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #f8fafc;
+  color: #0f172a;
+  padding: 0 9px;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.chronologyPrimaryButton {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #1e40af;
+  font-weight: 700;
+}
+
+.chronologySecondaryButton {
+  background: #ffffff;
+  color: #0f172a;
+  max-width: 210px;
+}
+
+.chronologyActionWithHelp {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.chronologyDownloadButton,
+.chronologyEvidenceButton {
+  font-size: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.chronologyDownloadButton svg,
+.chronologyEvidenceButton svg {
+  width: 14px;
+  height: 14px;
+  display: block;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.chronologyEvidenceButton svg .chronologyIconCutout {
+  fill: #f8fafc;
+  stroke: currentColor;
+  stroke-width: 2.1;
+}
+
+.chronologyDownloadChooser {
+  position: absolute;
+  z-index: 90;
+  top: calc(100% + 8px);
+  left: 0;
+  width: 260px;
+  padding: 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  box-shadow: 0 14px 32px rgba(15, 23, 42, 0.18);
+}
+
+.chronologyDownloadChooserTitle {
+  padding: 4px 6px 8px;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 900;
+}
+
+.chronologyDownloadChoice {
+  width: 100%;
+  min-height: 30px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #0f172a;
+  padding: 0 8px;
+  text-align: left;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.chronologyDownloadChoice:hover:not(:disabled) {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.chronologyDownloadChoice.strong {
+  border-top: 1px solid #e2e8f0;
+  margin-top: 4px;
+}
+
+.chronologyDownloadResults {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid #e2e8f0;
+  color: #475569;
+  font-size: 12px;
+}
+
+.chronologyDownloadResults div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.chronologyIconButton {
+  min-width: 34px;
+}
+
+.chronologyNextRecordingButton {
+  display: inline-grid;
+  place-items: center;
+}
+
+.chronologyNextRecordingButton > svg {
+  display: block;
+}
+
+.chronologyPrimaryButton:hover:not(:disabled),
+.chronologySecondaryButton:hover:not(:disabled),
+.chronologyIconButton:hover:not(:disabled),
+.chronologySpeedButton:hover:not(:disabled) {
+  border-color: #bfdbfe;
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.chronologyPrimaryButton:hover:not(:disabled) {
+  background: #dbeafe;
+  border-color: #93c5fd;
+  color: #1e40af;
+}
+
+.chronologyPrimaryButton:disabled,
+.chronologySecondaryButton:disabled,
+.chronologyIconButton:disabled,
+.chronologySpeedButton:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.chronologySpeedGroup {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.chronologySpeedButton {
+  min-width: 46px;
+  padding: 0 6px;
+}
+
+.chronologySpeedButton.active {
+  background: #dbeafe;
+  border-color: #93c5fd;
+  color: #1e40af;
+}
+
+.chronologyTimeBox {
+  margin-left: auto;
+  min-height: 30px;
+  border: 1px solid #dbe3ef;
+  border-radius: 8px;
+  background: #f8fafc;
+  color: #0f172a;
+  padding: 4px 9px;
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.chronologyTimeBox span {
+  color: #64748b;
+  font-size: 10px;
+  font-weight: 900;
+  text-transform: uppercase;
+}
+
+.chronologyTimeBox strong {
+  color: inherit;
+  font-size: 12px;
+}
+
+.chronologyTimeBox.preview {
+  border-color: rgba(14, 165, 233, 0.35);
+  background: #f0f9ff;
+  color: #0369a1;
+}
+
+.chronologyTimelineWrap .chronologyTimelineCard {
+  margin-bottom: 0;
+  padding: 8px 10px 10px;
+  border-radius: 12px;
+}
+
+.chronologyTimelineWrap .chronologyTimelineBody {
+  min-height: 96px;
+  border-radius: 12px;
+}
+
+.chronologyWorkspace {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid #172554;
+  border-radius: 12px;
+  background:
+    linear-gradient(rgba(148, 163, 184, 0.08) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(148, 163, 184, 0.08) 1px, transparent 1px),
+    #020617;
+  background-size: 32px 32px;
+}
+
+.chronologyWorkspace.isEditing {
+  user-select: none;
+}
+
+.chronologyEmpty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.chronologyEmptyTitle {
+  padding: 10px 14px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.72);
+  color: #cbd5e1;
+  font-size: 14px;
+}
+
+.chronologyTile {
+  position: absolute;
+  z-index: 2;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid rgba(96, 165, 250, 0.36);
+  border-radius: 8px;
+  background: #000000;
+  box-shadow: 0 16px 34px rgba(0, 0, 0, 0.28);
+  touch-action: pan-y;
+}
+
+.chronologyTileBar {
+  position: relative;
+  z-index: 30;
+  height: 34px;
+  flex: 0 0 34px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 30px;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 5px 4px 8px;
+  background: rgba(15, 23, 42, 0.92);
+  color: #f8fafc;
+  cursor: move;
+  touch-action: none;
+}
+
+.chronologyTileTitle {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.chronologyTileButton {
+  position: relative;
+  z-index: 40;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 8px;
+  background: rgba(248, 250, 252, 0.1);
+  color: #f8fafc;
+  cursor: pointer;
+  font-size: 21px;
+  line-height: 1;
+  touch-action: manipulation;
+}
+
+.chronologyTileButton:hover {
+  background: rgba(239, 68, 68, 0.7);
+}
+
+.chronologyTile.fullscreen {
+  position: fixed;
+  inset: 8px;
+  width: auto;
+  height: auto;
+  border-radius: 12px;
+  box-shadow: 0 22px 70px rgba(0, 0, 0, 0.48);
+}
+
+.chronologyTile.fullscreen .workspaceResizeHandle.top-left,
+.chronologyTile.fullscreen .workspaceResizeHandle.top-right {
+  top: 38px;
+}
+
+.chronologyTile.fullscreen .chronologyTileBar {
+  display: none;
+}
+
+.chronologyTileVideo {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  background: #000000;
+  overflow: hidden;
+  touch-action: pan-y;
+}
+
+.chronologyTile.fullscreen .videoZoomPanSurface,
+.chronologyTileVideo:fullscreen .videoZoomPanSurface {
+  touch-action: pan-y;
+}
+
+.chronologyFullscreenIdentity {
+  position: absolute; z-index: 35; inset: 10px auto auto 10px; max-width: calc(100% - 20px);
+  display: grid; gap: 2px; padding: 6px 10px; border-radius: 8px;
+  color: #f8fafc; background: rgba(15, 23, 42, .8); pointer-events: none;
+  font-size: 12px; line-height: 1.3;
+}
+.chronologyFullscreenIdentity[hidden] { display: none; }
+.chronologyFullscreenIdentity strong, .chronologyFullscreenIdentity span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.chronologyTile.fullscreen .chronologyTileVideo {
+  height: 100%;
+}
+
+.chronologyTileVideo:fullscreen,
+.chronologyTileVideo.tileFullscreenVideo {
+  width: 100vw;
+  height: 100vh;
+  background: #000000;
+}
+
+.chronologyTileVideo .archiveVideoWrap {
+  min-height: 0;
+  height: 100%;
+  cursor: default;
+}
+
+.chronologyTileVideo .archiveCenterHint {
+  pointer-events: none;
+}
+
+.chronologyTileVideo .archiveCenterHintInteractive {
+  pointer-events: auto;
+}
+
+.chronologyFullscreenControlsLayer {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  pointer-events: none;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0 16px 16px;
+}
+
+.chronologyFullscreenPanel {
+  width: min(980px, calc(100vw - 32px));
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.9);
+  color: #f8fafc;
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.38);
+  backdrop-filter: blur(10px);
+  pointer-events: auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "ruler ruler" "camera controls";
+  align-items: center;
+  gap: 7px 12px;
+  padding: 8px 12px;
+}
+
+.chronologyFullscreenContext {
+  grid-area: camera;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.chronologyFullscreenCameraName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 900;
+}
+
+.chronologyFullscreenMeta {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: #cbd5e1;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.chronologyFullscreenMeta .isReady {
+  color: #86efac;
+}
+
+.chronologyFullscreenMeta .isEmpty {
+  color: #fde68a;
+}
+
+.chronologyFullscreenPanel .fullscreenScrubber {
+  grid-area: ruler;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.fullscreenScrubber .chronologyTimelineFrame { --chronology-axis-left: 8px; --chronology-axis-right: 8px; }
+.fullscreenScrubber .chronologyTimelineHeader {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  height: 30px;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+.fullscreenScrubber .chronologyTimelineHeaderCenter { position: static; justify-items: end; }
+.fullscreenScrubber .chronologyTimelineCenterLabel {
+  display: flex;
+  gap: 6px;
+  line-height: 1.25;
+  border-color: #597493;
+  background: #203249;
+  color: #f1f6fc;
+  box-shadow: none;
+  font-variant-numeric: tabular-nums;
+}
+.fullscreenScrubber .chronologyTimelineStateText { display: none; }
+.fullscreenScrubber.previewing .chronologyTimelineStateText { display: inline; color: #bfd3e9; text-transform: none; }
+.fullscreenScrubber .chronologyTimelineOriginalTime { display: none; }
+.fullscreenScrubber .chronologyTimelineZoomLabel, .fullscreenScrubber .chronologyTimelineAxisLabel,
+.fullscreenScrubber .chronologyTimelineTrackEmpty { color: #c8d7e9; }
+.fullscreenScrubber .chronologyTimelineZoomControls { gap: 4px; }
+.fullscreenScrubber .chronologyTimelineZoomButton { background: #203249; border-color: #597493; color: #f1f6fc; }
+.fullscreenScrubber .chronologyTimelineZoomButton:hover:not(:disabled) { background: #365779; }
+.fullscreenScrubber .chronologyTimelineBody { min-height: 50px; border-color: #597493; background: #17263a; }
+.fullscreenScrubber .chronologyTimelineBody:focus-visible,
+.fullscreenScrubber .chronologyTimelineZoomButton:focus-visible { outline: 2px solid #9acaf8; outline-offset: 2px; }
+.fullscreenScrubber .chronologyTimelineAxis { height: 24px; border-bottom-color: #495d76; background: none; }
+.fullscreenScrubber .chronologyTimelineTracks { padding: 28px 8px 5px; }
+.fullscreenScrubber .chronologyTimelineTrackRow { padding-left: 0; min-height: 16px; }
+.fullscreenScrubber .chronologyTimelineTrackLane { background: #23364d; border-color: #597493; }
+.fullscreenScrubber .chronologyTimelineRange { background: #69a9eb; box-shadow: none; }
+.fullscreenScrubber .chronologyTimelineCenterLine { background: #f1f6fc; box-shadow: 0 0 0 1px #17263a; }
+.fullscreenScrubber .chronologyTimelineStatus:not(.error) { display: none; }
+body:has(.chronologyTile.fullscreen .chronologyFullscreenPanel) .eventWorkspaceFeed[data-event-feed="chronology"] {
+  bottom: min(162px, 42dvh);
+}
+
+.chronologyFullscreenActions {
+  grid-area: controls;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.chronologyFullscreenControlButton,
+.chronologyFullscreenRevealTab {
+  border: 1px solid rgba(148, 163, 184, 0.42);
+  border-radius: 8px;
+  background: rgba(248, 250, 252, 0.08);
+  color: #f8fafc;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 900;
+}
+
+.chronologyFullscreenControlButton {
+  min-width: 38px;
+  height: 34px;
+  padding: 0 10px;
+}
+
+.chronologyFullscreenControlButton:hover,
+.chronologyFullscreenRevealTab:hover {
+  border-color: rgba(191, 219, 254, 0.8);
+  background: rgba(37, 99, 235, 0.28);
+}
+
+.chronologyFullscreenControlButton:disabled {
+  cursor: not-allowed;
+  opacity: 0.46;
+}
+
+.chronologyFullscreenControlButton.primary {
+  min-width: 44px;
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #1e40af;
+}
+
+/* Feedback stays inside the original button bounds; no toolbar reflow. */
+.chronologyPlayButton[aria-pressed="true"],
+.chronologyShell.systemFullscreen .chronologyPlayButton[aria-pressed="true"] {
+  background: #dbeafe;
+  border-color: #93c5fd;
+  color: #1e40af;
+}
+
+.chronologyPlayGlyph {
+  display: inline-block;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.chronologyPlayButton.isWaiting .chronologyPlayGlyph {
+  animation: chronologyPlayWaiting 1.2s ease-in-out infinite;
+}
+
+.chronologyPlayButton.isWaiting {
+  border-style: dashed;
+}
+
+.chronologyPrimaryButton:focus-visible,
+.chronologySpeedButton:focus-visible,
+.chronologyPlayButton:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+@keyframes chronologyPlayWaiting {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chronologyPlayButton.isWaiting .chronologyPlayGlyph {
+    animation: none;
+  }
+}
+
+.chronologyFullscreenControlButton.danger {
+  background: rgba(127, 29, 29, 0.55);
+  border-color: rgba(248, 113, 113, 0.58);
+}
+
+.chronologyFullscreenRevealTab {
+  width: 54px;
+  height: 32px;
+  pointer-events: auto;
+  background: rgba(15, 23, 42, 0.86);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.34);
+}
+
+.chronologyMissing {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #cbd5e1;
+  font-size: 14px;
+}
+
+.chronologyResizeHandle {
+  color: #e2e8f0;
+  touch-action: none;
+}
+
+.chronologyResizeHandle.hidden {
+  display: none;
+}
+
+@media (min-width: 901px) {
+  .chronologyLayout {
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+  }
+  .chronologyLayout > .topNav { flex-shrink: 0; }
+  .chronologyLayout > .mainContent { display: flex; min-height: 0; }
+  .chronologyShell { flex: 1 1 auto; height: auto; min-height: 0; min-width: 0; }
+  .chronologyMain { min-height: 0; }
+}
+
+@media (max-width: 900px) {
+  .chronologyShell {
+    height: auto;
+    min-height: 0;
+    flex-direction: column;
+  }
+
+  .chronologyCameraPanel {
+    width: 100%;
+    flex: 0 0 auto;
+    max-height: 220px;
+  }
+
+  .chronologyWorkspace {
+    height: 680px;
+  }
+
+  .chronologyTimeBox {
+    width: 100%;
+    margin-left: 0;
+    justify-content: space-between;
+  }
+
+  .chronologyShell.systemFullscreen {
+    flex-direction: row;
+    height: 100vh;
+    padding: 6px;
+  }
+
+  .chronologyShell.systemFullscreen.sidebarOpen .chronologyCameraPanel {
+    position: absolute;
+    left: 6px;
+    top: 6px;
+    bottom: 6px;
+    z-index: 5050;
+    width: min(270px, calc(100vw - 52px));
+    flex-basis: auto;
+    max-height: none;
+    box-shadow: 0 20px 48px rgba(0, 0, 0, 0.36);
+  }
+
+  .chronologyShell.systemFullscreen.sidebarOpen .chronologySidebarTab {
+    left: min(276px, calc(100vw - 46px));
+  }
+
+  .chronologyShell.systemFullscreen .chronologyTimelineWrap .chronologyTimelineBody {
+    min-height: 92px;
+  }
+
+  .chronologyShell.systemFullscreen .chronologyWorkspace {
+    height: auto;
+  }
+
+  .chronologyFullscreenControlsLayer {
+    padding: 0 8px 8px;
+  }
+
+  .chronologyFullscreenPanel {
+    width: calc(100vw - 16px);
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+    padding: 9px;
+  }
+
+  .chronologyFullscreenActions {
+    justify-content: flex-end;
+  }
+
+  .chronologyFullscreenControlButton {
+    height: 32px;
+    min-width: 36px;
+    padding: 0 9px;
+  }
+}
+
+@media (max-width: 520px) {
+  .chronologyFullscreenPanel { grid-template-areas: "ruler ruler" "camera controls"; gap: 6px; }
+  .chronologyFullscreenActions { gap: 4px; }
+  .chronologyFullscreenActions .chronologyFullscreenControlButton { min-width: 31px; padding: 0 5px; }
+  .fullscreenScrubber.previewing .chronologyTimelineStateText { display: none; }
+}
+
+@media (max-width: 640px) {
+  .chronologyCameraPanel {
+    --chronology-camera-scroll-gutter: 32px;
+  }
+
+  .chronologyPanelHeader,
+  .chronologyCameraList {
+    width: 100%;
+    box-sizing: border-box;
+    padding-inline-end: var(--chronology-camera-scroll-gutter);
+  }
+
+  .chronologyPanelHeader {
+    padding-inline-start: var(--chronology-camera-scroll-gutter);
+  }
+}

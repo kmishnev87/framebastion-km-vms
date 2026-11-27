@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rec_m_scheduled">Scheduled</string>
+    <string name="rec_status_schedule_waiting">Outside schedule</string>
+    <string name="rec_schedule_title">Recording schedule</string>
+    <string name="rec_schedule_clock">NAS time. Blue shows when recording is on.</string>
+    <string name="rec_schedule_no_recording">No recording</string>
+    <string name="rec_schedule_interval">Window %1$d</string>
+    <string name="rec_schedule_remove">Remove window %1$d</string>
+    <string name="rec_schedule_start">Start</string>
+    <string name="rec_schedule_end">End</string>
+    <string name="rec_schedule_all_day">All day</string>
+    <string name="rec_schedule_next_day">Ends the next day</string>
+    <string name="rec_schedule_invalid">Select days and different start and end times, or choose All day.</string>
+    <string name="rec_schedule_empty">Add at least one time window.</string>
+    <string name="rec_schedule_add">Add a window</string>
+    <string name="rec_schedule_alerts">Alerts</string>
+    <string name="rec_schedule_alerts_always">Always</string>
+    <string name="rec_schedule_alerts_schedule">Follow recording schedule</string>
+    <string name="rec_schedule_unsupported">This NAS or client does not support editing schedules.</string>
+    <string name="update_notes_title">What’s new</string>
+    <string name="update_notes_version">What’s new — %1$s</string>
+    <string name="update_notes_empty">No release notes were supplied for this version.</string>
+    <string name="push_service_label">Delivery service: %1$s</string>
+    <string name="push_service_none">Not selected</string>
+    <string name="push_service_embedded">Built-in (Google)</string>
+    <string name="push_service_connected">Connected</string>
+    <string name="timeline_interval_label">Timeline range</string>
+    <string name="timeline_back_ten_access">Back 10 seconds</string>
+    <string name="timeline_forward_ten_access">Forward 10 seconds</string>
+    <string name="timeline_reset_zoom">Reset zoom</string>
+    <string name="camera_scheduled_event_fallback_message">Your recording schedule stays in place. Switching to RTSP turns off alerts from camera events.</string>
+</resources>

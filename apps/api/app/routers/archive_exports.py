@@ -1,0 +1,358 @@
+from __future__ import annotations
+
+from datetime import datetime
+from secrets import token_hex
+
+import anyio
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi.responses import FileResponse
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
+from starlette.datastructures import MutableHeaders
+
+from app.core.permissions import PERMISSION_EXPORT_RECORDINGS
+from app.db.session import get_db
+from app.models.recording import ArchiveExportJob
+from app.models.user import User
+from app.routers.deps import require_permission
+from app.services.timezone_contract import timezone_context
+from app.services.archive_exports import (
+    ALLOWED_FORMAT_HINTS,
+    EXPORT_STATUSES,
+    MAX_ESTIMATED_SOURCE_BYTES,
+    MAX_EXPORT_DURATION_SECONDS,
+    MAX_SOURCE_SEGMENTS,
+    VerifiedArchiveOutput,
+    cleanup_archive_export_artifacts,
+    create_archive_export_job,
+    create_archive_export_manifest,
+    delete_archive_export_job,
+    generate_archive_export_job,
+    prepare_archive_export_download,
+    prepare_archive_manifest_download,
+    read_archive_export_manifest,
+    serialize_archive_export_job,
+    archive_export_generation_active,
+)
+from app.services.media_tokens import create_media_token, media_token_response, validate_media_token
+
+router = APIRouter(prefix="/archive/exports", tags=["archive-exports"])
+
+
+class _VerifiedArchiveFileResponse(FileResponse):
+    """Keep Starlette range/validator semantics, but never re-open a pathname."""
+
+    # One bounded chunk per in-flight response. Fewer thread hops and fstats
+    # for long downloads, with no change to inode or Range validation.
+    chunk_size = 512 * 1024
+
+    def __init__(self, verified: VerifiedArchiveOutput, *, filename: str, media_type: str, headers=None):
+        self.verified = verified
+        try:
+            super().__init__(verified.path, media_type=media_type, filename=filename,
+                             headers=headers, stat_result=verified.info)
+        except BaseException:
+            verified.close()
+            raise
+
+    async def __call__(self, scope, receive, send):
+        try:
+            try:
+                await anyio.to_thread.run_sync(self.verified.assert_unchanged)
+            except OSError:
+                await Response('{"detail":"output_invalid"}', status_code=409, media_type="application/json")(scope, receive, send)
+                return
+
+            async with anyio.create_task_group() as group:
+                async def close_on_disconnect():
+                    while (await receive())["type"] != "http.disconnect":
+                        pass
+                    group.cancel_scope.cancel()
+
+                group.start_soon(close_on_disconnect)
+                # Path-send is deliberately ignored: the server must use the
+                # same already verified handle throughout the response.
+                await super().__call__(scope, receive, send)
+                group.cancel_scope.cancel()
+        finally:
+            self.verified.close()
+
+    def _read_exact(self, offset: int, length: int) -> bytes:
+        self.verified.file.seek(offset)
+        chunk = self.verified.file.read(length)
+        self.verified.assert_unchanged()
+        if len(chunk) != length:
+            raise OSError("Verified export was truncated")
+        return chunk
+
+    async def _send_bytes(self, send, start, end, *, final):
+        while start < end:
+            chunk = await anyio.to_thread.run_sync(self._read_exact, start, min(self.chunk_size, end - start))
+            start += len(chunk)
+            await send({"type": "http.response.body", "body": chunk, "more_body": not final or start < end})
+        if final and end == 0:
+            await send({"type": "http.response.body", "body": b"", "more_body": False})
+
+    async def _handle_simple(self, send, send_header_only, send_pathsend):
+        await send({"type": "http.response.start", "status": self.status_code, "headers": self.raw_headers})
+        if send_header_only:
+            await send({"type": "http.response.body", "body": b"", "more_body": False})
+        else:
+            await self._send_bytes(send, 0, self.verified.info.st_size, final=True)
+
+    async def _handle_single_range(self, send, start, end, file_size, send_header_only):
+        headers = MutableHeaders(raw=list(self.raw_headers))
+        headers["content-range"] = f"bytes {start}-{end - 1}/{file_size}"
+        headers["content-length"] = str(end - start)
+        await send({"type": "http.response.start", "status": 206, "headers": headers.raw})
+        if send_header_only:
+            await send({"type": "http.response.body", "body": b"", "more_body": False})
+        else:
+            await self._send_bytes(send, start, end, final=True)
+
+    async def _handle_multiple_ranges(self, send, ranges, file_size, send_header_only):
+        boundary = token_hex(13)
+        content_length, header_generator = self.generate_multipart(ranges, boundary, file_size, self.headers["content-type"])
+        headers = MutableHeaders(raw=list(self.raw_headers))
+        headers["content-type"] = f"multipart/byteranges; boundary={boundary}"
+        headers["content-length"] = str(content_length)
+        await send({"type": "http.response.start", "status": 206, "headers": headers.raw})
+        if send_header_only:
+            await send({"type": "http.response.body", "body": b"", "more_body": False})
+            return
+        for start, end in ranges:
+            await send({"type": "http.response.body", "body": header_generator(start, end), "more_body": True})
+            await self._send_bytes(send, start, end, final=False)
+            await send({"type": "http.response.body", "body": b"\r\n", "more_body": True})
+        await send({"type": "http.response.body", "body": f"--{boundary}--".encode("ascii"), "more_body": False})
+
+
+class ArchiveExportCreateRequest(BaseModel):
+    camera_id: int
+    start_ts: datetime
+    end_ts: datetime
+    title: str | None = None
+    reason: str | None = None
+    note: str | None = None
+    format_hint: str | None = None
+
+    class Config:
+        extra = "forbid"
+
+
+class ArchiveExportCleanupRequest(BaseModel):
+    dry_run: bool = False
+    limit: int = 100
+
+    class Config:
+        extra = "forbid"
+
+
+@router.post("")
+def create_export(
+    payload: ArchiveExportCreateRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission(PERMISSION_EXPORT_RECORDINGS)),
+):
+    job = create_archive_export_job(
+        db,
+        actor=current_user,
+        camera_id=payload.camera_id,
+        start_ts=payload.start_ts,
+        end_ts=payload.end_ts,
+        title=payload.title,
+        reason=payload.reason,
+        note=payload.note,
+        format_hint=payload.format_hint,
+        request=request,
+    )
+    return serialize_archive_export_job(job, ctx=timezone_context(db))
+
+
+@router.get("")
+def list_exports(
+    status: str | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    saved_only: bool = Query(default=False),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission(PERMISSION_EXPORT_RECORDINGS)),
+):
+    query = db.query(ArchiveExportJob)
+    if saved_only:
+        query = query.filter(ArchiveExportJob.status.in_(("done", "queued", "running")))
+    if status:
+        normalized = status.strip().lower()
+        if normalized not in EXPORT_STATUSES:
+            raise HTTPException(status_code=422, detail="Invalid export status")
+        query = query.filter(ArchiveExportJob.status == normalized)
+    total = query.count()
+    jobs = query.order_by(ArchiveExportJob.created_at.desc(), ArchiveExportJob.id.asc()).offset(offset).limit(limit).all()
+    ctx = timezone_context(db)
+    return {"items": [serialize_archive_export_job(job, ctx=ctx) for job in jobs], "total": total,
+            "offset": offset, "limit": limit, "has_more": offset + len(jobs) < total}
+
+
+@router.get("/limits")
+def get_export_limits(
+    current_user: User = Depends(require_permission(PERMISSION_EXPORT_RECORDINGS)),
+):
+    return {
+        "max_duration_seconds": MAX_EXPORT_DURATION_SECONDS,
+        "max_source_segments": MAX_SOURCE_SEGMENTS,
+        "max_estimated_source_bytes": MAX_ESTIMATED_SOURCE_BYTES,
+        "format_hints": sorted(ALLOWED_FORMAT_HINTS),
+    }
+
+
+@router.post("/cleanup")
+def cleanup_exports(
+    payload: ArchiveExportCleanupRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission(PERMISSION_EXPORT_RECORDINGS)),
+):
+    return cleanup_archive_export_artifacts(
+        db,
+        actor=current_user,
+        dry_run=payload.dry_run,
+        limit=payload.limit,
+        request=request,
+    )
+
+
+@router.get("/{export_id}")
+def get_export(
+    export_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission(PERMISSION_EXPORT_RECORDINGS)),
+):
+    job = db.get(ArchiveExportJob, export_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Export job not found")
+    return {**serialize_archive_export_job(job, ctx=timezone_context(db)), "can_resume": job.status == "running" and not archive_export_generation_active(db, job.id)}
+
+
+@router.delete("/{export_id}")
+def delete_export(
+    export_id: str,
+    request: Request,
+    confirm: bool = Query(default=False),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission(PERMISSION_EXPORT_RECORDINGS)),
+):
+    if not confirm:
+        raise HTTPException(status_code=422, detail="export_delete_confirmation_required")
+    return delete_archive_export_job(db, export_id=export_id, actor=current_user, request=request)
+
+
+@router.post("/{export_id}/generate")
+def generate_export(
+    export_id: str,
+    request: Request,
+    resume: bool = Query(default=False),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission(PERMISSION_EXPORT_RECORDINGS)),
+):
+    job = generate_archive_export_job(db, export_id=export_id, actor=current_user, request=request, resume_interrupted=resume)
+    return serialize_archive_export_job(job, ctx=timezone_context(db))
+
+
+@router.post("/{export_id}/manifest")
+def create_export_manifest(
+    export_id: str,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission(PERMISSION_EXPORT_RECORDINGS)),
+):
+    return create_archive_export_manifest(db, export_id=export_id, actor=current_user, request=request)
+
+
+@router.get("/{export_id}/manifest")
+def get_export_manifest(
+    export_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission(PERMISSION_EXPORT_RECORDINGS)),
+):
+    return read_archive_export_manifest(db, export_id=export_id)
+
+
+@router.get("/{export_id}/download")
+def download_export(
+    export_id: str,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission(PERMISSION_EXPORT_RECORDINGS)),
+):
+    verified, filename, media_type = prepare_archive_export_download(
+        db,
+        export_id=export_id,
+        actor=current_user,
+        request=request,
+    )
+    return _VerifiedArchiveFileResponse(verified, media_type=media_type, filename=filename)
+
+
+@router.post("/{export_id}/download-token")
+def issue_export_download_token(
+    export_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission(PERMISSION_EXPORT_RECORDINGS)),
+):
+    job = db.get(ArchiveExportJob, export_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Export job not found")
+    metadata = serialize_archive_export_job(job, ctx=timezone_context(db))
+    if not metadata["download_ready"]:
+        raise HTTPException(status_code=409, detail="manifest_not_ready")
+    # The file is verified on /file, not while issuing
+    # a small capability. Tokens are per artifact and recheck current user rights.
+    token, expires_at = create_media_token(
+        user=current_user, scope="archive-export-download",
+        resource={"export_id": export_id, "checksum": job.internal_checksum, "action": "download"},
+    )
+    return {**media_token_response(token, expires_at), "export_id": export_id,
+            "filename": metadata["filename"], "size_bytes": metadata["output_size_bytes"]}
+
+
+@router.get("/{export_id}/file")
+def download_export_file(
+    export_id: str, request: Request,
+    media_token: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+):
+    job = db.get(ArchiveExportJob, export_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Export job not found")
+    actor = validate_media_token(
+        db, token=media_token, scope="archive-export-download",
+        resource={"export_id": export_id, "checksum": job.internal_checksum, "action": "download"},
+        permission=PERMISSION_EXPORT_RECORDINGS, request=request, media_area="archive-export-download",
+    )
+    verified, filename, media_type = prepare_archive_export_download(
+        db, export_id=export_id, actor=actor, request=request,
+    )
+    return _VerifiedArchiveFileResponse(verified, media_type=media_type, filename=filename,
+                                        headers={"Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer",
+                                                 "ETag": f'"{verified.checksum}"'})
+
+
+@router.get("/{export_id}/manifest/download")
+def download_export_manifest(
+    export_id: str,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission(PERMISSION_EXPORT_RECORDINGS)),
+):
+    payload, filename = prepare_archive_manifest_download(
+        db,
+        export_id=export_id,
+        actor=current_user,
+        request=request,
+    )
+    return Response(
+        content=payload,
+        media_type="application/json; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )

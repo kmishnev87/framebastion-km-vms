@@ -1,0 +1,1134 @@
+/* Original shared responsive overrides for dashboard, settings, cameras, records, storage, system status and top navigation. */
+
+@media (max-width: 1200px) {
+  .cameraTileGrid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .cameraCardGrid {
+    grid-template-columns: minmax(190px, 1fr) 260px minmax(260px, 1.4fr);
+  }
+
+  .cameraPreviewField {
+    justify-self: center;
+  }
+
+  .cameraMetaGrid {
+    grid-template-columns: repeat(2, minmax(96px, 1fr));
+    gap: 14px 18px;
+  }
+
+}
+
+@media (max-width: 900px) {
+  .cameraTileGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .operatorStatusDomains {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .settingsAuditFilters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .cameraEditorGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .cameraPreviewPanel {
+    position: static;
+  }
+
+  .cameraProfileWorkspace {
+    grid-template-columns: 1fr;
+  }
+
+  .cameraProfileGrid,
+  .cameraProfileCard,
+  .cameraDeviceInfo {
+    grid-template-columns: 1fr;
+  }
+
+  .cameraSettingsGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .cameraStreamField.wide,
+  .cameraStreamField.compact,
+  .cameraStreamField.third {
+    grid-column: span 6;
+  }
+
+  .cameraStreamPolicyGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .pageHeader {
+    flex-direction: column;
+  }
+
+  .cameraHeaderActions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .settingsPage {
+    --settings-background-inset: var(--page-x-padding);
+    min-height: calc(100vh - 70px);
+    padding: 10px var(--page-x-padding) 18px;
+    background: transparent;
+  }
+
+  .settingsPage::after {
+    width: 100%;
+    background: linear-gradient(180deg, rgba(238, 243, 248, 0.86) 0%, rgba(238, 243, 248, 0.52) 62%, rgba(238, 243, 248, 0.16) 100%);
+  }
+
+  .settingsHeader,
+  .settingsWorkspace {
+    max-width: none;
+  }
+
+  .settingsHeaderActions {
+    width: var(--settings-header-actions-width);
+    min-width: var(--settings-header-actions-width);
+    max-width: 100%;
+    align-self: center;
+    grid-template-columns: repeat(2, var(--settings-header-action-width));
+    grid-template-areas:
+      "dirty dirty"
+      "cancel save";
+    justify-content: center;
+    justify-items: end;
+  }
+
+  .settingsDirtyNote {
+    justify-self: start;
+    white-space: nowrap;
+  }
+
+  .settingsSecuritySummary {
+    grid-template-columns: 1fr;
+  }
+
+  .settingsUserActions {
+    justify-content: flex-start;
+  }
+
+  .settingsModalGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .settingsControlGrid.two,
+  .settingsStorageLayout,
+  .settingsHardwareLayout {
+    grid-template-columns: 1fr;
+  }
+
+  .setupSteps {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .settingsRow {
+    grid-template-columns: 48px minmax(0, 1fr);
+  }
+
+  .settingsRowControl {
+    grid-column: 2;
+    justify-self: start;
+    width: min(var(--settings-control-width), 100%);
+  }
+
+  .settingsControl,
+  .settingsControlWide,
+  .settingsPathControl {
+    width: 100%;
+    max-width: none;
+  }
+
+  .settingsActions .button,
+  .settingsStorageAction .button {
+    width: 100%;
+    max-width: none;
+  }
+
+  .storageOpsPage {
+    padding: 10px 8px 22px;
+  }
+
+  .storageOpsHeader,
+  .storageOpsSectionHead,
+  .storageOpsSummaryRow {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .storageOpsOverview {
+    grid-template-columns: 1fr;
+  }
+
+  .storageOpsHealthMain {
+    grid-template-columns: 34px minmax(0, 1fr);
+  }
+
+  .storageOpsHealthMark {
+    width: 32px;
+    height: 32px;
+    font-size: 20px;
+  }
+
+  .storageOpsTopMetrics,
+  .storageOpsMainGrid,
+  .storageOpsSecondaryGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .storageOpsTopMetrics {
+    border: 1px solid rgba(148, 163, 184, 0.25);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+
+  .storageOpsTopMetric {
+    padding: 10px;
+    border-right: 0;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+  }
+
+  .storageOpsTopMetric:last-child {
+    border-bottom: 0;
+  }
+
+  .storageOpsHealthAction {
+    padding-left: 0;
+    padding-top: 10px;
+    border-left: 0;
+    border-top: 1px solid rgba(148, 163, 184, 0.35);
+  }
+
+  .storageOpsGrid,
+  .storageOpsMiniGrid,
+  .storageOpsOperationFacts,
+  .storageOpsOperationRow,
+  .storageOpsPolicyStrip {
+    grid-template-columns: 1fr;
+  }
+
+  .storageOpsOperationActions .button,
+  .storageOpsPolicyStrip .button {
+    width: 100%;
+  }
+
+  .storageOpsRootForm {
+    grid-template-columns: 1fr;
+  }
+
+  .storageOpsProblemList {
+    grid-template-columns: 1fr;
+  }
+
+  .storageOpsDetails div {
+    grid-template-columns: 1fr;
+  }
+
+  .storageOpsStat {
+    min-width: min(100%, 150px);
+    flex: 1 1 140px;
+  }
+
+  .settingsHardwareOptions {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+    max-width: 100%;
+    width: 100%;
+    padding-right: 38px;
+  }
+
+  .settingsBadge,
+  .settingsBadge-amf,
+  .settingsBadge-vaapi {
+    width: 100%;
+  }
+
+  .settingsInfoBubble {
+    left: auto;
+    right: 0;
+    transform: translate(0, 4px);
+  }
+
+  .settingsInfoBubble::after {
+    left: auto;
+    right: 5px;
+    transform: translate(0, -4px) rotate(45deg);
+  }
+
+  .settingsInfoTip:hover .settingsInfoBubble,
+  .settingsInfoTip:focus .settingsInfoBubble {
+    transform: translate(0, 0);
+  }
+
+  .timezoneSelect {
+    min-width: 0;
+  }
+
+  .formGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .cameraCardGrid {
+    grid-template-columns: minmax(0, 1fr) 260px;
+    grid-template-areas:
+      "identity preview"
+      "meta meta";
+    align-items: end;
+  }
+
+  .cameraNameField {
+    grid-area: identity;
+  }
+
+  .cameraPreviewField {
+    grid-area: preview;
+  }
+
+  .cameraMetaGrid {
+    grid-area: meta;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    padding-top: 12px;
+    border-top: 1px solid #eef2f7;
+  }
+
+  .cameraTestResult {
+    grid-template-columns: 1fr;
+  }
+
+  .cameraTestPreview {
+    max-width: 360px;
+    justify-self: center;
+  }
+
+  .recordingsTable th,
+  .recordingsTable td {
+    padding: 12px 8px;
+    font-size: 14px;
+  }
+
+}
+
+@media (max-width: 640px) {
+  .operatorStatusOverviewHead,
+  .operatorStatusProblem {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .operatorStatusCounter {
+    width: 100%;
+  }
+
+  .operatorStatusDomains {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .operatorStatusProblem .operatorWarningAction {
+    width: 100%;
+    white-space: normal;
+  }
+
+  .operatorWarningStrip {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .operatorWarningStripTitle {
+    white-space: normal;
+  }
+
+  .operatorWarningChips {
+    order: 3;
+    width: 100%;
+  }
+
+  .operatorWarningToggle {
+    margin-left: auto;
+  }
+
+  .operatorWarningRow {
+    grid-template-columns: 1fr;
+    align-items: stretch;
+  }
+
+  .operatorWarningRowText strong,
+  .operatorWarningRowText span,
+  .operatorWarningRowText small {
+    white-space: normal;
+  }
+
+  .settingsAuditFilters,
+  .settingsAuditMetadata div {
+    grid-template-columns: 1fr;
+  }
+
+  .cameraSettingsGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .cameraStreamField.wide,
+  .cameraStreamField.compact,
+  .cameraStreamField.third {
+    grid-column: 1 / -1;
+  }
+
+  .cameraStreamPolicyGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .cameraSettingsHead {
+    flex-direction: column;
+  }
+
+  .setupPage {
+    align-items: flex-start;
+    padding: 12px;
+  }
+
+  .setupCard {
+    padding: 18px;
+  }
+
+  .setupHeader,
+  .setupActions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .setupLang,
+  .setupActions .button {
+    width: 100%;
+  }
+
+  .setupSteps,
+  .settingsGrid,
+  .setupIntroGrid,
+  .setupOwnerGrid,
+  .setupStorageGrid,
+  .setupReviewGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .topNav {
+    height: 58px;
+    min-height: 58px;
+    padding: 5px 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .topNav::-webkit-scrollbar {
+    display: none;
+  }
+
+  .topNavInner {
+    width: max-content;
+    min-width: 100%;
+    padding: 0 8px;
+    gap: 8px;
+  }
+
+  .topBrand {
+    flex: 0 0 auto;
+    min-width: 64px;
+    height: 34px;
+    padding: 0 8px;
+  }
+
+  .topNavItems,
+  .topNavRight {
+    flex: 0 0 auto;
+    min-width: max-content;
+    gap: 8px;
+  }
+
+  .topNavRight {
+    margin-left: 0;
+  }
+
+  .topNavItem {
+    flex: 0 0 46px;
+    height: 46px;
+    width: 46px;
+    min-width: 46px;
+  }
+
+  .topNavButton {
+    margin-left: 0;
+  }
+
+  .topNavIconImage {
+    width: 36px;
+    height: 36px;
+  }
+
+  .mainContent {
+    padding: 8px;
+  }
+
+  .standardPage {
+    padding: 0;
+  }
+
+  .systemStatusPage { padding: 8px 0; }
+
+  .settingsPage {
+    --settings-background-inset: 0px;
+    padding: 10px 8px 18px;
+  }
+
+  .dashboardHeader {
+    min-height: 112px;
+    padding: 18px;
+  }
+
+  .dashboardPage {
+    padding: 8px 0;
+  }
+
+  .dashboardTitle {
+    font-size: 28px;
+  }
+
+  .dashboardGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .dashboardCard {
+    min-height: 206px;
+  }
+
+  .dashboardCardIcon {
+    width: 96px;
+    height: 96px;
+  }
+
+  .dashboardCardIcon img {
+    width: 96px;
+    height: 96px;
+  }
+
+  .card {
+    padding: 16px;
+    border-radius: 18px;
+  }
+
+  .pageTitle {
+    font-size: 26px;
+  }
+
+  .cameraCardGrid {
+    grid-template-columns: 1fr;
+    grid-template-areas:
+      "identity"
+      "preview"
+      "meta";
+    align-items: start;
+  }
+
+  .cameraPreviewField {
+    justify-self: center;
+    width: min(100%, 280px);
+    height: auto;
+    aspect-ratio: 16 / 9;
+  }
+
+  .cameraMetaGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .cameraTileGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cameraDiscoveryItem {
+    grid-template-columns: 1fr;
+  }
+
+  .actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .button,
+  .button.small,
+  .button.secondary {
+    width: 100%;
+  }
+
+  .storageIntegrityDialogFooter .button {
+    width: auto;
+    flex: 0 0 auto;
+  }
+
+  .storageIntegrityDialogPrimaryActions {
+    width: auto;
+    flex: 0 0 auto;
+    margin-left: auto;
+  }
+
+  .recordingsActions .button {
+    width: auto;
+  }
+
+  .recordingsFilterCard,
+  .recordingsTableCard {
+    padding: 12px;
+  }
+
+  .recordingsFilterBar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .recordingsFilterGroup,
+  .recordingsToolbarCompact {
+    width: 100%;
+    min-width: 0;
+    flex-wrap: wrap;
+  }
+
+  .recordingsFilterSelect,
+  .recordingsFilterDate {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .recordingsToolbarCompact {
+    justify-content: flex-start;
+  }
+
+  .recordingsActionButton {
+    flex: 0 0 auto;
+  }
+
+  .recordingsDangerMenu {
+    margin-left: auto;
+  }
+
+.recordingsTableWrap {
+    max-height: none;
+  }
+}
+
+@media (max-width: 900px) {
+  .storageOpsHeaderMeta {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .storageOpsHeaderActions {
+    width: 100%;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    white-space: normal;
+  }
+
+  .storageOpsOverview {
+    grid-template-columns: 1fr;
+    min-height: 0;
+  }
+
+  .storageOpsHealthMain,
+  .storageOpsHealthAction {
+    padding: 14px;
+  }
+
+  .storageOpsTopMetrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    border-right: 0;
+  }
+
+  .storageOpsTopMetric {
+    min-height: 72px;
+    padding: 10px 12px;
+    border-right: 1px solid rgba(148, 163, 184, 0.2);
+    border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+  }
+
+  .storageOpsTopMetric strong {
+    font-size: 17px;
+  }
+
+  .storageOpsTopMetric:last-child {
+    border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+  }
+
+  .storageOpsDashboard {
+    grid-template-columns: 1fr;
+    grid-template-areas:
+      "left"
+      "cameras"
+      "management";
+  }
+
+  .storageOpsMiniGrid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .storageOpsMiniGrid .storageOpsMiniFact {
+    padding: 8px 7px;
+  }
+
+  .storageOpsSection-operations .storageOpsOperationRow {
+    grid-template-columns: 1fr;
+  }
+
+  .storageOpsOperationRow {
+    grid-template-columns: 1fr;
+  }
+
+  .storageOpsOperationActions {
+    grid-template-columns: 1fr;
+  }
+
+  .storageOpsOperationFacts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .storageOpsOperationFacts .storageOpsMiniFact {
+    border-right: 0;
+    border-bottom: 1px solid #e2e8f0;
+    padding-bottom: 6px;
+  }
+
+  .storageOpsTable {
+    min-width: 640px;
+  }
+
+  .storageOpsTable-compact {
+    min-width: 500px;
+  }
+
+  .storageOpsLocationFacts {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .storageOpsRootListRow {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .storageOpsAdvancedRoot .storageOpsRootForm-product {
+    grid-template-columns: 1fr;
+  }
+
+  .storageOpsAdvancedRootSummaryContent {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 3px;
+  }
+
+  .storageOpsDiscoveryStatus {
+    text-align: left;
+  }
+
+  .storageOpsDiscoveryFeedback {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .storageOpsDiscoveryFeedback .button {
+    align-self: flex-start;
+  }
+
+  .storageOpsAdvancedRoot .storageOpsRootAddButton:not(.appIllustratedAction) {
+    justify-self: stretch;
+    width: 100%;
+  }
+
+  .storageOpsAdvancedRoot .storageOpsRootAddButton.appIllustratedAction {
+    justify-self: end;
+  }
+
+  .storageOpsRootPath {
+    grid-column: 1 / -1;
+  }
+
+  .storageOpsCameraTable {
+    display: none;
+  }
+
+  .storageOpsCameraCards {
+    display: grid;
+    gap: 6px;
+  }
+
+  .storageOpsCameraCard {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: start;
+  }
+
+  .storageOpsCameraCardIdentity {
+    grid-column: 1 / -1;
+    padding-bottom: 5px;
+    border-bottom: 1px solid #eef2f7;
+  }
+
+  .storageOpsCameraCardMetric {
+    justify-items: start;
+    text-align: left;
+  }
+
+  .storageOpsSupportDetails dl,
+  .storageOpsSupportDetails div {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .recordingsMobileControls {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 10px;
+    padding: 0 2px;
+  }
+
+  .recordingsMobileSelectAll {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    color: #475569;
+    font-size: 13px;
+    font-weight: 700;
+  }
+
+  .recordingsMobileSelectAll input {
+    width: 18px;
+    height: 18px;
+    margin: 0;
+  }
+
+  .recordingsMobileSortButton {
+    min-height: 36px;
+    padding: 0 12px;
+    border: 1px solid #dbe3ef;
+    border-radius: 10px;
+    background: #fff;
+    color: #475569;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 700;
+  }
+
+  .recordingsMobileSortButton.active {
+    border-color: #bfdbfe;
+    color: #1d4ed8;
+    background: #eff6ff;
+  }
+
+  .recordingsTableWrap {
+    overflow: visible;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .recordingsTable {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    table-layout: auto;
+  }
+
+  .recordingsTable thead,
+  .recordingsTable colgroup {
+    display: none;
+  }
+
+  .recordingsTable tbody {
+    display: grid;
+    gap: 10px;
+  }
+
+  .recordingsTable tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 10px 12px;
+    padding: 12px;
+    border: 1px solid #dbe3ef;
+    border-radius: 14px;
+    background: #fff;
+  }
+
+  .recordingsTable tbody td {
+    display: flex;
+    min-width: 0;
+    max-width: none;
+    padding: 0;
+    border: 0;
+    white-space: normal;
+    font-size: 13px;
+  }
+
+  .recordingsTable tbody td[data-label] {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+  }
+
+  .recordingsTable tbody td[data-label]::before {
+    content: attr(data-label);
+    color: #64748b;
+    font-size: 11px;
+    font-weight: 700;
+  }
+
+  .recordingsTable tbody td:first-child {
+    grid-column: 2;
+    grid-row: 1;
+    align-items: flex-start;
+    justify-content: flex-end;
+  }
+
+  .recordingsTable tbody td:first-child input {
+    width: 18px;
+    height: 18px;
+    margin: 0;
+  }
+
+  .recordingsTable .recordingsCameraCell {
+    grid-column: 1;
+    grid-row: 1;
+    overflow: visible;
+    font-weight: 700;
+    text-overflow: clip;
+  }
+
+  .recordingsTable .recordingsSpacerCell {
+    display: none;
+  }
+
+  .recordingsTable .recordingsFilenameCell {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .recordingsTable .recordingsFileLink,
+  .recordingsTable .recordingsFilenameCell > div > div:first-child {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    white-space: normal;
+    text-align: left;
+  }
+
+  .recordingsTable td.recordingsDateCell,
+  .recordingsTable td.recordingsSizeCell {
+    text-align: left;
+  }
+
+  .recordingsTable .recordingsDateTime {
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    row-gap: 4px;
+    white-space: normal;
+  }
+
+  .recordingsTable .recordingsActionsCell {
+    grid-column: 1 / -1;
+    align-items: stretch;
+    padding-top: 2px;
+    border-top: 1px solid #eef2f7;
+  }
+
+  .recordingsTable .recordingsActions {
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  .recordingsTable .recordingsIconButton {
+    width: 40px;
+    min-width: 40px;
+    height: 40px;
+  }
+
+  .recordingsTable .recordingsEmptyCell {
+    grid-column: 1 / -1;
+    display: block;
+    padding: 20px 10px;
+    text-align: center;
+  }
+
+  .chronologyTimelineAxisLabel {
+    font-size: 9px;
+  }
+
+  .storageOpsMiniGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .storageOpsMiniGrid .storageOpsMiniFact {
+    padding: 8px;
+  }
+}
+
+@media (max-width: 980px) {
+  .storageOpsDashboard {
+    grid-template-columns: 1fr;
+    grid-template-areas:
+      "left"
+      "cameras"
+      "management";
+  }
+
+  .storageOpsSection-operations .storageOpsOperationList {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .operationFeedbackOverlay {
+    align-items: end;
+    padding: 10px;
+  }
+
+  .operationFeedbackOverlay-compactConfirmation {
+    align-items: center;
+  }
+
+  .operationFeedbackDialog {
+    max-height: calc(100vh - 20px);
+  }
+
+  .operationFeedbackSummary {
+    grid-template-columns: 1fr;
+  }
+
+  .operationFeedbackDescriptions-neutralChoice,
+  .operationFeedbackFooter-neutralChoice {
+    grid-template-columns: 1fr;
+  }
+
+  .diagnosticsEntryGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .diagnosticsEntryCard {
+    min-height: 0;
+  }
+
+  .operationFeedbackFooter .button {
+    min-height: 42px;
+  }
+
+  .archiveMigrationSteps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .archiveMigrationFields,
+  .archiveMigrationFacts {
+    grid-template-columns: 1fr;
+  }
+
+  .archiveMigrationProgressHead,
+  .archiveMigrationProgressFacts {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .button.archiveManagementHistoryButton,
+  .archiveManagementRowAction .button {
+    width: auto;
+    max-width: 100%;
+  }
+
+  .archiveManagementRowAction {
+    justify-content: flex-start;
+  }
+
+  .migrationNavIndicatorSlot {
+    width: 46px;
+    min-width: 46px;
+    height: 46px;
+  }
+
+  .migrationNavIndicator {
+    width: 38px;
+    min-width: 38px;
+    max-width: 38px;
+    height: 38px;
+    justify-content: center;
+    padding: 0;
+  }
+
+  .migrationNavIndicator span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+
+  .migrationNavIndicator img {
+    width: 22px;
+    height: 22px;
+  }
+}
+
+/* Collected visual fixes: compact Settings controls and Storage summary. */
+@media (max-width: 900px) {
+  .settingsRowCompactSelect .settingsRowControl,
+  .settingsRow .settingsRowControlMeta {
+    justify-self: end;
+    width: min(var(--settings-compact-select-width), 100%);
+  }
+
+  .settingsRowControlMeta {
+    justify-self: end;
+    width: min(200px, 100%);
+  }
+
+  .storageOpsOverview {
+    grid-template-columns: 1fr;
+  }
+
+  .storageOpsHealthMain {
+    padding: 13px 14px;
+  }
+
+  .storageOpsTopMetrics {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    border: 0;
+    border-top: 1px solid rgba(148, 163, 184, 0.25);
+  }
+
+  .storageOpsTopMetric {
+    min-height: 64px;
+    padding: 9px 10px;
+    border-bottom: 0;
+  }
+}
+
+@media (max-width: 520px) {
+  .storageOpsTopMetrics {
+    grid-template-columns: 1fr;
+  }
+
+  .storageOpsTopMetric {
+    border-right: 0;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+  }
+
+  .storageOpsTopMetric:last-child {
+    border-bottom: 0;
+  }
+}

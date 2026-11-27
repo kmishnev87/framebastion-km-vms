@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "product": "KM VMS",
+  "version": "0.8.15",
+  "tag": "v0.8.15",
+  "title": "Camera Authority and Emergency Runtime Continuity",
+  "summary": "Completes exact camera connection, stream identity and authenticated preview authority, and reconstructs stable runtime continuity for install, update, restart, maintenance and recovery across supported NAS environments.",
+  "release_channel": "public-github",
+  "source_kind": "github-release",
+  "source_repo": "kmishnev87/framebastion-km-vms",
+  "source_ref": "v0.8.15",
+  "evidence_model": "semver_tag_resolves_to_commit",
+  "commit_sha": null,
+  "published_at": null,
+  "requires_backup": false,
+  "requires_manual_action": false,
+  "requires_migration": true,
+  "changelog": [
+    "Adds first-class nullable ONVIF Sub-profile identity and exact Main/Sub selection, testing and persistence without changing manual RTSP cameras.",
+    "Separates camera management and RTSP authority, preserves explicit ports, and serves preview frames only through authenticated product access.",
+    "Adds an inventory-bound stable bootstrap and verified release-slot authority for clean install, update, restart and recovery.",
+    "Makes persistent services restart automatically while one-shot schema, bootstrap and restore jobs remain non-persistent and writer-fenced.",
+    "Removes legacy-root runtime fallback, adds bounded one-time adoption, and converges terminal update recovery to the exact target or previous slot.",
+    "Restores Maintenance with sanitized update-check presentation and hardens canonical restart, storage apply, migration and manual-update entry points.",
+    "Adds targeted camera, schema, restart, update and Maintenance regressions, including the real TerraMaster ordinary-SSH PATH boundary."
+  ],
+  "title_i18n": {
+    "en": "Camera Authority and Emergency Runtime Continuity",
+    "ru": "Управление камерами и аварийная устойчивость среды выполнения",
+    "zh-CN": "摄像机权限与紧急运行时连续性"
+  },
+  "summary_i18n": {
+    "en": "Completes exact camera connection, stream identity and authenticated preview authority, and reconstructs stable runtime continuity for install, update, restart, maintenance and recovery across supported NAS environments.",
+    "ru": "Завершает точное подключение камер, идентификацию потоков и авторизованную выдачу предпросмотра, а также восстанавливает устойчивую работу установки, обновления, перезапуска, обслуживания и восстановления на поддерживаемых NAS.",
+    "zh-CN": "完成摄像机连接、码流身份和鉴权预览权限的精确控制，并重建适用于受支持 NAS 环境的安装、更新、重启、维护和恢复运行连续性。"
+  }
+}

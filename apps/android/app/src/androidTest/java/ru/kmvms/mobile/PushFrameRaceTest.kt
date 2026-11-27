@@ -1,0 +1,199 @@
+package ru.kmvms.mobile
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationManager
+import android.content.Context
+import android.graphics.Bitmap
+import android.os.Build
+import android.os.SystemClock
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.work.WorkManager
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import okio.Buffer
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import ru.kmvms.mobile.data.ProfileVault
+import ru.kmvms.mobile.data.ServerProfile
+import ru.kmvms.mobile.events.CameraEventKind
+import ru.kmvms.mobile.events.EventFrameCache
+import ru.kmvms.mobile.push.EventPreviewWorker
+import ru.kmvms.mobile.push.MobileNotifications
+import ru.kmvms.mobile.push.PushEnvelope
+import ru.kmvms.mobile.push.PushStore
+import ru.kmvms.mobile.push.READY_FRAME_GRACE_MS
+import ru.kmvms.mobile.push.showPushWithPreview
+import java.io.ByteArrayOutputStream
+import java.time.Instant
+import java.util.UUID
+import java.util.concurrent.TimeUnit
+
+/** Real Android notifications and one-time scheduler, with a controlled NAS image endpoint. */
+@RunWith(AndroidJUnit4::class)
+class PushFrameRaceTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context = instrumentation.targetContext
+    private val manager get() = context.getSystemService(NotificationManager::class.java)
+    private val vault get() = ProfileVault(context)
+    private fun allowNotifications() {
+        if (Build.VERSION.SDK_INT >= 33) instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
+    }
+    private fun event(previewReady: Boolean? = false) = PushEnvelope(
+        UUID.randomUUID().toString(), 7, "Camera fixture", CameraEventKind.MOTION, Instant.now(),
+        preview = true, previewReady = previewReady,
+    )
+    private fun profile(server: MockWebServer) =
+        ServerProfile(UUID.randomUUID().toString(), "NAS fixture", server.url("/").toString(), "fixture")
+    private fun jpeg() = ByteArrayOutputStream().use { output ->
+        val source = Bitmap.createBitmap(160, 90, Bitmap.Config.ARGB_8888)
+        source.eraseColor(0xff41747b.toInt())
+        source.compress(Bitmap.CompressFormat.JPEG, 90, output)
+        source.recycle()
+        output.toByteArray()
+    }
+    private fun photoResponse(bytes: ByteArray) =
+        MockResponse().setHeader("Content-Type", "image/jpeg").setBody(Buffer().write(bytes))
+    private fun card(profile: ServerProfile, event: PushEnvelope) =
+        manager.activeNotifications.firstOrNull { it.tag == "${profile.id}:${event.eventId}" }
+    private fun hasPicture(notification: Notification?) =
+        notification?.extras?.getString(Notification.EXTRA_TEMPLATE).orEmpty().endsWith("BigPictureStyle")
+
+    private suspend fun await(description: String, budget: Long = 12_000, ready: () -> Boolean) {
+        val notAfter = SystemClock.elapsedRealtime() + budget
+        while (!ready() && SystemClock.elapsedRealtime() < notAfter) delay(35)
+        assertTrue(description, ready())
+    }
+
+    @Test fun pendingDoesNotDelayAndLegacyFetchCannotHoldTheAlert() = runBlocking {
+        val steps = mutableListOf<String>()
+        showPushWithPreview(event(), { true }, fetch = { fail("known pending must not issue a blocking fetch"); null },
+            post = { assertNull(it); steps += "alert"; true },
+            deferPhoto = { steps += "late work" })
+        assertEquals(listOf("alert","late work"), steps)
+        val start = SystemClock.elapsedRealtime()
+        var alertAt = 0L
+        showPushWithPreview(event(null), { true }, fetch = { delay(3_000); null },
+            post = { assertNull(it); alertAt=SystemClock.elapsedRealtime()-start; true },
+            deferPhoto = { steps += "legacy late work" })
+        assertTrue("late NAS held the first alert for ${alertAt}ms", alertAt in 1..(READY_FRAME_GRACE_MS+420))
+        assertEquals("legacy late work", steps.last())
+    }
+
+    @Test fun readyImageIsUsedOnFirstPostWithoutSchedulingWork() = runBlocking {
+        val picture = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
+        try {
+            var posted = false
+            showPushWithPreview(event(true), { true }, fetch={ picture },
+                post={ assertSame(picture,it);posted=true;true },deferPhoto={fail("photo already attached")})
+            assertTrue(posted)
+        } finally { picture.recycle() }
+    }
+
+    @Test fun fivePendingFramesArriveLaterOnTheSameFiveCards() = runBlocking {
+        allowNotifications()
+        MockWebServer().use { server ->
+            val profile = profile(server)
+            val events = List(5) { event() }
+            val bytes = jpeg()
+            val readyAt = SystemClock.elapsedRealtime() + 2200
+            val eventPaths = events.map { "/api/camera-events/${it.eventId}/snapshot" }.toSet()
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    if (request.path !in eventPaths) return MockResponse().setResponseCode(403)
+                    if (SystemClock.elapsedRealtime() < readyAt) return MockResponse().setResponseCode(404)
+                    return photoResponse(bytes)
+                }
+            }
+            vault.save(profile,"fixture-password","fixture-access")
+            val binding = PushStore(context).begin(profile.id,"fixture-public")
+            try {
+                val initial = mutableMapOf<String, String>()
+                for (event in events) {
+                    showPushWithPreview(event,{true},fetch={ fail("pending must show first"); null },
+                        post={ MobileNotifications.show(context, profile, event, it) },
+                        deferPhoto={ EventPreviewWorker.enqueue(context, profile.id, binding.instance, event) })
+                    await("initial text notice must already be present", 1400) { card(profile,event) != null }
+                    val first=card(profile,event)!!
+                    assertFalse(hasPicture(first.notification))
+                    initial[event.eventId]=first.key
+                    delay(120)
+                }
+                await("late photos must enrich all five original cards") { events.all { hasPicture(card(profile,it)?.notification) } }
+                assertEquals(5, manager.activeNotifications.count { it.tag?.startsWith(profile.id + ":") == true })
+                for(event in events) {
+                    val same=card(profile,event)!!
+                    assertEquals(initial[event.eventId],same.key)
+                    assertEquals(2,same.notification.actions.size)
+                    assertTrue(same.notification.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
+                    assertEquals(Notification.VISIBILITY_PRIVATE,same.notification.visibility)
+                }
+            } finally {
+                MobileNotifications.clear(context,profile.id)
+                EventFrameCache.clear(context,profile.id)
+                vault.remove(profile.id)
+            }
+        }
+    }
+
+    @Test fun cardDismissedDuringDownloadIsNeverRecreated() = runBlocking {
+        allowNotifications()
+        MockWebServer().use { server ->
+            val profile = profile(server)
+            val event = event()
+            vault.save(profile,"fixture-password","fixture-access")
+            val binding = PushStore(context).begin(profile.id,"fixture-public")
+            server.enqueue(photoResponse(jpeg()).setHeadersDelay(1600,TimeUnit.MILLISECONDS))
+            try {
+                assertTrue(MobileNotifications.show(context,profile,event))
+                await("initial notification") { card(profile,event)!=null }
+                EventPreviewWorker.enqueue(context,profile.id,binding.instance,event)
+                assertNotNull("real scheduler must begin fetching",server.takeRequest(8,TimeUnit.SECONDS))
+                MobileNotifications.clear(context,profile.id)
+                await("dismissal reaches OS") { card(profile,event)==null }
+                val work=WorkManager.getInstance(context)
+                await("photo job completes after dismissal") {
+                    work.getWorkInfosForUniqueWork("push-frame:${profile.id}:${event.eventId}").get(1,TimeUnit.SECONDS)
+                        .any { it.state.isFinished }
+                }
+                assertNull(card(profile,event))
+            } finally {
+                MobileNotifications.clear(context,profile.id)
+                EventFrameCache.clear(context,profile.id)
+                vault.remove(profile.id)
+            }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    @Test fun huaweiLatePhotoKeepsTheSamePrivateCardAndActions() = runBlocking {
+        allowNotifications()
+        val profile = ServerProfile(UUID.randomUUID().toString(),"NAS fixture","http://192.0.2.1","fixture")
+        val event = event()
+        val picture = Bitmap.createBitmap(64,36,Bitmap.Config.ARGB_8888)
+        try {
+            assertTrue(MobileNotifications.show(context,profile,event,manufacturer="HUAWEI"))
+            await("initial Huawei card") { card(profile,event)!=null }
+            val text=card(profile,event)!!
+            assertTrue(MobileNotifications.attachPhoto(context,profile.id,event.eventId,picture,"HUAWEI"))
+            await("photo in the expanded Huawei layout") { card(profile,event)?.notification?.bigContentView!=null }
+            val same=card(profile,event)!!
+            assertEquals(text.key,same.key)
+            assertTrue(same.notification.extras.getBoolean("ru.kmvms.mobile.push.frame_attached"))
+            assertEquals(text.notification.actions.map { it.title.toString() }, same.notification.actions.map { it.title.toString() })
+            assertEquals(text.notification.contentIntent, same.notification.contentIntent)
+            assertEquals(text.notification.group,same.notification.group)
+            assertTrue(same.notification.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
+            assertFalse(MobileNotifications.attachPhoto(context,profile.id,event.eventId,picture,"HUAWEI"))
+        } finally {
+            MobileNotifications.clear(context,profile.id)
+            picture.recycle()
+        }
+    }
+}

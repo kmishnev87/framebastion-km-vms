@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_count_description">快速控制通知并查看 NAS 未读数。点击数字打开事件历史。</string>
+    <string name="widget_with_count">显示未读数</string>
+    <string name="widget_without_count">不显示未读数</string>
+    <string name="widget_unread_count">未读事件：%1$d。打开事件历史。</string>
+    <string name="widget_count_unavailable">未读数暂不可用。打开事件历史。</string>
+    <string name="widget_count_setup_failed">请登录已更新的 NAS 并启用推送服务，以保持未读数更新。</string>
+</resources>

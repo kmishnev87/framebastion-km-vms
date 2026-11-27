@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="events_view_photos">With photos</string>
+    <string name="events_period_custom">Date or period</string>
+    <string name="events_period_from">From</string>
+    <string name="events_period_to">To (optional)</string>
+    <string name="events_period_invalid">The end date cannot be before the start date.</string>
+</resources>

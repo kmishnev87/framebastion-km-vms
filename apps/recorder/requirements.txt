@@ -1,0 +1,5 @@
+sqlalchemy==2.0.40
+psycopg[binary]==3.2.7
+redis==5.2.1
+pydantic==2.11.3
+pydantic-settings==2.8.1

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rec_m_scheduled">По расписанию</string>
+    <string name="rec_status_schedule_waiting">Вне расписания</string>
+    <string name="rec_schedule_title">Расписание записи</string>
+    <string name="rec_schedule_clock">Время NAS. Синим показано время записи.</string>
+    <string name="rec_schedule_no_recording">Записи нет</string>
+    <string name="rec_schedule_interval">Интервал %1$d</string>
+    <string name="rec_schedule_remove">Удалить интервал %1$d</string>
+    <string name="rec_schedule_start">Начало</string>
+    <string name="rec_schedule_end">Конец</string>
+    <string name="rec_schedule_all_day">Весь день</string>
+    <string name="rec_schedule_next_day">До следующего дня</string>
+    <string name="rec_schedule_invalid">Выберите дни и укажите разные начало и конец или отметьте «Весь день».</string>
+    <string name="rec_schedule_empty">Добавьте хотя бы один интервал.</string>
+    <string name="rec_schedule_add">Добавить интервал</string>
+    <string name="rec_schedule_alerts">Оповещения</string>
+    <string name="rec_schedule_alerts_always">Постоянно</string>
+    <string name="rec_schedule_alerts_schedule">По расписанию записи</string>
+    <string name="rec_schedule_unsupported">Этот NAS или клиент не поддерживает настройку расписания.</string>
+    <string name="update_notes_title">Что нового</string>
+    <string name="update_notes_version">Что нового — %1$s</string>
+    <string name="update_notes_empty">Описание к этой версии не приложено.</string>
+    <string name="push_service_label">Служба доставки: %1$s</string>
+    <string name="push_service_none">Не выбрана</string>
+    <string name="push_service_embedded">Встроенная (Google)</string>
+    <string name="push_service_connected">Подключена</string>
+    <string name="timeline_interval_label">Интервал шкалы</string>
+    <string name="timeline_back_ten_access">Назад на 10 секунд</string>
+    <string name="timeline_forward_ten_access">Вперёд на 10 секунд</string>
+    <string name="timeline_reset_zoom">Сбросить увеличение</string>
+    <string name="camera_scheduled_event_fallback_message">Расписание записи сохранится. При переходе на RTSP оповещения по событиям камеры будут отключены.</string>
+</resources>

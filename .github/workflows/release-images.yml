@@ -1,0 +1,104 @@
+name: Prepare KM VMS release images
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_commit:
+        description: Full SHA of the checked release commit at the tip of main
+        required: true
+        type: string
+      publish_images:
+        description: Authorize upload of the Linux amd64 and arm64 image sets to GitHub Container Registry
+        required: true
+        type: boolean
+        default: false
+
+permissions: {}
+
+jobs:
+  publish-images:
+    if: github.repository == 'kmishnev87/framebastion-km-vms' && github.ref == 'refs/heads/main' && github.sha == inputs.source_commit && inputs.publish_images
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - architecture: amd64
+            runner: ubuntu-24.04
+          - architecture: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 65
+    permissions:
+      contents: read
+      packages: write
+    concurrency:
+      group: km-vms-release-images-${{ github.sha }}-${{ matrix.architecture }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Build and upload commit-addressed Docker images
+        shell: bash
+        env:
+          SOURCE_COMMIT: ${{ github.sha }}
+          IMAGE_PLATFORM: linux/${{ matrix.architecture }}
+          GITHUB_PACKAGES_TOKEN: ${{ github.token }}
+          GITHUB_PACKAGES_ACTOR: ${{ github.actor }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_COMMIT"
+          export DOCKER_CONFIG="$(mktemp -d "$RUNNER_TEMP/km-vms-docker.XXXXXX")"
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+          printf '%s\n' "$GITHUB_PACKAGES_TOKEN" | docker login ghcr.io --username "$GITHUB_PACKAGES_ACTOR" --password-stdin
+          unset GITHUB_PACKAGES_TOKEN
+          python3 scripts/km-vms-prepare-release-images.py --commit "$SOURCE_COMMIT" --platform "$IMAGE_PLATFORM" --publish-to-ghcr --output "$RUNNER_TEMP/km-vms-images.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: km-vms-images-${{ matrix.architecture }}-${{ github.sha }}
+          path: ${{ runner.temp }}/km-vms-images.json
+          if-no-files-found: error
+          retention-days: 30
+      - name: Inventory packages in the exact published platform images
+        env:
+          IMAGE_PLATFORM: linux/${{ matrix.architecture }}
+        run: |
+          python3 scripts/km-vms-inventory-release-images.py "$RUNNER_TEMP/km-vms-images.json" --platform "$IMAGE_PLATFORM" --output "$RUNNER_TEMP/km-vms-image-inventory.zip"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: km-vms-image-inventory-${{ matrix.architecture }}-${{ github.sha }}
+          path: ${{ runner.temp }}/km-vms-image-inventory.zip
+          if-no-files-found: error
+          retention-days: 30
+
+  merge-image-manifests:
+    needs: publish-images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Download the image manifests from this run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_COMMIT: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for architecture in amd64 arm64; do
+            gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "km-vms-images-$architecture-$SOURCE_COMMIT" --dir "$RUNNER_TEMP/$architecture"
+          done
+          unset GH_TOKEN
+          python3 scripts/km-vms-merge-release-images.py --commit "$SOURCE_COMMIT" --output "$RUNNER_TEMP/km-vms-images.json" "$RUNNER_TEMP/amd64/km-vms-images.json" "$RUNNER_TEMP/arm64/km-vms-images.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: km-vms-images-${{ github.sha }}
+          path: ${{ runner.temp }}/km-vms-images.json
+          if-no-files-found: error
+          retention-days: 30

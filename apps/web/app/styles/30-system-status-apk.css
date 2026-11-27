@@ -1,0 +1,491 @@
+/* System Status and APK placeholder surfaces. */
+
+.systemStatusPage,
+.apkPage {
+  width: 100%;
+  max-width: var(--page-working-width);
+  margin: 0 auto;
+  padding: 16px var(--page-x-padding);
+}
+
+.systemStatusPanel {
+  width: 100%;
+  overflow: hidden;
+  border: 1px solid #d8e2ee;
+  border-radius: 10px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(248, 251, 255, 0.92));
+  box-shadow: 0 14px 34px rgba(15, 23, 42, 0.10);
+}
+
+.systemStatusHead {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 14px;
+  align-items: center;
+  padding: 14px 16px;
+  border-bottom: 1px solid #d8e2ee;
+  background:
+    linear-gradient(90deg, rgba(255, 255, 255, 0.86), rgba(255, 255, 255, 0.56)),
+    url("/assets/backgrounds/dashboard-cards/system-status.svg") right center / cover no-repeat;
+}
+
+.systemStatusHead > img {
+  width: 54px;
+  height: 54px;
+  object-fit: contain;
+  filter: drop-shadow(0 8px 10px rgba(15, 45, 80, 0.16));
+}
+
+.systemStatusEyebrow {
+  color: #64748b;
+  font-size: 11px;
+  font-weight: 900;
+  text-transform: uppercase;
+}
+
+.systemStatusHead h1,
+.systemStatusDetail h2,
+.systemStatusIncident h3,
+.apkContent h1,
+.apkContent h2 {
+  margin: 0;
+}
+
+.systemStatusHead h1 {
+  margin-top: 2px;
+  color: #0f172a;
+  font-size: 20px;
+  line-height: 1.15;
+  font-weight: 900;
+}
+
+.systemStatusHead p,
+.systemStatusDetail p,
+.systemStatusIncident p,
+.apkContent p {
+  margin: 4px 0 0;
+  color: #475569;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.systemStatusScore {
+  min-width: 112px;
+  padding: 8px 10px;
+  border: 1px solid #bbf7d0;
+  border-radius: 8px;
+  background: #f0fdf4;
+  text-align: center;
+}
+
+.systemStatusScore.problem {
+  border-color: #fecaca;
+  background: rgba(254, 242, 242, 0.86);
+}
+
+.systemStatusScore strong,
+.systemStatusScore span {
+  display: block;
+}
+
+.systemStatusScore strong {
+  color: #166534;
+  font-size: 22px;
+  line-height: 1;
+}
+
+.systemStatusScore.problem strong {
+  color: #b91c1c;
+}
+
+.systemStatusScore span {
+  margin-top: 3px;
+  color: #166534;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.systemStatusScore.problem span {
+  color: #7f1d1d;
+}
+
+.systemStatusBody {
+  display: grid;
+  grid-template-columns: clamp(318px, 26%, 360px) minmax(0, 1fr);
+  min-height: 360px;
+}
+
+.systemStatusRail {
+  padding: 12px;
+  border-right: 1px solid #d8e2ee;
+  background: rgba(248, 250, 252, 0.72);
+  display: grid;
+  gap: 8px;
+  align-content: start;
+}
+
+.systemStatusDomain {
+  display: grid;
+  grid-template-columns: 9px minmax(0, 1fr) auto;
+  gap: 9px;
+  align-items: center;
+  min-height: 46px;
+  padding: 8px 9px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.84);
+}
+
+.systemStatusDomain.ok {
+  border-color: #dcfce7;
+  background: rgba(240, 253, 244, 0.60);
+}
+
+.systemStatusDomain.warning {
+  border-color: #fde68a;
+  background: rgba(255, 251, 235, 0.72);
+}
+
+.systemStatusDomain.error {
+  border-color: #fecaca;
+  background: rgba(255, 247, 247, 0.92);
+}
+
+.systemStatusDot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #94a3b8;
+}
+
+.systemStatusDot.ok {
+  background: #16a34a;
+}
+
+.systemStatusDot.warning {
+  background: #f59e0b;
+}
+
+.systemStatusDot.error {
+  background: #ef4444;
+}
+
+.systemStatusDomainName,
+.systemStatusDomainMeta {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.systemStatusDomainName {
+  color: #172033;
+  font-size: 13px;
+  font-weight: 850;
+}
+
+.systemStatusDomainMeta {
+  margin-top: 2px;
+  color: #64748b;
+  font-size: 11px;
+}
+
+.systemStatusBadge {
+  min-width: 82px;
+  text-align: center;
+  padding: 3px 7px;
+  border-radius: 999px;
+  border: 1px solid #cbd5e1;
+  color: #475569;
+  background: #f8fafc;
+  font-size: 10px;
+  font-weight: 900;
+  white-space: nowrap;
+}
+
+.systemStatusBadge.ok {
+  border-color: #bbf7d0;
+  color: #166534;
+  background: #f0fdf4;
+}
+
+.systemStatusBadge.warning {
+  border-color: #fde68a;
+  color: #92400e;
+  background: #fffbeb;
+}
+
+.systemStatusBadge.error {
+  border-color: #fecaca;
+  color: #991b1b;
+  background: #fef2f2;
+}
+
+.systemStatusDetail {
+  padding: 14px;
+  display: grid;
+  gap: 12px;
+  align-content: start;
+}
+
+.systemStatusDetailTop {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.systemStatusDetail h2 {
+  color: #0f172a;
+  font-size: 15px;
+  font-weight: 900;
+}
+
+.systemStatusDetailTop span {
+  color: #64748b;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.systemStatusIncidents {
+  display: grid;
+  gap: 8px;
+}
+
+.systemStatusIncident {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) 96px;
+  gap: 10px;
+  align-items: center;
+  padding: 10px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.systemStatusIncidentIcon {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #475569;
+  font-size: 17px;
+  font-weight: 900;
+}
+
+.systemStatusIncident.error .systemStatusIncidentIcon {
+  border-color: #fecaca;
+  color: #991b1b;
+  background: #fef2f2;
+}
+
+.systemStatusIncident.warning .systemStatusIncidentIcon {
+  border-color: #fde68a;
+  color: #92400e;
+  background: #fffbeb;
+}
+
+.systemStatusIncident.ok .systemStatusIncidentIcon {
+  border-color: #bbf7d0;
+  color: #166534;
+  background: #f0fdf4;
+}
+
+.systemStatusIncident h3 {
+  color: #111827;
+  font-size: 13px;
+  line-height: 1.25;
+  font-weight: 900;
+}
+
+.systemStatusIncident span {
+  display: block;
+  margin-top: 4px;
+  color: #475569;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.systemStatusActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.systemStatusIncident.has-source { grid-template-columns: 34px minmax(0, 1fr) auto; }
+.systemStatusIncident.has-source .systemStatusActions { align-items: flex-start; flex-wrap: wrap; }
+.systemStatusSourceFacts { min-width: 0; }
+.systemStatusSourceFacts ul { display: grid; gap: 4px; padding: 0; margin: 6px 0; list-style: none; }
+.systemStatusSourceFacts li { display: flex; align-items: baseline; flex-wrap: wrap; gap: 3px 9px; font-size: 12px; overflow-wrap: anywhere; }
+.systemStatusSourceFacts li span { margin: 0; font-weight: 500; }
+.systemStatusSourceRetry { display: grid; gap: 4px; justify-items: start; max-width: 150px; }
+.systemStatusSourceRetry .button { width: auto; min-height: 32px; padding-inline: 10px; white-space: nowrap; }
+.systemStatusSourceRetry small { font-size: 11px; color: #475569; line-height: 1.3; }
+
+.systemStatusIconAction {
+  width: 42px;
+  height: 42px;
+  border: 1px solid #d8e2ee;
+  border-radius: 9px;
+  background: linear-gradient(180deg, #fff, #f1f6fb);
+  display: grid;
+  place-items: center;
+  box-shadow: 0 6px 14px rgba(15, 23, 42, 0.08);
+}
+
+.systemStatusIconAction:disabled {
+  opacity: 0.72;
+}
+
+.systemStatusIconAction img {
+  width: 31px;
+  height: 31px;
+  object-fit: contain;
+}
+
+.systemStatusHint,
+.systemStatusAccessState {
+  border: 1px dashed #cbd5e1;
+  border-radius: 8px;
+  background: rgba(248, 250, 252, 0.72);
+  color: #475569;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.systemStatusHint {
+  padding: 9px 10px;
+}
+
+.systemStatusAccessState {
+  display: grid;
+  grid-template-columns: 54px minmax(0, 1fr);
+  gap: 14px;
+  align-items: center;
+  padding: 18px;
+}
+
+.systemStatusAccessState img {
+  width: 54px;
+  height: 54px;
+  object-fit: contain;
+}
+
+.systemStatusAccessState h1 {
+  margin: 0;
+  color: #0f172a;
+  font-size: 20px;
+}
+
+.systemStatusAccessState p {
+  margin: 5px 0 0;
+}
+
+.apkPanel {
+  overflow: hidden;
+  min-height: 320px;
+  border: 1px solid #dbe3ef;
+  border-radius: 14px;
+  background:
+    linear-gradient(90deg, rgba(255, 255, 255, 0.82), rgba(255, 255, 255, 0.48)),
+    url("/assets/backgrounds/dashboard-cards/apk.svg") right center / cover no-repeat;
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 18px;
+  align-items: center;
+  padding: 24px;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.07);
+}
+
+.apkDownloadActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+}
+
+.apkVisual img {
+  width: 180px;
+  height: 180px;
+  object-fit: contain;
+}
+
+.apkContent span {
+  display: inline-flex;
+  padding: 4px 9px;
+  border: 1px solid #fde68a;
+  border-radius: 999px;
+  background: #fffbeb;
+  color: #92400e;
+  font-size: 11px;
+  font-weight: 900;
+}
+
+.apkContent h1 {
+  margin-top: 10px;
+  color: #0f172a;
+  font-size: 26px;
+  line-height: 1.15;
+}
+
+.apkContent h2 {
+  margin-top: 6px;
+  color: #334155;
+  font-size: 16px;
+}
+
+.apkContent p {
+  max-width: 620px;
+  margin: 10px 0 16px;
+  font-size: 13px;
+}
+
+@media (max-width: 840px) {
+  .apkPage {
+    padding: 8px 0;
+  }
+
+  .systemStatusPage {
+    padding: 8px var(--page-x-padding);
+  }
+
+  .systemStatusHead,
+  .systemStatusBody,
+  .apkPanel {
+    grid-template-columns: 1fr;
+  }
+
+  .systemStatusScore {
+    text-align: left;
+  }
+
+  .systemStatusRail {
+    border-right: 0;
+    border-bottom: 1px solid #d8e2ee;
+  }
+
+  .systemStatusIncident,
+  .systemStatusIncident.has-source {
+    grid-template-columns: 34px minmax(0, 1fr);
+  }
+
+  .systemStatusActions {
+    grid-column: 2;
+    justify-content: flex-start;
+  }
+
+  .systemStatusDetailTop {
+    display: grid;
+  }
+
+  .apkPanel {
+    min-height: 0;
+  }
+
+  .apkVisual img {
+    width: 132px;
+    height: 132px;
+  }
+}

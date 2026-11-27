@@ -1,0 +1,66 @@
+.env
+.env.*
+!.env.example
+.km-vms-install.json
+.km-vms-release.json
+.km-vms-source.json
+.km-vms-update.json
+
+# Local operator workspace and generated stage artifacts.
+Working folder/
+*.tar.gz
+!apps/android/app/src/main/assets/third-party/unifiedpush/embedded-fcm-distributor-3.1.0-source.tgz
+*.zip
+*service-artifacts*
+*code-only*
+*Validation-Report*
+*Work-Report*
+browser-facts*.json
+
+# Runtime data and sensitive local outputs.
+data/
+backups/
+logs/
+recordings/
+previews/
+exports/
+*.db
+*.sqlite
+*.sqlite3
+*.dump
+*.sql
+
+# Secrets and private infrastructure files.
+*.key
+*.pem
+*.p12
+*.pfx
+*.crt
+*.csr
+*.ovpn
+wg*.conf
+id_rsa*
+id_ed25519*
+*token*
+*secret*
+*credential*
+
+# Product source with these names is not local state or signing material.
+!/apps/api/app/services/media_tokens.py
+!/apps/api/tests/test_stage14_camera_secrets.py
+!/apps/web/app/recordings/
+
+# Build/cache outputs.
+node_modules/
+.next/
+apps/web/node_modules/
+apps/web/.next/
+__pycache__/
+*.pyc
+.pytest_cache/
+coverage/
+dist/
+build/
+tmp/
+.DS_Store
+*.bak

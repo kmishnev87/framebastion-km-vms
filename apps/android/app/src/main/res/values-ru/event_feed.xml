@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="events_view_photos">С фото</string>
+    <string name="events_period_custom">Дата или период</string>
+    <string name="events_period_from">С даты</string>
+    <string name="events_period_to">По дату (необязательно)</string>
+    <string name="events_period_invalid">Конец периода не может быть раньше начала.</string>
+</resources>

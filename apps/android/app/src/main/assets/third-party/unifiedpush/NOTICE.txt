@@ -1,0 +1,22 @@
+UnifiedPush in KM VMS for Android
+
+Embedded FCM Distributor 3.1.0, by the UnifiedPush contributors
+Upstream: https://codeberg.org/UnifiedPush/android-embedded_fcm_distributor
+Tag: 3.1.0 (d618c7aceb5c9f139c8c21c2ae6116a7e44e1d2d)
+License: GNU Lesser General Public License, version 2.1; see LGPL-2.1.txt.
+The license file in that source tag is used, not the conflicting Maven POM label.
+Corresponding library source for the official build:
+embedded-fcm-distributor-3.1.0-source.tgz in this directory.
+Keep the upstream copyright and license notices.
+
+UnifiedPush Android connector 3.3.5 is a separate component.
+Upstream: https://codeberg.org/UnifiedPush/android-connector
+Tag: 3.3.5 (04820c8cfe11fe283da50c1a990529fb167eac9d)
+License: Apache License 2.0; see APACHE-2.0-connector.txt.
+
+The KM VMS terms do not restrict the rights granted by these component
+licenses, including modifying the LGPL library and reverse engineering
+to debug those modifications as allowed by the LGPL.
+Use the matching KM VMS source for this version and apps/android/THIRD_PARTY.md
+to rebuild with a modified library and your own signing key. The official
+private signing key is not needed for that build and is not distributed.

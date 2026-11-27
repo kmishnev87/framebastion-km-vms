@@ -1,0 +1,489 @@
+name: ${COMPOSE_PROJECT_NAME:-tnas-vms}
+
+services:
+  postgres:
+    image: postgres:16-alpine@sha256:4e6e670bb069649261c9c18031f0aded7bb249a5b6664ddec29c013a89310d50
+    container_name: ${KM_VMS_CONTAINER_PREFIX:-vms}-postgres
+    restart: always
+    environment:
+      POSTGRES_DB: vms
+      POSTGRES_USER: vms
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      TZ: ${TZ:-Asia/Yekaterinburg}
+    volumes:
+      - ${KM_VMS_HOST_APP_DIR:?KM_VMS_HOST_APP_DIR is required}/data/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vms -d vms"]
+      start_interval: 2s
+      start_period: 5m
+      interval: 24h
+      timeout: 3s
+      retries: 1
+    networks:
+      - vms-net
+
+  redis:
+    image: redis:7-alpine@sha256:7aec734b2bb298a1d769fd8729f13b8514a41bf90fcdd1f38ec52267fbaa8ee6
+    container_name: ${KM_VMS_CONTAINER_PREFIX:-vms}-redis
+    restart: always
+    command: ["redis-server", "--appendonly", "yes"]
+    environment:
+      TZ: ${TZ:-Asia/Yekaterinburg}
+    volumes:
+      - ${KM_VMS_HOST_APP_DIR:?KM_VMS_HOST_APP_DIR is required}/data/redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      start_interval: 2s
+      start_period: 5m
+      interval: 24h
+      timeout: 3s
+      retries: 1
+    networks:
+      - vms-net
+
+  update-helper-bootstrap:
+    image: km-vms-${COMPOSE_PROJECT_NAME:-tnas-vms}-update-helper:${KM_VMS_RELEASE_IMAGE_TAG:-local}
+    build:
+      context: ./apps/update-helper
+      dockerfile: Dockerfile
+    container_name: ${KM_VMS_CONTAINER_PREFIX:-vms}-update-helper-bootstrap
+    restart: "no"
+    working_dir: ${KM_VMS_HOST_APP_DIR:?KM_VMS_HOST_APP_DIR is required}
+    environment:
+      TZ: ${TZ:-Asia/Yekaterinburg}
+      KM_VMS_BOOTSTRAP_APP_DIR: ${KM_VMS_HOST_APP_DIR:?KM_VMS_HOST_APP_DIR is required}
+      KM_VMS_BOOTSTRAP_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-tnas-vms}
+      KM_VMS_BOOTSTRAP_HELPER_IMAGE: km-vms-${COMPOSE_PROJECT_NAME:-tnas-vms}-update-helper:${KM_VMS_RELEASE_IMAGE_TAG:-local}
+      KM_VMS_BOOTSTRAP_TIMEOUT_SECONDS: ${KM_VMS_UPDATE_HELPER_REFRESH_TIMEOUT_SECONDS:-7800}
+      KM_VMS_UPDATE_CONTROL_REQUEST_ID: ${KM_VMS_UPDATE_CONTROL_REQUEST_ID:-}
+    command:
+      - sh
+      - -c
+      - >-
+        exec python3 -B
+        "$${KM_VMS_BOOTSTRAP_APP_DIR}/data/update-runtime/bootstrap/current/km-vms-bootstrap.py"
+        run-role update-helper-bootstrap
+        --app-dir "$${KM_VMS_BOOTSTRAP_APP_DIR}"
+        --project-name "$${KM_VMS_BOOTSTRAP_PROJECT_NAME}"
+    volumes:
+      - ${KM_VMS_HOST_APP_DIR:?KM_VMS_HOST_APP_DIR is required}:${KM_VMS_HOST_APP_DIR:?KM_VMS_HOST_APP_DIR is required}
+      - /var/run/docker.sock:/var/run/docker.sock
+    network_mode: none
+
+  update-status-reader:
+    image: km-vms-${COMPOSE_PROJECT_NAME:-tnas-vms}-update-control:${KM_VMS_RELEASE_IMAGE_TAG:-local}
+    build:
+      context: ./apps/update-control-plane
+      dockerfile: Dockerfile
+    container_name: ${KM_VMS_CONTAINER_PREFIX:-vms}-update-status-reader
+    restart: always
+    depends_on:
+      update-retry-admission:
+        condition: service_healthy
+    environment:
+      TZ: ${TZ:-Asia/Yekaterinburg}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
+      KMVMS_CONTROL_ROLE: reader
+      KMVMS_CONTROL_PORT: 8080
+      KMVMS_UPDATE_CONTROL_ROOT: /update-control
+      KMVMS_UPDATE_PUBLIC_ROOT: /update-public
+      KMVMS_RESTORE_PUBLIC_ROOT: /restore-public
+      KMVMS_MAINTENANCE_CONTROL_ROOT: /maintenance-control
+    volumes:
+      - ${KM_VMS_HOST_APP_DIR:?KM_VMS_HOST_APP_DIR is required}/data/update-public:/update-public:ro
+      - ${KM_VMS_HOST_APP_DIR:?KM_VMS_HOST_APP_DIR is required}/data/restore-public:/restore-public:ro
+      - ${KM_VMS_HOST_APP_DIR:?KM_VMS_HOST_APP_DIR is required}/data/maintenance-control:/maintenance-control:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "--max-time", "2", "http://127.0.0.1:8080/health"]
+      start_interval: 2s
+      start_period: 5m
+      interval: 24h
+      timeout: 3s
+      retries: 1
+    networks:
+      - vms-net
+
+  update-retry-admission:
+    image: km-vms-${COMPOSE_PROJECT_NAME:-tnas-vms}-update-control:${KM_VMS_RELEASE_IMAGE_TAG:-local}
+    build:
+      context: ./apps/update-control-plane
+      dockerfile: Dockerfile
+    container_name: ${KM_VMS_CONTAINER_PREFIX:-vms}-update-retry-admission
+    restart: always
+    environment:
+      TZ: ${TZ:-Asia/Yekaterinburg}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
+      KMVMS_CONTROL_ROLE: controller-retry
+      KMVMS_CONTROL_PORT: 8080
+      KMVMS_UPDATE_CONTROL_ROOT: /update-control
+      KMVMS_UPDATE_PUBLIC_ROOT: /update-public
+      KMVMS_RESTORE_CONTROL_ROOT: /restore-control
+      KMVMS_MAINTENANCE_CONTROL_ROOT: /maintenance-control
+      KMVMS_BACKUP_OPERATION_ROOT: /backup-operations
+      KMVMS_TEST_FAULT_INJECTION: ${KMVMS_TEST_FAULT_INJECTION:-0}
+      KMVMS_TEST_RETRY_FAILURE_MODE: ${KMVMS_TEST_RETRY_FAILURE_MODE:-}
+    volumes:
+      - ${KM_VMS_HOST_APP_DIR:?KM_VMS_HOST_APP_DIR is required}/data/update-control:/update-control
+      - ${KM_VMS_HOST_APP_DIR:?KM_VMS_HOST_APP_DIR is required}/data/update-public:/update-public
+      - ${KM_VMS_HOST_APP_DIR:?KM_VMS_HOST_APP_DIR is required}/data/restore-control:/restore-control:ro
+      - ${KM_VMS_HOST_APP_DIR:?KM_VMS_HOST_APP_DIR is required}/data/maintenance-control:/maintenance-control
+      - ${KMVMS_HOST_DB_BACKUP_ROOT:-${KM_VMS_HOST_APP_DIR:?KM_VMS_HOST_APP_DIR is required}/data/backups/db}/.kmvms-backup-operations:/backup-operations:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "--max-time", "2", "http://127.0.0.1:8080/health"]
+      start_interval: 2s
+      start_period: 5m
+      interval: 24h
+      timeout: 3s
+      retries: 1
+    networks:
+      - vms-net
+
+  schema-update:
+    image: ${COMPOSE_PROJECT_NAME:-tnas-vms}-api:${KM_VMS_RELEASE_IMAGE_TAG:-latest}
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    container_name: ${KM_VMS_CONTAINER_PREFIX:-vms}-schema-update
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      update-helper-bootstrap:
+        condition: service_completed_successfully
+      update-status-reader:
+        condition: service_healthy
+      update-retry-admission:
+        condition: service_healthy
+    environment:
+      TZ: ${TZ:-Asia/Yekaterinburg}
+      APP_ENV: production
+      DATABASE_URL: postgresql+psycopg://vms:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/vms
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?ENCRYPTION_KEY is required}
+      STORAGE_ROOT: /storage/archive
+      UPDATE_CONTROL_ROOT: /update-control
+      KMVMS_DB_BACKUP_ROOT: ${KMVMS_DB_BACKUP_ROOT:-/storage/backups/db}
+      KMVMS_RELEASE_IDENTITY_FILE: /app/.km-vms-release.json
+      KMVMS_SOURCE_IDENTITY_FILE: /app/.km-vms-source.json
+      KMVMS_TEST_FAULT_INJECTION: ${KMVMS_TEST_FAULT_INJECTION:-0}
+      KMVMS_TEST_PREPARATION_FAILURE_MODE: ${KMVMS_TEST_PREPARATION_FAILURE_MODE:-}
+      KMVMS_TEST_SCHEMA_FAILURE_MODE: ${KMVMS_TEST_SCHEMA_FAILURE_MODE:-}
+      KMVMS_TARGET_SCHEMA_SHAPE_FINGERPRINT: ${KMVMS_TARGET_SCHEMA_SHAPE_FINGERPRINT:-}
+    command: ["python3", "-m", "app.services.schema_update_pipeline"]
+    volumes:
+      - ${KM_VMS_HOST_APP_DIR:?KM_VMS_HOST_APP_DIR is required}/data/update-control:/update-control
+      - ./release:/app/release:ro
+      - ./.km-vms-release.json:/app/.km-vms-release.json:ro
+      - ./.km-vms-source.json:/app/.km-vms-source.json:ro
+      - type: bind
+        source: ${SURVEILLANCE_ROOT}
+        target: /storage/archive
+        bind:
+          create_host_path: false
+      - ${KMVMS_HOST_DB_BACKUP_ROOT:-${KM_VMS_HOST_APP_DIR:?KM_VMS_HOST_APP_DIR is required}/data/backups/db}:${KMVMS_DB_BACKUP_ROOT:-/storage/backups/db}
+    networks:
+      - vms-net
+
+  camera-discovery:
+    # Reuses the exact API image but has no DB, archive, Docker or public API access.
+    image: ${COMPOSE_PROJECT_NAME:-tnas-vms}-api:${KM_VMS_RELEASE_IMAGE_TAG:-latest}
+    container_name: ${KM_VMS_CONTAINER_PREFIX:-vms}-camera-discovery
+    command: ["python", "-m", "app.services.camera_discovery_worker"]
+    restart: always
+    network_mode: host
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 128
+    mem_limit: 192m
+    volumes:
+      - camera-discovery-runtime:/run/km-vms-discovery
+    environment:
+      CAMERA_DISCOVERY_SOCKET: /run/km-vms-discovery/control.sock
+
+  api:
+    image: ${COMPOSE_PROJECT_NAME:-tnas-vms}-api:${KM_VMS_RELEASE_IMAGE_TAG:-latest}
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    container_name: ${KM_VMS_CONTAINER_PREFIX:-vms}-api
+    restart: always
+    depends_on:
+      camera-discovery:
+        condition: service_started
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      update-helper-bootstrap:
+        condition: service_completed_successfully
+      schema-update:
+        condition: service_completed_successfully
+    environment:
+      TZ: ${TZ:-Asia/Yekaterinburg}
+      APP_ENV: production
+      APP_HOST: 0.0.0.0
+      APP_PORT: 8000
+      KMVMS_TLS_PROXY_IPS: ${KMVMS_TLS_PROXY_IPS:-}
+      DATABASE_URL: postgresql+psycopg://vms:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/vms
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?ENCRYPTION_KEY is required}
+      STORAGE_ROOT: /storage/archive
+      KMVMS_APP_ROOT: /app
+      CAMERA_DISCOVERY_SOCKET: /run/km-vms-discovery/control.sock
+      UPDATE_CONTROL_ROOT: /update-control
+      RESTORE_CONTROL_ROOT: /restore-control
+      RESTORE_PUBLIC_ROOT: /restore-public
+      MAINTENANCE_CONTROL_ROOT: /maintenance-control
+      KMVMS_RESTORE_STATUS_READER_HEALTH_URL: http://update-status-reader:8080/health
+      KMVMS_UPDATE_MANIFEST_PATH: ${KMVMS_UPDATE_MANIFEST_PATH:-}
+      KMVMS_UPDATE_CHANNEL_ID: ${KMVMS_UPDATE_CHANNEL_ID:-stable}
+      KMVMS_UPDATE_HELPER_ENABLED: "true"
+      KMVMS_INSTALLED_SLOT_PROJECTION_FILE: /installed-slot/installed-slot.json
+      KMVMS_UPDATE_SOURCE_PRIVATE: ${KMVMS_UPDATE_SOURCE_PRIVATE:-false}
+      KMVMS_UPDATE_TOKEN_CONFIGURED: ${KMVMS_UPDATE_TOKEN_CONFIGURED:-false}
+      KMVMS_DB_BACKUP_ROOT: ${KMVMS_DB_BACKUP_ROOT:-/storage/backups/db}
+      STORAGE_HOST_ROOT: ${SURVEILLANCE_ROOT:-}
+      STORAGE_INSTALL_CONTROL: /install-control
+      STORAGE_PREVIEWS: /storage/previews
+      STORAGE_EXPORTS: /storage/exports
+      DEFAULT_LIVE_STREAM: sub
+      DEFAULT_RECORD_STREAM: main
+      LIVE_TRANSCODE: "false"
+      LIVE_VIDEO_CODEC: auto
+      LIVE_TRANSCODE_PROFILE: stable
+      LIVE_UNSTABLE_SOURCE_TARGET_FPS: 20
+      LIVE_AUDIO_MODE: ${LIVE_AUDIO_MODE:-aac}
+      LIVE_HWACCEL_MODE: ${LIVE_HWACCEL_MODE:-auto}
+      LIVE_HWACCEL_BACKEND: ${LIVE_HWACCEL_BACKEND:-auto}
+      LIVE_HWACCEL_DEVICE: ${LIVE_HWACCEL_DEVICE:-/dev/dri/renderD128}
+      LIVE_IDLE_TTL_SECONDS: 45
+      LIVE_CLEANUP_INTERVAL_SECONDS: 10
+      LIVE_START_TIMEOUT_SECONDS: 20
+      LIVE_MAX_CONCURRENT_TRANSCODES: 0
+    volumes:
+      - type: bind
+        source: ${SURVEILLANCE_ROOT}
+        target: /storage/archive
+        bind:
+          create_host_path: false
+      - ${KMVMS_HOST_DB_BACKUP_ROOT:-${KM_VMS_HOST_APP_DIR:?KM_VMS_HOST_APP_DIR is required}/data/backups/db}:${KMVMS_DB_BACKUP_ROOT:-/storage/backups/db}
+      - ${KM_VMS_HOST_APP_DIR:?KM_VMS_HOST_APP_DIR is required}/data/install-control:/install-control
+      - ${KM_VMS_HOST_APP_DIR:?KM_VMS_HOST_APP_DIR is required}/data/update-control:/update-control
+      - ${KM_VMS_HOST_APP_DIR:?KM_VMS_HOST_APP_DIR is required}/data/restore-control:/restore-control
+      - ${KM_VMS_HOST_APP_DIR:?KM_VMS_HOST_APP_DIR is required}/data/restore-public:/restore-public
+      - ${KM_VMS_HOST_APP_DIR:?KM_VMS_HOST_APP_DIR is required}/data/maintenance-control:/maintenance-control
+      - ${KM_VMS_HOST_APP_DIR:?KM_VMS_HOST_APP_DIR is required}/data/update-runtime/installed-projection:/installed-slot:ro
+      - ./release:/app/release:ro
+      - ./.km-vms-release.json:/app/.km-vms-release.json:ro
+      - ./.km-vms-source.json:/app/.km-vms-source.json:ro
+      - ${KM_VMS_HOST_APP_DIR:?KM_VMS_HOST_APP_DIR is required}/data/previews:/storage/previews
+      - ${KM_VMS_HOST_APP_DIR:?KM_VMS_HOST_APP_DIR is required}/data/exports:/storage/exports
+      - camera-discovery-runtime:/run/km-vms-discovery:ro
+    group_add:
+      - video
+      - render
+      - "${VIDEO_GID:-44}"
+      - "${RENDER_GID:-109}"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "--max-time", "2", "http://127.0.0.1:8000/health"]
+      start_interval: 2s
+      start_period: 5m
+      interval: 24h
+      timeout: 3s
+      retries: 1
+    networks:
+      - vms-net
+
+  restore-executor:
+    image: ${COMPOSE_PROJECT_NAME:-tnas-vms}-api:${KM_VMS_RELEASE_IMAGE_TAG:-latest}
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    restart: "no"
+    profiles: ["current-db-restore"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    entrypoint: ["python3", "-m", "app.services.current_db_restore_executor"]
+    environment:
+      TZ: ${TZ:-Asia/Yekaterinburg}
+      APP_ENV: production
+      DATABASE_URL: postgresql+psycopg://vms:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/vms
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?ENCRYPTION_KEY is required}
+      KMVMS_DB_BACKUP_ROOT: ${KMVMS_DB_BACKUP_ROOT:-/storage/backups/db}
+      UPDATE_CONTROL_ROOT: /update-control
+      RESTORE_CONTROL_ROOT: /restore-control
+      RESTORE_PUBLIC_ROOT: /restore-public
+      MAINTENANCE_CONTROL_ROOT: /maintenance-control
+      KMVMS_TEST_FAULT_INJECTION: "0"
+      KMVMS_RESTORE_TEST_FAILURE_PHASE: ""
+    volumes:
+      - ${KMVMS_HOST_DB_BACKUP_ROOT:-${KM_VMS_HOST_APP_DIR:?KM_VMS_HOST_APP_DIR is required}/data/backups/db}:${KMVMS_DB_BACKUP_ROOT:-/storage/backups/db}
+      - ${KM_VMS_HOST_APP_DIR:?KM_VMS_HOST_APP_DIR is required}/data/update-control:/update-control:ro
+      - ${KM_VMS_HOST_APP_DIR:?KM_VMS_HOST_APP_DIR is required}/data/restore-control:/restore-control
+      - ${KM_VMS_HOST_APP_DIR:?KM_VMS_HOST_APP_DIR is required}/data/maintenance-control:/maintenance-control:ro
+      - ${KM_VMS_HOST_APP_DIR:?KM_VMS_HOST_APP_DIR is required}/data/maintenance-control/user-sessions:/maintenance-control/user-sessions
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - vms-net
+
+  setup-helper:
+    image: docker:27-cli@sha256:851f91d241214e7c6db86513b270d58776379aacc5eb9c4a87e5b47115e3065c
+    container_name: ${KM_VMS_CONTAINER_PREFIX:-vms}-setup-helper
+    restart: always
+    depends_on:
+      api:
+        condition: service_started
+    working_dir: ${KM_VMS_HOST_APP_DIR:-/host-app}
+    environment:
+      TZ: ${TZ:-Asia/Yekaterinburg}
+      KM_VMS_SETUP_APP_DIR: ${KM_VMS_HOST_APP_DIR:-/host-app}
+      KM_VMS_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-tnas-vms}
+    command:
+      - sh
+      - -c
+      - |
+        exec sh
+        "$${KM_VMS_SETUP_APP_DIR}/data/update-runtime/bootstrap/current/km-vms-bootstrap-dispatch.sh"
+        setup-helper "$${KM_VMS_SETUP_APP_DIR}"
+    volumes:
+      - ${KM_VMS_HOST_APP_DIR:-.}:${KM_VMS_HOST_APP_DIR:-/host-app}
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      - vms-net
+
+  update-helper:
+    image: km-vms-${COMPOSE_PROJECT_NAME:-tnas-vms}-update-helper:${KM_VMS_RELEASE_IMAGE_TAG:-local}
+    build:
+      context: ./apps/update-helper
+      dockerfile: Dockerfile
+    container_name: ${KM_VMS_CONTAINER_PREFIX:-vms}-update-helper
+    restart: always
+    working_dir: /host-app
+    environment:
+      TZ: ${TZ:-Asia/Yekaterinburg}
+      KM_VMS_UPDATE_APP_DIR: /host-app
+      KM_VMS_UPDATE_HOST_APP_DIR: ${KM_VMS_HOST_APP_DIR:-}
+      KM_VMS_GITHUB_PRIVATE: ${KMVMS_UPDATE_SOURCE_PRIVATE:-0}
+      KMVMS_UPDATE_SOURCE_PRIVATE: ${KMVMS_UPDATE_SOURCE_PRIVATE:-0}
+      KM_VMS_GITHUB_TOKEN_FILE: ${KM_VMS_GITHUB_TOKEN_FILE:-}
+      KM_VMS_GITHUB_TOKEN: ${KM_VMS_GITHUB_TOKEN:-}
+      KM_VMS_DOCKER_COMPOSE: ${KM_VMS_DOCKER_COMPOSE:-}
+      KM_VMS_UPDATE_HELPER_DOCKER_COMPOSE: ${KM_VMS_UPDATE_HELPER_DOCKER_COMPOSE:-docker-compose}
+      KM_VMS_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-tnas-vms}
+    command:
+      - sh
+      - -c
+      - >-
+        exec python3 -B
+        /host-app/data/update-runtime/bootstrap/current/km-vms-bootstrap.py
+        run-role update-helper
+        --app-dir /host-app
+        --project-name "$${KM_VMS_PROJECT_NAME}"
+    volumes:
+      - ${KM_VMS_HOST_APP_DIR:-.}:/host-app
+      - ${KM_VMS_HOST_APP_DIR:-.}:${KM_VMS_HOST_APP_DIR:-/host-app}
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      - vms-net
+
+  recorder:
+    image: ${COMPOSE_PROJECT_NAME:-tnas-vms}-recorder:${KM_VMS_RELEASE_IMAGE_TAG:-latest}
+    build:
+      context: ./apps/recorder
+      dockerfile: Dockerfile
+    container_name: ${KM_VMS_CONTAINER_PREFIX:-vms}-recorder
+    restart: always
+    stop_grace_period: 90s
+    depends_on:
+      api:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+      schema-update:
+        condition: service_completed_successfully
+    environment:
+      TZ: ${TZ:-Asia/Yekaterinburg}
+      DATABASE_URL: postgresql+psycopg://vms:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/vms
+      STORAGE_ROOT: /storage/archive
+      DEFAULT_RECORD_STREAM: main
+      SEGMENT_DURATION_SEC: 300
+      FFMPEG_LOGLEVEL: warning
+      LIVE_HWACCEL_MODE: ${LIVE_HWACCEL_MODE:-auto}
+      AI_EVENT_ROOT: /storage/ai-events
+    volumes:
+      - type: bind
+        source: ${SURVEILLANCE_ROOT}
+        target: /storage/archive
+        bind:
+          create_host_path: false
+      - ${KM_VMS_HOST_APP_DIR:?KM_VMS_HOST_APP_DIR is required}/data/previews/.ai-events:/storage/ai-events
+    networks:
+      - vms-net
+
+  web:
+    image: ${COMPOSE_PROJECT_NAME:-tnas-vms}-web:${KM_VMS_RELEASE_IMAGE_TAG:-latest}
+    build:
+      context: ./apps/web
+      dockerfile: Dockerfile
+    container_name: ${KM_VMS_CONTAINER_PREFIX:-vms}-web
+    restart: always
+    depends_on:
+      update-status-reader:
+        condition: service_healthy
+    environment:
+      NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-/api}
+      TZ: ${TZ:-Asia/Yekaterinburg}
+    networks:
+      - vms-net
+
+  nginx:
+    image: nginx:1.30.8-alpine@sha256:6437a63b5c529f0e06162b3f593c0154cff6fa2ea0f94fd7c27928cb399e022d
+    container_name: ${KM_VMS_CONTAINER_PREFIX:-vms}-nginx
+    restart: always
+    depends_on:
+      web:
+        condition: service_started
+      update-status-reader:
+        condition: service_healthy
+      update-retry-admission:
+        condition: service_healthy
+    environment:
+      TZ: ${TZ:-Asia/Yekaterinburg}
+    ports:
+      - "${HTTP_PORT:-8088}:80"
+    volumes:
+      - ./deploy/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./deploy/nginx/update-recovery.html:/etc/nginx/update-recovery.html:ro
+      - ${KM_VMS_HOST_APP_DIR:?KM_VMS_HOST_APP_DIR is required}/data/exports:/var/www/exports:ro
+    networks:
+      - vms-net
+
+networks:
+  vms-net:
+    driver: bridge
+
+volumes:
+  camera-discovery-runtime:
