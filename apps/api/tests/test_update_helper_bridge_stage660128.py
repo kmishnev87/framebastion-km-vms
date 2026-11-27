@@ -813,7 +813,7 @@ def test_channel_transfer_matches_only_the_published_legacy_terminal_pair(
         "ref": "v1.0.14",
         "commit_sha": "31863991e4fecd3ebc82cf1c1a1e6556ff755ebf",
     }
-    target_version = "1.0.17"
+    target_version = "1.0.18"
     if case == "new-origin-api":
         source.update(
             github_repo="kmishnev87/framebastion-km-vms",

@@ -281,7 +281,7 @@ fail() {
   refresh_schema_mutation_truth 2>/dev/null || true
   printf 'ERROR [%s]: %s\n' "$PHASE" "$message" >&2
   write_helper_progress "failed" "$message" 2>/dev/null || true
-  if [ "$SCHEMA_MUTATION_STARTED" = "1" ] && [ "$COMPOSE_COMMON_LOADED" = "1" ]; then
+  if [ "$SCHEMA_MUTATION_STARTED" = "1" ] && [ "$COMPOSE_COMMON_LOADED" = "1" ] && ! verified_slot_owns_writers; then
     (
       cd "$APP_DIR"
       compose_with_archive_roots stop api recorder >/dev/null 2>&1
@@ -319,6 +319,15 @@ writer_start_allowed() {
   [ -f "$bootstrap" ] && [ ! -L "$bootstrap" ] || return 1
   output=$(python3 -B "$bootstrap" writer-isolation --app-dir "$APP_DIR" 2>/dev/null) || return 1
   [ "$output" = "inactive" ]
+}
+
+verified_slot_owns_writers() {
+  # The activation engine already verified exact runtime and DB evidence.
+  # Its safe rollback is a failed update, not an unsafe database to refence.
+  case "$SLOT_ACTIVATION_RESULT" in
+    completed|failed_rolled_back) writer_start_allowed ;;
+    *) return 1 ;;
+  esac
 }
 
 compose_with_archive_roots() {

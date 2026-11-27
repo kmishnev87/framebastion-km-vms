@@ -23,11 +23,11 @@ A GPU and `/dev/dri` are **not required**. The shared installer/update/restart l
 
 ## 1. Install a published release
 
-The following commands select **[1.0.17](https://github.com/kmishnev87/framebastion-km-vms/releases/tag/v1.0.17)** explicitly. Run them in a writable directory in the NAS/server terminal or over SSH:
+The following commands select **[1.0.18](https://github.com/kmishnev87/framebastion-km-vms/releases/tag/v1.0.18)** explicitly. Run them in a writable directory in the NAS/server terminal or over SSH:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/kmishnev87/framebastion-km-vms/v1.0.17/scripts/install.sh -o km-vms-install.sh
-sh km-vms-install.sh --branch v1.0.17
+curl -fsSL https://raw.githubusercontent.com/kmishnev87/framebastion-km-vms/v1.0.18/scripts/install.sh -o km-vms-install.sh
+sh km-vms-install.sh --branch v1.0.18
 ```
 
 The first command downloads the installer. You can inspect it before running the second command.
@@ -37,13 +37,13 @@ The interactive default is `$HOME/km-vms` for application files/data and port `8
 To choose your NAS's persistent application directory, replace `/path/to/km-vms` below with your own unused directory:
 
 ```sh
-sh km-vms-install.sh --branch v1.0.17 --app-dir /path/to/km-vms
+sh km-vms-install.sh --branch v1.0.18 --app-dir /path/to/km-vms
 ```
 
 For unattended installation, both an explicit directory and confirmation flag are required:
 
 ```sh
-sh km-vms-install.sh --branch v1.0.17 --app-dir /path/to/km-vms --yes
+sh km-vms-install.sh --branch v1.0.18 --app-dir /path/to/km-vms --yes
 ```
 
 Optional flags:
@@ -68,7 +68,7 @@ The public repository does not require a GitHub token. Git clone is not part of 
 
 ## 2. Let the installer prepare the services
 
-The installer downloads the selected release, prepares Docker services, generates initial configuration and secrets, and starts setup mode. For a release that declares ready images, it verifies `km-vms-images.json` against the annotated tag, selects the entry for the Docker host, and downloads the matching images from GitHub Container Registry. One release can list both `linux/amd64` and `linux/arm64`; there is no separate installer for Intel and AMD. Check the manifest if a host platform is not listed. The NAS does not build the application images or contact PyPI for a ready-image release. The `v1.0.17` example uses this ready-image path. `--source-dir` is the separate developer/testing path.
+The installer downloads the selected release, prepares Docker services, generates initial configuration and secrets, and starts setup mode. For a release that declares ready images, it verifies `km-vms-images.json` against the annotated tag, selects the entry for the Docker host, and downloads the matching images from GitHub Container Registry. One release can list both `linux/amd64` and `linux/arm64`; there is no separate installer for Intel and AMD. Check the manifest if a host platform is not listed. The NAS does not build the application images or contact PyPI for a ready-image release. The `v1.0.18` example uses this ready-image path. `--source-dir` is the separate developer/testing path.
 
 It refuses dangerous application paths and unsuitable pre-existing directories. It does not install Docker, erase unrelated directories, or create a default administrator account.
 
@@ -231,10 +231,19 @@ Keep configuration, database state, archive mounts, and required backup evidence
 
 ### Switching an official KM VMS 1.0.14 installation to FrameBastion
 
-The old release does not discover the new repository automatically. After
-verifying a private database and configuration backup, use the **installed**
-terminal launcher with `--github-repo kmishnev87/framebastion-km-vms --branch v1.0.17`.
-This accepts only the exact published 1.0.14 of the former repository.
+The old release does not discover the new repository automatically. Verify a
+private database and configuration backup first. Download and extract the
+[official FrameBastion 1.0.18 source archive](https://github.com/kmishnev87/framebastion-km-vms/archive/refs/tags/v1.0.18.tar.gz)
+in a temporary directory. Run its `scripts/update.sh` against the existing app:
+
+```sh
+sh ./framebastion-km-vms-1.0.18/scripts/update.sh --app-dir /path/to/existing/km-vms \
+  --github-repo kmishnev87/framebastion-km-vms --branch v1.0.18 --dry-run
+```
+
+Once the plan is verified, replace `--dry-run` with `--yes`. Use the 1.0.18
+updater for this one transition, not the launcher of the old installation.
+The handoff accepts only the exact published 1.0.14 of the former repository.
 The database and recording paths stay in place, and subsequent updates use
 the FrameBastion repository. Do not edit the installed source identity or
 run the first-install command over it. A dry run checks source acquisition;

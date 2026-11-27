@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import ast
 import json
+import re
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
@@ -235,3 +236,39 @@ def test_terminal_schema_request_uses_the_verified_owner_and_real_actor_contract
         db.execute(text("INSERT INTO users VALUES (19, 'other-owner', 'owner', true)"))
         with pytest.raises(control.SchemaControlError, match="terminal_schema_owner_not_unique"):
             pipeline.terminal_schema_owner(db)
+
+
+@pytest.mark.parametrize(
+    "result,fence_clear,should_stop",
+    [
+        ("failed_rolled_back", True, False),
+        ("completed", True, False),
+        ("failed_rolled_back", False, True),
+        ("blocked", False, True),
+        ("", True, True),
+    ],
+)
+def test_terminal_failure_handler_preserves_only_verified_runtime(result, fence_clear, should_stop):
+    source = (ROOT / "scripts/update.sh").read_text(encoding="utf-8")
+    functions = [re.search(rf"(?ms)^{name}\(\) \{{.*?^\}}", source).group()
+                 for name in ("fail", "verified_slot_owns_writers")]
+    fixture = "\n".join(functions) + "\n" + """
+SCHEMA_MUTATION_STARTED=1
+COMPOSE_COMMON_LOADED=1
+SCHEMA_WRITERS_STOPPED=0
+DRY_RUN=1
+APP_DIR=.
+PHASE=activation
+SLOT_ACTIVATION_RESULT=$1
+refresh_schema_mutation_truth() { return 0; }
+write_helper_progress() { return 0; }
+writer_start_allowed() { [ "$FENCE_CLEAR" = yes ]; }
+compose_with_archive_roots() { echo "$*" >&3; }
+export FENCE_CLEAR=$2
+fail 'test activation result'
+"""
+    done = subprocess.run(["sh", "-c", "exec 3>&1\n" + fixture, "test", result, "yes" if fence_clear else "no"],
+                          capture_output=True, text=True, check=False)
+    assert done.returncode == 1
+    assert "test activation result" in done.stderr
+    assert ("stop api recorder" in done.stdout) is should_stop

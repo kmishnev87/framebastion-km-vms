@@ -499,7 +499,7 @@ def capture_installed_source_identity(
     legacy_channel_transfer = (
         request_override is not None
         and installed_source_dir is not None
-        and release_version == "1.0.17"
+        and release_version == "1.0.18"
         and installed_repo.lower() == "kmishnev87/km-vms"
         and source_identity.get("source_kind") == "github-tarball"
         and source_identity.get("ref") == "v1.0.14"

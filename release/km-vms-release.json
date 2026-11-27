@@ -1,14 +1,14 @@
 {
   "schema_version": 1,
   "product": "KM VMS",
-  "version": "1.0.17",
-  "tag": "v1.0.17",
-  "title": "FrameBastion — KM VMS 1.0.17",
-  "summary": "Correct terminal update coordination when moving KM VMS 1.0.14 to the FrameBastion channel with its existing archive and settings.",
+  "version": "1.0.18",
+  "tag": "v1.0.18",
+  "title": "FrameBastion — KM VMS 1.0.18",
+  "summary": "Move a supported legacy installation to FrameBastion in place and keep verified services running after rollback.",
   "release_channel": "public-github",
   "source_kind": "github-release",
   "source_repo": "kmishnev87/framebastion-km-vms",
-  "source_ref": "v1.0.17",
+  "source_ref": "v1.0.18",
   "evidence_model": "semver_tag_resolves_to_commit",
   "commit_sha": null,
   "published_at": null,
@@ -20,31 +20,31 @@
     "target_version": 18
   },
   "changelog": [
-    "Bind the terminal update status to the verified release slot and keep the schema backup, admission and rollback checks in place.",
-    "Upgrade the exact official KM VMS 1.0.14 in place. Current FrameBastion releases can update normally. Android stays on 0.8.26."
+    "Keep the recovered API and Recorder running after a verified rollback. Incomplete or unverified schema recovery still isolates database writers.",
+    "Use the 1.0.18 terminal script for the one-time transition from the exact official 1.0.14. No archive or database reset. Android stays on 0.8.26."
   ],
   "title_i18n": {
-    "en": "FrameBastion — KM VMS 1.0.17",
-    "ru": "FrameBastion — KM VMS 1.0.17",
-    "zh-CN": "FrameBastion — KM VMS 1.0.17"
+    "en": "FrameBastion — KM VMS 1.0.18",
+    "ru": "FrameBastion — KM VMS 1.0.18",
+    "zh-CN": "FrameBastion — KM VMS 1.0.18"
   },
   "summary_i18n": {
-    "en": "Correct terminal update coordination when moving KM VMS 1.0.14 to the FrameBastion channel with its existing archive and settings.",
-    "ru": "Исправлена координация терминального обновления при переходе с KM VMS 1.0.14 на FrameBastion с сохранением архива и настроек.",
-    "zh-CN": "修复通过终端从 KM VMS 1.0.14 迁移到 FrameBastion 时的更新协调，保留现有录像和设置。"
+    "en": "Move a supported legacy installation to FrameBastion in place and keep verified services running after rollback.",
+    "ru": "Перенос поддерживаемой установки на FrameBastion на месте. После подтверждённого отката восстановленные службы остаются запущены.",
+    "zh-CN": "将受支持的旧版安装原地迁移到 FrameBastion，并在回滚后保持已验证服务运行。"
   },
   "changelog_i18n": {
     "en": [
-      "Bind the terminal update status to the verified release slot and keep the schema backup, admission and rollback checks in place.",
-      "Upgrade the exact official KM VMS 1.0.14 in place. Current FrameBastion releases can update normally. Android stays on 0.8.26."
+      "Keep the recovered API and Recorder running after a verified rollback. Incomplete or unverified schema recovery still isolates database writers.",
+      "Use the 1.0.18 terminal script for the one-time transition from the exact official 1.0.14. No archive or database reset. Android stays on 0.8.26."
     ],
     "ru": [
-      "Статус терминального обновления привязан к проверенному слоту релиза. Резервное копирование базы, проверка допуска и откат сохранены.",
-      "Точная официальная KM VMS 1.0.14 обновляется на месте. Текущие релизы FrameBastion обновляются штатно. Android остаётся на 0.8.26."
+      "Подтверждённый откат больше не останавливает восстановленные API и Recorder. При непроверенном восстановлении запись в БД по-прежнему блокируется.",
+      "Для однократного перехода с официальной 1.0.14 используйте терминальный скрипт 1.0.18. Архив и база не сбрасываются. Android остаётся на 0.8.26."
     ],
     "zh-CN": [
-      "将终端更新状态绑定到经过验证的发布槽，保留数据库备份、准入和回滚检查。",
-      "支持指定的官方 KM VMS 1.0.14 原地升级。现有 FrameBastion 版本可正常更新。Android 仍为 0.8.26。"
+      "回滚成功后，恢复的 API 和 Recorder 不会被再次停止。恢复未验证时，仍会隔离数据库写入进程。",
+      "从指定的官方 1.0.14 迁移时请使用 1.0.18 终端脚本。保留数据库和录像。Android 仍为 0.8.26。"
     ]
   }
 }
