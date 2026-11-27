@@ -499,7 +499,7 @@ def capture_installed_source_identity(
     legacy_channel_transfer = (
         request_override is not None
         and installed_source_dir is not None
-        and release_version == "1.0.16"
+        and release_version == "1.0.17"
         and installed_repo.lower() == "kmishnev87/km-vms"
         and source_identity.get("source_kind") == "github-tarball"
         and source_identity.get("ref") == "v1.0.14"
@@ -3107,17 +3107,148 @@ def transition_journal(
         _observed_slot_id(engine, app_dir),
     )
     try:
-        return engine.transition_activation_journal(
+        journal = engine.transition_activation_journal(
             app_dir,
             request_id=request_id,
             phase=phase,
             **updates,
         )
+        update_terminal_activation_status(app_dir, journal)
+        return journal
+    except BridgeError:
+        raise
     except Exception as exc:
         raise BridgeError(
             getattr(exc, "code", "activation_journal_invalid"),
             "Activation journal transition failed.",
         ) from exc
+
+
+def terminal_schema_request(app_dir: Path, request_id: str) -> dict[str, Any] | None:
+    """Only the normalized request authored by the trusted host terminal path."""
+    value = read_json_object(
+        app_dir / "data/update-control/schema-update-request.json", missing_ok=True,
+    )
+    if value is None or value.get("request_id") != request_id:
+        return None
+    if (
+        set(value) == {"schema_version", "request_id", "intent", "confirmed", "requested_at", "source"}
+        and type(value["schema_version"]) is int
+        and value["schema_version"] == 1
+        and value["intent"] == "apply_update"
+        and value["confirmed"] is True
+        and type(value["requested_at"]) is str
+        and type(value["source"]) is dict
+        and set(value["source"]) == {"commit", "version"}
+    ):
+        return value
+    return None
+
+
+def _terminal_status_path(app_dir: Path) -> Path:
+    return app_dir / "data/update-control/update-status.json"
+
+
+def _terminal_status_bound(payload: dict[str, Any], request: dict[str, Any]) -> bool:
+    target = request["source"]
+    return (
+        payload.get("activation_owner") == "terminal"
+        and payload.get("request_id") == request["request_id"]
+        and payload.get("expected_commit") == target["commit"]
+        and payload.get("target_version") == target["version"]
+        and type(payload.get("source")) is dict
+        and payload["source"].get("commit") == target["commit"]
+    )
+
+
+@contextmanager
+def terminal_activation_admission(
+    app_dir: Path, request: dict[str, Any] | None, *, target: dict[str, Any],
+):
+    """Share the admission lock with web update/restore before claiming status."""
+    if request is None:
+        yield
+        return
+    if request["source"] != {"commit": target["commit"], "version": target["version"]}:
+        raise BridgeError("terminal_request_target_mismatch", "Terminal request does not match its verified slot.")
+    lock = app_dir / "data/maintenance-control/maintenance-admission.lock"
+    fd = None
+    try:
+        lock.parent.mkdir(exist_ok=True)
+        if lock.parent.is_symlink() or not lock.parent.is_dir():
+            raise OSError("unsafe admission directory")
+        fd = os.open(lock, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError("unsafe admission lock")
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as exc:
+        if fd is not None:
+            os.close(fd)
+        raise BridgeError("terminal_admission_unavailable", "Maintenance admission is unavailable or busy.") from exc
+    try:
+        status = read_status(_terminal_status_path(app_dir))
+        if status and status[1] in ACTIVE_STATUSES and not _terminal_status_bound(status[2], request):
+            raise BridgeError("terminal_admission_busy", "Another update already owns the activation status.")
+        web = read_json_object(app_dir / "data/update-control/update-request.json", missing_ok=True) or {}
+        restore = read_json_object(app_dir / "data/restore-control/restore-request.json", missing_ok=True) or {}
+        if (
+            web.get("state") in {"admitted", "claimed"}
+            or (web.get("intent") == "apply_update" and web.get("state") is None
+                and (status is None or status[0] != web.get("request_id") or status[1] not in TERMINAL_STATUSES))
+            or restore.get("state") in {"admitted", "claimed"}
+        ):
+            raise BridgeError("terminal_admission_busy", "A web update or database restore already owns maintenance.")
+        yield
+    finally:
+        os.close(fd)
+
+
+def update_terminal_activation_status(
+    app_dir: Path, journal: dict[str, Any], *, claim: dict[str, Any] | None = None,
+) -> None:
+    request = claim if claim is not None else terminal_schema_request(app_dir, journal["request_id"])
+    if request is None:
+        return
+    target = journal["target"]
+    if request["source"] != {"commit": target["commit"], "version": target["version"]}:
+        raise BridgeError("terminal_request_target_mismatch", "Terminal request does not match its verified slot.")
+    path = _terminal_status_path(app_dir)
+    if claim is None:
+        prior = read_status(path)
+        if prior is None or not _terminal_status_bound(prior[2], request):
+            return
+    phase = journal["phase"]
+    status = {
+        "target_prepared": "preparing", "quiescing": "preparing",
+        "schema_preparing": "preparing", "activating": "activating",
+        "verifying_target": "reconnecting", "committing_target": "reconnecting",
+        "rolling_back": "rolling_back", "completed": "completed",
+        "failed_rolled_back": "failed_rolled_back", "blocked": "blocked",
+    }[phase]
+    finished = status in TERMINAL_STATUSES
+    success = status == "completed" and journal.get("target_verified") is True
+    previous = journal["previous"]["commit"] if status == "failed_rolled_back" else None
+    now = journal["updated_at"]
+    atomic_write_json(path, {
+        "schema_version": 1,
+        "activation_owner": "terminal",
+        "request_id": request["request_id"],
+        "status": status,
+        "phase": "completed" if success else phase,
+        "current_step": "completed" if success else phase,
+        "source": {
+            "kind": "github-tarball", "repo": release_images.OFFICIAL_REPO,
+            "ref": f"v{target['version']}", "commit": target["commit"], "version": target["version"],
+        },
+        "target_version": target["version"],
+        "expected_commit": target["commit"],
+        "installed_commit": target["commit"] if success else previous,
+        "commit_verified": success,
+        "error": ({"code": journal["failure_category"]} if journal.get("failure_category") else None),
+        "started_at": journal["created_at"],
+        "updated_at": now,
+        "finished_at": now if finished else None,
+    })
 
 
 @contextmanager
@@ -4040,6 +4171,10 @@ def _activate_or_resume(args: argparse.Namespace) -> int:
         str(args.project_name or "").strip() or None,
     )
     request_id = require_request_id(args.request_id)
+    terminal_request = (
+        terminal_schema_request(app_dir, request_id)
+        if getattr(args, "terminal", False) else None
+    )
     engine = load_slot_engine(bridge_source_root())
     try:
         journal = engine.read_activation_journal(
@@ -4179,22 +4314,19 @@ def _activate_or_resume(args: argparse.Namespace) -> int:
                     "activation_slot_binding_changed",
                     "Active runtime binding changed during schema preflight.",
                 )
-            journal = engine.initialize_activation_journal(
-                app_dir,
-                request_id=request_id,
-                previous=previous,
-                target=target,
-                compatibility_sha256=schema[
-                    "compatibility_sha256"
-                ],
-                source_schema_version=schema[
-                    "source_schema_version"
-                ],
-                target_schema_version=schema[
-                    "target_schema_version"
-                ],
-                migration_required=schema["migration_required"],
-            )
+            with terminal_activation_admission(app_dir, terminal_request, target=target):
+                journal = engine.initialize_activation_journal(
+                    app_dir,
+                    request_id=request_id,
+                    previous=previous,
+                    target=target,
+                    compatibility_sha256=schema["compatibility_sha256"],
+                    source_schema_version=schema["source_schema_version"],
+                    target_schema_version=schema["target_schema_version"],
+                    migration_required=schema["migration_required"],
+                )
+                if terminal_request is not None:
+                    update_terminal_activation_status(app_dir, journal, claim=terminal_request)
         except BridgeError:
             raise
         except Exception as exc:
@@ -4220,6 +4352,9 @@ def _activate_or_resume(args: argparse.Namespace) -> int:
                 "activation_journal_conflict",
                 "Activation resume arguments contradict its journal.",
             )
+    if not starting_new and terminal_request is not None:
+        with terminal_activation_admission(app_dir, terminal_request, target=journal["target"]):
+            update_terminal_activation_status(app_dir, journal, claim=terminal_request)
     result = converge_activation(
         engine,
         app_dir,

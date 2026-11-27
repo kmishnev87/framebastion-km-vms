@@ -117,3 +117,98 @@ def test_bridge_failure_reason_is_bounded_single_machine_code():
                    "schema_failure_reason=" + "a" * 81,
                    "schema_failure_reason=first\nschema_failure_reason=second\n"]:
         assert parse(unsafe) == "schema_update_failed"
+
+
+def terminal_fixture(tmp_path):
+    root = tmp_path / "data/update-control"
+    root.mkdir(parents=True)
+    request = {
+        "schema_version": 1, "intent": "apply_update", "confirmed": True,
+        "request_id": REQUEST, "requested_at": "2026-11-27T00:00:00Z",
+        "source": {"version": VERSION, "commit": COMMIT},
+    }
+    (root / "schema-update-request.json").write_text(json.dumps(request))
+    journal = {
+        "request_id": REQUEST, "phase": "quiescing",
+        "target": {"version": VERSION, "commit": COMMIT},
+        "previous": {"commit": "a" * 40},
+        "created_at": "2026-11-27T00:00:00.100Z", "updated_at": "2026-11-27T00:00:02.100Z",
+    }
+    return request, journal, root / "update-status.json"
+
+
+def test_terminal_status_lifecycle_feeds_the_unmodified_schema_gate(tmp_path, monkeypatch):
+    request, journal, path = terminal_fixture(tmp_path)
+    assert bridge.terminal_schema_request(tmp_path, REQUEST) == request
+    monkeypatch.setattr(control, "UPDATE_STATUS_PATH", path)
+    profile = control.validate_update_request(request)
+    with bridge.terminal_activation_admission(tmp_path, request, target=journal["target"]):
+        bridge.update_terminal_activation_status(tmp_path, journal, claim=request)
+    active = control._read_update_status_for_execution()
+    assert active["status"] == "preparing"
+    control._validate_matching_active_update_status(
+        active, request_id=REQUEST, request_profile=profile, request_target_version=VERSION,
+        target_release=VERSION, target_commit=COMMIT,
+    )
+    bridge.update_terminal_activation_status(tmp_path, journal | {"phase": "activating"})
+    switching = control._read_update_status_for_execution()
+    with pytest.raises(control.SchemaControlError, match="schema_execution_active_status_mismatch"):
+        control._validate_matching_active_update_status(
+            switching, request_id=REQUEST, request_profile=profile, request_target_version=VERSION,
+            target_release=VERSION, target_commit=COMMIT,
+        )
+    control._validate_matching_active_update_status(
+        switching, request_id=REQUEST, request_profile=profile, request_target_version=VERSION,
+        target_release=VERSION, target_commit=COMMIT, schema_completed=True,
+    )
+    bridge.update_terminal_activation_status(
+        tmp_path, journal | {"phase": "completed", "target_verified": True},
+    )
+    payload = control._read_update_status_for_execution()
+    assert payload["installed_commit"] == COMMIT
+    control._validate_matching_completed_update_status(
+        payload, context=SimpleNamespace(
+            request=request, request_id=REQUEST, target_release=VERSION, target_commit=COMMIT,
+        ),
+    )
+    bridge.update_terminal_activation_status(
+        tmp_path, journal | {"phase": "failed_rolled_back", "failure_category": "target_health_failed"},
+    )
+    payload = control._read_update_status_for_execution()
+    assert payload["installed_commit"] == journal["previous"]["commit"]
+    assert payload["commit_verified"] is False and payload["status"] == "failed_rolled_back"
+
+
+@pytest.mark.parametrize("other_owner", ["active_status", "active_web", "active_restore"])
+def test_terminal_does_not_replace_another_active_maintenance_operation(tmp_path, other_owner):
+    request, journal, status_path = terminal_fixture(tmp_path)
+    if other_owner == "active_status":
+        path = status_path
+        value = status_payload("preparing") | {"request_id": "update-" + "e" * 32}
+    elif other_owner == "active_web":
+        path = status_path.with_name("update-request.json")
+        value = {"state": "admitted"}
+    else:
+        path = tmp_path / "data/restore-control/restore-request.json"
+        path.parent.mkdir()
+        value = {"state": "claimed"}
+    path.write_text(json.dumps(value))
+    with pytest.raises(bridge.BridgeError) as excinfo:
+        with bridge.terminal_activation_admission(tmp_path, request, target=journal["target"]):
+            pytest.fail("maintenance must not be taken from another owner")
+    assert excinfo.value.code == "terminal_admission_busy"
+    assert json.loads(path.read_text()) == value
+
+
+def test_terminal_does_not_publish_for_a_different_target_or_change_helper_status(tmp_path):
+    request, journal, path = terminal_fixture(tmp_path)
+    helper_payload = status_payload("applying")
+    path.write_text(json.dumps(helper_payload))
+    bridge.update_terminal_activation_status(tmp_path, journal)
+    assert json.loads(path.read_text()) == helper_payload
+    with pytest.raises(bridge.BridgeError) as excinfo:
+        with bridge.terminal_activation_admission(
+            tmp_path, request, target=journal["target"] | {"commit": "f" * 40},
+        ):
+            pytest.fail("request must match the sealed target")
+    assert excinfo.value.code == "terminal_request_target_mismatch"

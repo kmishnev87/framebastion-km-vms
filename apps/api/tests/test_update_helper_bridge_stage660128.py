@@ -813,7 +813,7 @@ def test_channel_transfer_matches_only_the_published_legacy_terminal_pair(
         "ref": "v1.0.14",
         "commit_sha": "31863991e4fecd3ebc82cf1c1a1e6556ff755ebf",
     }
-    target_version = "1.0.16"
+    target_version = "1.0.17"
     if case == "new-origin-api":
         source.update(
             github_repo="kmishnev87/framebastion-km-vms",
@@ -829,7 +829,7 @@ def test_channel_transfer_matches_only_the_published_legacy_terminal_pair(
     elif case == "wrong-commit":
         source["commit_sha"] = bridge.SOURCE_TAG_COMMITS["1.0.13"]
     elif case == "wrong-target":
-        target_version = "1.0.17"
+        target_version = "1.0.16"
     _write_json(active / ".km-vms-source.json", source)
     _write_json(tmp_path / ".km-vms-source.json", source)
     target_path = tmp_path / "release/km-vms-release.json"

@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 
-APP_VERSION = "1.0.16"
+APP_VERSION = "1.0.17"
 DEVELOPMENT_BUILD_ID = "development"
 
 
