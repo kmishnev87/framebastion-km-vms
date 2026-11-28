@@ -1,7 +1,9 @@
 package ru.kmvms.mobile.ui.live
 
+import android.Manifest
 import android.content.Context
 import android.content.res.Configuration
+import android.os.Build
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -11,9 +13,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.util.UnstableApi
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.Dispatcher
@@ -25,9 +32,17 @@ import org.junit.runner.RunWith
 import ru.kmvms.mobile.core.*
 import ru.kmvms.mobile.data.Camera
 import ru.kmvms.mobile.data.NasApi
+import ru.kmvms.mobile.data.ServerProfile
+import ru.kmvms.mobile.events.CameraEventKind
 import ru.kmvms.mobile.events.MobileVideoRequest
 import ru.kmvms.mobile.media.*
+import ru.kmvms.mobile.ptz.PtzCapabilities
+import ru.kmvms.mobile.push.MobileNotifications
+import ru.kmvms.mobile.push.PushEnvelope
+import ru.kmvms.mobile.push.localLiveAttention
 import ru.kmvms.mobile.ui.KMVMSTheme
+import java.time.Instant
+import java.util.UUID
 
 @UnstableApi
 @RunWith(AndroidJUnit4::class)
@@ -120,6 +135,58 @@ class CameraSwipeTest {
     @Test fun livePortraitUsesTheSavedOrderAndStaysInDetail() = live(false)
     @Test fun liveLandscapeKeepsFullscreenAcrossTheCycle() = live(true)
     @Test fun singlePreviewDoesNotIntroduceUnselectedCameras() = live(false,true)
+
+    @Test fun ptzStaysWatchedWithoutAPlayingStreamOnlyWhileTheViewIsActive() = MockWebServer().use { server ->
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = MockResponse().setResponseCode(404)
+        }
+        server.start()
+        val api = NasApi(ServerAddress.parse(server.url("/").toString())).apply { useSession("fixture") }
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        if (Build.VERSION.SDK_INT >= 33) instrumentation.uiAutomation.grantRuntimePermission(
+            context.packageName, Manifest.permission.POST_NOTIFICATIONS)
+        val profile = ServerProfile(UUID.randomUUID().toString(), "PTZ fixture", server.url("/").toString(), "fixture")
+        val motion = PushEnvelope(UUID.randomUUID().toString(), 103, "PTZ", CameraEventKind.MOTION, Instant.now())
+        val capability = PtzCapabilities(true, null, true, false, false, false, false)
+        lateinit var registry: LifecycleRegistry
+        var showing by mutableStateOf(true)
+        compose.setContent {
+            val owner = remember {
+                object : LifecycleOwner {
+                    override val lifecycle = LifecycleRegistry(this).also { registry = it }
+                }.apply { lifecycle.currentState = Lifecycle.State.RESUMED }
+            }
+            if (showing) CompositionLocalProvider(LocalLifecycleOwner provides owner) { KMVMSTheme {
+                LiveScreen(api, cameras, mapOf(103L to capability), {}, {},
+                    initial = MobileVideoRequest(cameraId = 103, cameraName = "PTZ", singleCamera = true), profileId = profile.id)
+            } }
+        }
+        try {
+            compose.onNodeWithTag("live-detail-103").assertIsDisplayed()
+            compose.waitUntil(5_000) { localLiveAttention.watching(profile.id, 103) }
+            compose.onNodeWithTag("live-ptz").performClick()
+            compose.runOnIdle {
+                assertTrue(localLiveAttention.watching(profile.id, 103))
+                assertFalse(localLiveAttention.watching(profile.id, 101))
+                assertFalse(localLiveAttention.watching("another-server", 103))
+                assertFalse(MobileNotifications.show(context, profile, motion))
+                registry.currentState = Lifecycle.State.STARTED
+            }
+            compose.waitUntil(5_000) { !localLiveAttention.watching(profile.id, 103) }
+            compose.runOnIdle { registry.currentState = Lifecycle.State.RESUMED }
+            compose.waitUntil(5_000) { localLiveAttention.watching(profile.id, 103) }
+            compose.runOnIdle { showing = false }
+            compose.waitUntil(5_000) { !localLiveAttention.watching(profile.id, 103) }
+            assertFalse("A late duplicate must not restore the suppressed notification",
+                MobileNotifications.show(context, profile, motion))
+            assertTrue("New events are delivered again once Online closes",
+                MobileNotifications.show(context, profile, motion.copy(eventId = UUID.randomUUID().toString())))
+        } finally {
+            compose.runOnIdle { showing = false }
+            MobileNotifications.clear(context, profile.id)
+        }
+    }
 
     @Test fun changingLiveFocusReleasesPreviousVideoAndResetsItsCallAndPtzSelection() = MockWebServer().use { server ->
         server.dispatcher=object:Dispatcher(){override fun dispatch(request:RecordedRequest)=MockResponse().setResponseCode(404)}

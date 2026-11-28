@@ -493,19 +493,6 @@ def capture_installed_source_identity(
     release_version = str(release_identity.get("version") or "")
     installed_commit = str(source_identity.get("commit_sha") or "").lower()
     installed_repo = str(source_identity.get("github_repo") or "")
-    # Admit only the exact published legacy release, in the terminal handoff
-    # of the channel-transfer release. Never change the installed provenance
-    # or use the former repository as a target/download origin.
-    legacy_channel_transfer = (
-        request_override is not None
-        and installed_source_dir is not None
-        and release_version == "1.0.18"
-        and installed_repo.lower() == "kmishnev87/km-vms"
-        and source_identity.get("source_kind") == "github-tarball"
-        and source_identity.get("ref") == "v1.0.14"
-        and installed_commit == "31863991e4fecd3ebc82cf1c1a1e6556ff755ebf"
-        and SOURCE_TAG_COMMITS.get("1.0.14") == installed_commit
-    )
     initial_identity = bool(
         isinstance(installed_release_identity, dict)
         and
@@ -566,10 +553,7 @@ def capture_installed_source_identity(
         or (
             not initial_identity
             and (
-                (
-                    installed_repo.lower() != "kmishnev87/framebastion-km-vms"
-                    and not legacy_channel_transfer
-                )
+                installed_repo.lower() != "kmishnev87/framebastion-km-vms"
                 or not COMMIT_SHA_RE.fullmatch(installed_commit)
             )
         )

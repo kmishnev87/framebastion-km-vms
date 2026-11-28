@@ -3,15 +3,16 @@ import assert from "node:assert/strict";
 import { cameraIsBeingWatched, silenceWatchedCameraEvent } from "../lib/cameraEventAttention.js";
 
 function scene() {
-  const video = { paused: false, ended: false, error: null, readyState: 3 };
-  const player = { playing: true, getAttribute() { return String(this.playing); }, querySelector() { return video; },
-    getBoundingClientRect: () => ({ left: 20, top: 20, right: 400, bottom: 250 }), contains: item => item === video };
+  const frame = {};
+  const player = { getBoundingClientRect: () => ({ left: 20, top: 20, right: 400, bottom: 250 }),
+    contains: item => item === frame };
   const doc = { visibilityState: "visible", defaultView: { innerWidth: 1000, innerHeight: 700 },
-    querySelectorAll: selector => selector.includes('="3"') ? [player] : [], elementFromPoint: () => video };
-  return { video, player, doc };
+    querySelectorAll: selector => selector === '[data-render-context="live"][data-live-camera-id="3"]' ? [player] : [],
+    elementFromPoint: () => frame };
+  return { frame, player, doc };
 }
 
-test("only the exact camera that is visibly playing is quiet", () => {
+test("only the exact displayed live camera is quiet without requiring a playing video", () => {
   const { doc } = scene();
   assert.equal(cameraIsBeingWatched(3, doc), true);
   assert.equal(cameraIsBeingWatched(4, doc), false);
@@ -19,20 +20,25 @@ test("only the exact camera that is visibly playing is quiet", () => {
   assert.equal(cameraIsBeingWatched('3"]', doc), false);
 });
 
-test("background, buffering, errors, pausing and another fullscreen never mute alerts", () => {
-  const { doc, video, player } = scene();
+test("a hidden tab and another camera's fullscreen never mute alerts", () => {
+  const { doc, player } = scene();
   doc.visibilityState = "hidden"; assert.equal(cameraIsBeingWatched(3, doc), false);
-  doc.visibilityState = "visible"; player.playing = false; assert.equal(cameraIsBeingWatched(3, doc), false);
-  player.playing = true; video.paused = true; assert.equal(cameraIsBeingWatched(3, doc), false);
-  video.paused = false; video.error = {}; assert.equal(cameraIsBeingWatched(3, doc), false);
-  video.error = null; video.readyState = 1; assert.equal(cameraIsBeingWatched(3, doc), false);
-  video.readyState = 3; doc.fullscreenElement = { contains: () => false }; assert.equal(cameraIsBeingWatched(3, doc), false);
+  doc.visibilityState = "visible";
+  doc.fullscreenElement = { contains: element => element === player }; assert.equal(cameraIsBeingWatched(3, doc), true);
+  doc.fullscreenElement = { contains: () => false }; assert.equal(cameraIsBeingWatched(3, doc), false);
+});
+
+test("a visible portion of a camera beside a PTZ overlay still counts", () => {
+  const { doc, frame } = scene();
+  doc.elementFromPoint = (x, y) => x < 200 && y > 150 ? frame : {};
+  assert.equal(cameraIsBeingWatched(3, doc), true);
 });
 
 test("offscreen or covered players are not treated as watched", () => {
-  const { doc, player } = scene();
+  const { doc, player, frame } = scene();
   doc.elementFromPoint = () => ({}); assert.equal(cameraIsBeingWatched(3, doc), false);
   doc.elementFromPoint = () => null; assert.equal(cameraIsBeingWatched(3, doc), false);
+  doc.elementFromPoint = () => frame;
   player.getBoundingClientRect = () => ({ left: -400, top: 0, right: -1, bottom: 100 });
   assert.equal(cameraIsBeingWatched(3, doc), false);
 });

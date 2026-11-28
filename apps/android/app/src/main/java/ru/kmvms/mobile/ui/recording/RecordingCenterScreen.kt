@@ -4,6 +4,7 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -285,8 +286,7 @@ fun RecordingCenterScreen(api: NasApi, canSettings: Boolean, onMessage: (String)
             }
             RecordingRow(row, summary, canEdit = !busy, onEdit = {
                 editor = row; draft = row.draft; selectedFrame = null; editError = null; showRules = false
-            },
-                onDetail = { details = row.id })
+            }, onDetail = { details = row.id })
         }
     }
 
@@ -426,17 +426,16 @@ private fun RecordingRow(row: RecordingCamera, summary: String, canEdit: Boolean
                     fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (summary.isNotEmpty()) Text(summary, color = Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Row(Modifier.weight(.9f).padding(start = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+            val status = Modifier.weight(.9f).heightIn(min = 44.dp).testTag("recording-status-${row.id}")
+            val statusAction = if (hasDetails) {
+                status.clickable(onClickLabel = stringResource(R.string.rec_diagnostics), onClick = onDetail)
+            } else status.semantics(mergeDescendants = true) {}
+            Row(statusAction.padding(start = 7.dp), verticalAlignment = Alignment.CenterVertically) {
                 val color = tone(row)
                 Box(Modifier.size(6.dp).background(color, CircleShape))
                 Spacer(Modifier.width(5.dp))
-                Text(stringResource(actualStatus(row)), Modifier.testTag("recording-status-${row.id}"),
+                Text(stringResource(actualStatus(row)),
                     color = color, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-            Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) {
-                if (hasDetails) IconButton(onClick = onDetail, modifier = Modifier.testTag("recording-details-${row.id}")) {
-                    Icon(Icons.Default.Info, stringResource(R.string.rec_diagnostics), Modifier.size(19.dp), tint = Accent)
-                }
             }
             IconButton(onClick = onEdit, enabled = canEdit, modifier = Modifier.size(44.dp).testTag("recording-edit-${row.id}")) {
                 Image(painterResource(R.drawable.ic_camera_edit), stringResource(R.string.rec_edit), Modifier.size(20.dp))

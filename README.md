@@ -4,7 +4,7 @@
 
 Bring cameras from different manufacturers into one system on your NAS or Linux server. Watch live in the browser or the native Android app, and use a shared timeline to see what happened from more than one angle. Your footage stays on the storage you choose. Local recording, viewing, and AI don't require a camera manufacturer's cloud service.
 
-[Install on your NAS](#quick-start) · [Download the Android APK](https://github.com/kmishnev87/framebastion-km-vms/releases/download/v1.0.15/km-vms-android-0.8.26.apk) · [Product overview](docs/OVERVIEW.md) · [Why KM VMS](#why-km-vms) · [Compatibility](#compatibility) · [Complete feature map](#complete-feature-map)
+[Install on your NAS](#quick-start) · [Download the Android APK](https://github.com/kmishnev87/framebastion-km-vms/releases/download/v1.0.19/km-vms-android-0.8.27.apk) · [Product overview](docs/OVERVIEW.md) · [Why KM VMS](#why-km-vms) · [Compatibility](#compatibility) · [Complete feature map](#complete-feature-map)
 
 ![KM VMS web dashboard with Cameras, Recordings, Chronology, Live, and AI & Recording](./docs/images/dashboard-en.png)
 
@@ -48,6 +48,8 @@ The first matching event opens an episode and generates an alert. Further activi
 
 Pick the cameras and hours you want to hear from, for all cameras together or camera by camera. Muting alerts changes your delivery without stopping detection, recording, or the shared unread queue. When an operator, administrator, or owner marks an event as read, everyone sees it as handled. A viewer can receive an alert and open Live without closing it for the team. In the web history, select **Source** to compare camera detections and NAS AI, or narrow AI results to a rule and condition.
 
+While a camera is visible in Live, ordinary events from it stay in history without a popup in that client, even during a PTZ move or video buffering. Critical alerts still appear. This does not mute other devices or acknowledge the event.
+
 ### Watch and control cameras without changing tools
 
 Build a wall of up to 16 cameras in web **Live** or **Chronology**. **Grid** uses equal tiles and fits them to the workspace. **Fit to frame** uses the video's actual proportions without cropping; a wide panorama can span a row, and you can flag one camera for a larger slot. Adding all cameras starts in Grid. If adding a camera to a frame layout takes more than 1.8 seconds, choose whether to add it in Grid or keep the current wall. The two workspaces remember their cameras and mode separately and recalculate in that mode on resize. Drag a camera row to move it within the list or onto the wall.
@@ -74,7 +76,7 @@ KM VMS can recover usable unfinished recordings. It checks retention as recordin
 
 ## Native Android app
 
-[**Download the signed APK**](https://github.com/kmishnev87/framebastion-km-vms/releases/download/v1.0.15/km-vms-android-0.8.26.apk) for **Android 8.0 or later**, or get it on your NAS under **Settings → Download APK**. Save more than one NAS connection and switch between them. Choose which cameras to watch, swipe between them in fullscreen, or pinch to zoom. In Chronology, changing the fullscreen camera doesn't pause shared playback. Save an original recording straight to Android Downloads without making a clip first. Manage supported NAS settings within your account's permissions.
+[**Download the signed APK**](https://github.com/kmishnev87/framebastion-km-vms/releases/download/v1.0.19/km-vms-android-0.8.27.apk) for **Android 8.0 or later**, or get it on your NAS under **Settings → Download APK**. Save more than one NAS connection and switch between them. Choose which cameras to watch, swipe between them in fullscreen, or pinch to zoom. In Chronology, changing the fullscreen camera doesn't pause shared playback. Save an original recording straight to Android Downloads without making a clip first. Manage supported NAS settings within your account's permissions.
 
 In **Recordings** and fullscreen **Chronology**, double-tap the left or right side to jump 10 seconds. Drag the playhead to see the target time. In fullscreen Chronology, play/pause, next recording, and speed sit in the timeline row; a reset button appears only when the picture is zoomed. Playback controls hide while you watch and return with a tap. In **Cameras → Video**, refresh a saved camera's thumbnail without changing its settings.
 
@@ -82,19 +84,19 @@ In **Camera Events**, use a compact list when you want to scan more rows, or sho
 
 Use the **2×1 widget** to configure alerts, open Live, or jump to events from the shared unread count. Expand a phone alert to see its available photo, or choose Live or Recording. A late photo can appear in the same notification without a second alert. Opening an event's photo, Live, or recording acknowledges it if your role allows it. For background delivery Android shows the active UnifiedPush distributor, with a selector when an alternative is available.
 
-Open **System Health** from Android settings. Beside the installed or available NAS or APK version, tap the icon to see its release notes.
+Open **System Health** from Android settings. Beside the installed or available NAS or APK version, tap the icon to see its release notes. In **AI & Recording**, tap a camera's status to see its available diagnostics.
 
 <img width="300" src="./docs/images/android-home-en.jpg" alt="Native KM VMS Android home screen with access to live video, recordings, and camera events">
 
 ## Quick start
 
-Use a compatible NAS or Linux host with Docker Engine **25.0+**, Docker Compose **2.20.2+** (or compatible `healthcheck.start_interval` support), and the [required host utilities and permissions](https://github.com/kmishnev87/framebastion-km-vms/blob/v1.0.18/docs/INSTALL.md#before-you-start). You do not need Node.js, npm, or Git on the host for a normal installation.
+Use a compatible NAS or Linux host with Docker Engine **25.0+**, Docker Compose **2.20.2+** (or compatible `healthcheck.start_interval` support), and the [required host utilities and permissions](https://github.com/kmishnev87/framebastion-km-vms/blob/v1.0.19/docs/INSTALL.md#before-you-start). You do not need Node.js, npm, or Git on the host for a normal installation.
 
-1. **Install release `v1.0.18`** on the server:
+1. **Install release `v1.0.19`** on the server:
 
    ```sh
-   curl -fsSL https://raw.githubusercontent.com/kmishnev87/framebastion-km-vms/v1.0.18/scripts/install.sh -o km-vms-install.sh
-   sh km-vms-install.sh --branch v1.0.18
+   curl -fsSL https://raw.githubusercontent.com/kmishnev87/framebastion-km-vms/v1.0.19/scripts/install.sh -o km-vms-install.sh
+   sh km-vms-install.sh --branch v1.0.19
    ```
 
 2. **Open `http://<NAS-IP>:8088/setup`** on a trusted network. Choose where to keep the archive and create your owner account. There is no default administrator password.
@@ -102,7 +104,7 @@ Use a compatible NAS or Linux host with Docker Engine **25.0+**, Docker Compose 
 
 **Already installed?** Use **Settings → Maintenance** to update. Do not run the new installation command over your existing directory.
 
-[Installation and maintenance guide](https://github.com/kmishnev87/framebastion-km-vms/blob/v1.0.18/docs/INSTALL.md) · [All releases](https://github.com/kmishnev87/framebastion-km-vms/releases)
+[Installation and maintenance guide](https://github.com/kmishnev87/framebastion-km-vms/blob/v1.0.19/docs/INSTALL.md) · [All releases](https://github.com/kmishnev87/framebastion-km-vms/releases)
 
 ## Compatibility
 
@@ -111,12 +113,12 @@ Use a compatible NAS or Linux host with Docker Engine **25.0+**, Docker Compose 
 - **Network.** Use HTTP on a trusted local network. For remote access, use a VPN or HTTPS through a secured reverse proxy. Android accepts a local `IP:port` address, warns before connecting over unencrypted HTTP, and verifies HTTPS certificates. The installer doesn't open your NAS to the internet or issue a certificate.
 - **Languages.** The web and Android interfaces are available in English, Russian, and Simplified Chinese.
 
-[Camera setup and compatibility notes](https://github.com/kmishnev87/framebastion-km-vms/blob/v1.0.18/docs/INSTALL.md#4-add-cameras-and-choose-your-language)
+[Camera setup and compatibility notes](https://github.com/kmishnev87/framebastion-km-vms/blob/v1.0.19/docs/INSTALL.md#4-add-cameras-and-choose-your-language)
 
 ## Documentation and support
 
-- [Install, update, and troubleshoot](https://github.com/kmishnev87/framebastion-km-vms/blob/v1.0.18/docs/INSTALL.md)
-- [Set up recording profiles and local AI rules](https://github.com/kmishnev87/framebastion-km-vms/blob/v1.0.18/docs/AI-RECORDING.md)
+- [Install, update, and troubleshoot](https://github.com/kmishnev87/framebastion-km-vms/blob/v1.0.19/docs/INSTALL.md)
+- [Set up recording profiles and local AI rules](https://github.com/kmishnev87/framebastion-km-vms/blob/v1.0.19/docs/AI-RECORDING.md)
 - [Report a bug or suggest an improvement](https://github.com/kmishnev87/framebastion-km-vms/issues)
 
 Diagnostic reports are sent only at your request. Server reports don't contain video recordings; the Android app sends its own diagnostics separately. Keep credentials and private diagnostic archives out of public issues.
@@ -650,7 +652,7 @@ The current NAS and Android source tree: 624 entries in 21 tables. Each row desc
 
 <details>
 
-<summary>Show 70 functions</summary>
+<summary>Show 71 functions</summary>
 
 | No. | Function |
 |---:|---|
@@ -724,6 +726,7 @@ The current NAS and Android source tree: 624 entries in 21 tables. Each row desc
 | 68 | Tie an event's archive action to its camera and recording episode; when Economical recording starts late, don't substitute unrelated footage. |
 | 69 | Update the same Android notification when its snapshot becomes available, without a second alert or reopening a notification already dismissed. |
 | 70 | Keep individual delivery schedules separate from the NAS-wide read status and unread badge. |
+| 71 | Keep ordinary events from cameras visible in Live without a popup in that client, including during PTZ control and buffering. History, unread status and critical alerts are unchanged. |
 
 </details>
 
@@ -918,7 +921,7 @@ The current NAS and Android source tree: 624 entries in 21 tables. Each row desc
 
 <details>
 
-<summary>Show 35 functions</summary>
+<summary>Show 36 functions</summary>
 
 | No. | Function |
 |---:|---|
@@ -957,6 +960,7 @@ The current NAS and Android source tree: 624 entries in 21 tables. Each row desc
 | 33 | Open release notes for the installed or available APK from its version panel. |
 | 34 | See which push distributor is active; show a selector only if an actual alternative is available. |
 | 35 | Switch to an available push distributor without resetting the existing per-NAS opt-in settings. |
+| 36 | Open the available AI & Recording diagnostics by tapping the status on a camera card. |
 
 </details>
 

@@ -12,7 +12,7 @@ class LiveAttentionTest {
         assertFalse(state.watching("home", 4))
         assertFalse(state.watching("home", null))
     }
-    @Test fun invisibleBufferingAndBackgroundClearAttention() {
+    @Test fun offscreenAndBackgroundClearAttention() {
         val state = LiveAttention()
         state.update("view", "home", setOf(3, 4))
         state.update("view", "home", setOf(4))

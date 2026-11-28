@@ -245,7 +245,9 @@ class RecordingCenterUiTest {
         val fixture = Fixture(); server.dispatcher = fixture
         val message = AtomicReference<String>()
         screen(server, true, message::set)
-        compose.onNodeWithTag("recording-details-2").performClick()
+        compose.onNodeWithTag("recording-details-2").assertDoesNotExist()
+        compose.onNodeWithTag("recording-edit-2").assertIsDisplayed()
+        compose.onNodeWithTag("recording-status-2").performClick()
         compose.onNodeWithText(str(R.string.rec_reason_timeout)).assertIsDisplayed()
         compose.onNodeWithText(str(R.string.rec_emergency_pending)).assertIsDisplayed()
         compose.onNodeWithTag("recording-retry").performClick()

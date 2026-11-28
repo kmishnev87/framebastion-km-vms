@@ -23,11 +23,11 @@ A GPU and `/dev/dri` are **not required**. The shared installer/update/restart l
 
 ## 1. Install a published release
 
-The following commands select **[1.0.18](https://github.com/kmishnev87/framebastion-km-vms/releases/tag/v1.0.18)** explicitly. Run them in a writable directory in the NAS/server terminal or over SSH:
+The following commands select **[1.0.19](https://github.com/kmishnev87/framebastion-km-vms/releases/tag/v1.0.19)** explicitly. Run them in a writable directory in the NAS/server terminal or over SSH:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/kmishnev87/framebastion-km-vms/v1.0.18/scripts/install.sh -o km-vms-install.sh
-sh km-vms-install.sh --branch v1.0.18
+curl -fsSL https://raw.githubusercontent.com/kmishnev87/framebastion-km-vms/v1.0.19/scripts/install.sh -o km-vms-install.sh
+sh km-vms-install.sh --branch v1.0.19
 ```
 
 The first command downloads the installer. You can inspect it before running the second command.
@@ -37,13 +37,13 @@ The interactive default is `$HOME/km-vms` for application files/data and port `8
 To choose your NAS's persistent application directory, replace `/path/to/km-vms` below with your own unused directory:
 
 ```sh
-sh km-vms-install.sh --branch v1.0.18 --app-dir /path/to/km-vms
+sh km-vms-install.sh --branch v1.0.19 --app-dir /path/to/km-vms
 ```
 
 For unattended installation, both an explicit directory and confirmation flag are required:
 
 ```sh
-sh km-vms-install.sh --branch v1.0.18 --app-dir /path/to/km-vms --yes
+sh km-vms-install.sh --branch v1.0.19 --app-dir /path/to/km-vms --yes
 ```
 
 Optional flags:
@@ -68,7 +68,7 @@ The public repository does not require a GitHub token. Git clone is not part of 
 
 ## 2. Let the installer prepare the services
 
-The installer downloads the selected release, prepares Docker services, generates initial configuration and secrets, and starts setup mode. For a release that declares ready images, it verifies `km-vms-images.json` against the annotated tag, selects the entry for the Docker host, and downloads the matching images from GitHub Container Registry. One release can list both `linux/amd64` and `linux/arm64`; there is no separate installer for Intel and AMD. Check the manifest if a host platform is not listed. The NAS does not build the application images or contact PyPI for a ready-image release. The `v1.0.18` example uses this ready-image path. `--source-dir` is the separate developer/testing path.
+The installer downloads the selected release, prepares Docker services, generates initial configuration and secrets, and starts setup mode. For a release that declares ready images, it verifies `km-vms-images.json` against the annotated tag, selects the entry for the Docker host, and downloads the matching images from GitHub Container Registry. One release can list both `linux/amd64` and `linux/arm64`; there is no separate installer for Intel and AMD. Check the manifest if a host platform is not listed. The NAS does not build the application images or contact PyPI for a ready-image release. The `v1.0.19` example uses this ready-image path. `--source-dir` is the separate developer/testing path.
 
 It refuses dangerous application paths and unsuitable pre-existing directories. It does not install Docker, erase unrelated directories, or create a default administrator account.
 
@@ -153,6 +153,8 @@ If the selected cameras have a gap but there is video ahead, the shared Chronolo
 
 The first accepted detection starts an episode, without waiting for a video file. Later matching activity on that camera extends the episode, even when its type or AI rule differs, without another history row or push. With event-based recording, use the recording policy's **After** interval. With continuous recording and analytics, choose **After** in the **Alerts** profile. The camera can alert again after that many quiet minutes. This does not change personal alert preferences.
 
+For a camera visible in Live, ordinary notifications are quiet in the client where it is open. Events and snapshots stay in history, and critical alarms still appear. In the Android **AI & Recording** list, tap a camera's status to open its diagnostics when available.
+
 Use the eye/check icon above history to mark selected events, or all retained events when none are selected. This is a personal acknowledgement, not deletion. Events arriving after the loaded list snapshot remain unviewed. The normal published updater applies the registered schema migration for the camera reception choice; no manual database editing is required.
 
 With camera-management permission, the adjacent trash icon deletes selected events or the full retained snapshot after confirmation. After selecting the current page, **Select all matching** freezes the filtered selection across pages and permits individual exclusions. Newer arrivals are not silently added. Deletion affects shared event history and its read markers, not video files, camera configuration, personal notification settings or administrative audit history.
@@ -186,7 +188,7 @@ Calls temporarily use the low-latency video path and preserve the saved sound/PT
 
 KM VMS verifies a new call password before saving it. Rejected sign-ins allow another attempt; network failures do not erase credentials. Calls temporarily enable listening, respect manual speaker mute and restore the previous listening preference on hang-up.
 
-1. Open **Settings → Download APK** in the NAS web interface or download **km-vms-android-0.8.26.apk** from the [signed Android 0.8.26 asset](https://github.com/kmishnev87/framebastion-km-vms/releases/download/v1.0.15/km-vms-android-0.8.26.apk).
+1. Open **Settings → Download APK** in the NAS web interface or download **km-vms-android-0.8.27.apk** from the [signed Android 0.8.27 asset](https://github.com/kmishnev87/framebastion-km-vms/releases/download/v1.0.19/km-vms-android-0.8.27.apk).
 2. Install it on Android **8.0 or later**, allowing installation from the selected source when Android asks.
 3. Add the NAS address (a local **IP:port** is sufficient) and sign in with its existing account. Saved server profiles and sessions are separate; no new NAS administrator or camera account is created.
 4. Both HTTP and HTTPS work. HTTP requires confirmation of its unencrypted connection; HTTPS retains normal certificate and hostname verification. Installing the APK does not obtain a certificate, change the NAS site or configure remote access.
@@ -230,6 +232,10 @@ After reviewing the plan, run the same launcher with `--yes` instead of `--dry-r
 Keep configuration, database state, archive mounts, and required backup evidence intact. The updater's checks must not be disabled to force an incompatible migration or an unresolved recovery state.
 
 ### Switching an official KM VMS 1.0.14 installation to FrameBastion
+
+This one-time path is available only in the published FrameBastion 1.0.18.
+Later releases do not directly accept an installation from the former
+repository. Installations already on FrameBastion use the normal update path.
 
 The old release does not discover the new repository automatically. Verify a
 private database and configuration backup first. Download and extract the

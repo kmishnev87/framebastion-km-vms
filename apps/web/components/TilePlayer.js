@@ -108,7 +108,6 @@ export default function TilePlayer({
   const framePlacement = fitVideoFrame ? placement : undefined;
   const [readyState, setReadyState] = useState(0);
   const [bufferingHint, setBufferingHint] = useState(false);
-  const [watchPlaying, setWatchPlaying] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [zoomActive, setZoomActive] = useState(false);
   const [canvasFrame, setCanvasFrame] = useState({
@@ -284,29 +283,23 @@ export default function TilePlayer({
     const video = videoRef.current;
     if (!video) return;
     const updateMetadata = () => sampleVideoDimensions("video-event");
-    const playing = () => { setWatchPlaying(true); updateMetadata(); };
-    const notPlaying = () => setWatchPlaying(false);
     const updateReadiness = () => setReadyState(Number(video.readyState || 0));
     const stopBufferHint = watchLiveBuffering(video, setBufferingHint, { isHidden: () => document.hidden });
     video.addEventListener("loadedmetadata", updateMetadata);
     video.addEventListener("loadeddata", updateMetadata);
     video.addEventListener("canplay", updateMetadata);
-    video.addEventListener("playing", playing);
+    video.addEventListener("playing", updateMetadata);
     video.addEventListener("resize", updateMetadata);
     const readinessEvents = ["emptied", "waiting", "stalled"];
     readinessEvents.forEach(name => video.addEventListener(name, updateReadiness));
-    const stopEvents = ["waiting", "stalled", "emptied", "pause", "error", "ended"];
-    stopEvents.forEach(name => video.addEventListener(name, notPlaying));
     return () => {
       video.removeEventListener("loadedmetadata", updateMetadata);
       video.removeEventListener("loadeddata", updateMetadata);
       video.removeEventListener("canplay", updateMetadata);
-      video.removeEventListener("playing", playing);
+      video.removeEventListener("playing", updateMetadata);
       video.removeEventListener("resize", updateMetadata);
       readinessEvents.forEach(name => video.removeEventListener(name, updateReadiness));
-      stopEvents.forEach(name => video.removeEventListener(name, notPlaying));
       stopBufferHint();
-      setWatchPlaying(false);
     };
   }, [cameraId, stream]);
 
@@ -845,7 +838,6 @@ export default function TilePlayer({
       data-render-context="live"
       data-live-camera-id={cameraId}
       data-live-frame-size={ownFrame?.size || ""}
-      data-watch-playing={watchPlaying ? "true" : "false"}
       data-live-transport={transport}
       data-playback-status={status}
       data-renderer={nativeVideoSuppressed ? "canvas" : "native"}

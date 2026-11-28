@@ -1,14 +1,14 @@
 {
   "schema_version": 1,
   "product": "KM VMS",
-  "version": "1.0.18",
-  "tag": "v1.0.18",
-  "title": "FrameBastion — KM VMS 1.0.18",
-  "summary": "Move a supported legacy installation to FrameBastion in place and keep verified services running after rollback.",
+  "version": "1.0.19",
+  "tag": "v1.0.19",
+  "title": "FrameBastion — KM VMS 1.0.19",
+  "summary": "Keep Live clear of redundant alerts and update an existing FrameBastion installation through its normal channel.",
   "release_channel": "public-github",
   "source_kind": "github-release",
   "source_repo": "kmishnev87/framebastion-km-vms",
-  "source_ref": "v1.0.18",
+  "source_ref": "v1.0.19",
   "evidence_model": "semver_tag_resolves_to_commit",
   "commit_sha": null,
   "published_at": null,
@@ -20,31 +20,35 @@
     "target_version": 18
   },
   "changelog": [
-    "Keep the recovered API and Recorder running after a verified rollback. Incomplete or unverified schema recovery still isolates database writers.",
-    "Use the 1.0.18 terminal script for the one-time transition from the exact official 1.0.14. No archive or database reset. Android stays on 0.8.26."
+    "Keep ordinary events from a camera open in Live in history without a popup in that client, even during PTZ control or video buffering. Critical alerts still appear.",
+    "Use the normal FrameBastion update channel. The one-time legacy repository handoff remains only in the published 1.0.18.",
+    "Signed Android 0.8.27 removes the icons from AI & Recording cards. Tap a status for diagnostics; ordinary pushes stay quiet while you view that camera."
   ],
   "title_i18n": {
-    "en": "FrameBastion — KM VMS 1.0.18",
-    "ru": "FrameBastion — KM VMS 1.0.18",
-    "zh-CN": "FrameBastion — KM VMS 1.0.18"
+    "en": "FrameBastion — KM VMS 1.0.19",
+    "ru": "FrameBastion — KM VMS 1.0.19",
+    "zh-CN": "FrameBastion — KM VMS 1.0.19"
   },
   "summary_i18n": {
-    "en": "Move a supported legacy installation to FrameBastion in place and keep verified services running after rollback.",
-    "ru": "Перенос поддерживаемой установки на FrameBastion на месте. После подтверждённого отката восстановленные службы остаются запущены.",
-    "zh-CN": "将受支持的旧版安装原地迁移到 FrameBastion，并在回滚后保持已验证服务运行。"
+    "en": "Keep Live clear of redundant alerts and update an existing FrameBastion installation through its normal channel.",
+    "ru": "Без лишних оповещений при просмотре «Онлайна». Установки FrameBastion обновляются штатно.",
+    "zh-CN": "观看实时画面时减少重复提醒，现有 FrameBastion 安装可通过常规渠道更新。"
   },
   "changelog_i18n": {
     "en": [
-      "Keep the recovered API and Recorder running after a verified rollback. Incomplete or unverified schema recovery still isolates database writers.",
-      "Use the 1.0.18 terminal script for the one-time transition from the exact official 1.0.14. No archive or database reset. Android stays on 0.8.26."
+      "Keep ordinary events from a camera open in Live in history without a popup in that client, even during PTZ control or video buffering. Critical alerts still appear.",
+      "Use the normal FrameBastion update channel. The one-time legacy repository handoff remains only in the published 1.0.18.",
+      "Signed Android 0.8.27 removes the icons from AI & Recording cards. Tap a status for diagnostics; ordinary pushes stay quiet while you view that camera."
     ],
     "ru": [
-      "Подтверждённый откат больше не останавливает восстановленные API и Recorder. При непроверенном восстановлении запись в БД по-прежнему блокируется.",
-      "Для однократного перехода с официальной 1.0.14 используйте терминальный скрипт 1.0.18. Архив и база не сбрасываются. Android остаётся на 0.8.26."
+      "Обычные события открытой в «Онлайне» камеры сохраняются в истории без всплывашки в этом клиенте, даже при работе PTZ или подгрузке видео. Критические тревоги не подавляются.",
+      "Из обновлятора убрано разовое исключение для старого репозитория. Установки FrameBastion используют штатный маршрут; прежний переход остался только в опубликованной 1.0.18.",
+      "Подписанный APK 0.8.27: убраны синие значки в карточках «AI и запись», диагностика доступна по нажатию на статус, открытая камера не вызывает лишних пушей."
     ],
     "zh-CN": [
-      "回滚成功后，恢复的 API 和 Recorder 不会被再次停止。恢复未验证时，仍会隔离数据库写入进程。",
-      "从指定的官方 1.0.14 迁移时请使用 1.0.18 终端脚本。保留数据库和录像。Android 仍为 0.8.26。"
+      "已打开实时画面的摄像机，其普通事件仍保存到历史记录，不在当前客户端弹出；PTZ 控制和缓冲期间同样有效。紧急警报不受影响。",
+      "移除更新器中旧仓库的一次性例外。现有 FrameBastion 安装使用常规更新流程，旧版迁移仅保留在已发布的 1.0.18 中。",
+      "附带已签名的 Android 0.8.27：移除 AI 与录像卡片的蓝色信息图标，点击状态即可查看诊断，查看实时画面时不显示重复推送。"
     ]
   }
 }

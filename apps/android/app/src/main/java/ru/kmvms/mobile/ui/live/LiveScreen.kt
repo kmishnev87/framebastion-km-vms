@@ -39,10 +39,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.util.UnstableApi
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.combine
 import ru.kmvms.mobile.push.localLiveAttention
-import ru.kmvms.mobile.media.VideoStatus
 import ru.kmvms.mobile.R
 import ru.kmvms.mobile.core.Stream
 import ru.kmvms.mobile.core.VisibleTile
@@ -67,23 +64,6 @@ import ru.kmvms.mobile.ptz.PtzCapabilities
     val sessions by controller.sessions.collectAsStateWithLifecycle()
     val selections by controller.playback.collectAsStateWithLifecycle()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val attentionOwner = remember(controller) { Any() }
-    LaunchedEffect(sessions, lifecycle, profileId) {
-        localLiveAttention.clear(attentionOwner)
-        val entries = sessions.entries.toList()
-        if (entries.isEmpty()) return@LaunchedEffect
-        try {
-            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                try {
-                    combine(entries.map { it.value.state }) { values ->
-                        entries.indices.filter { index -> values[index].status == VideoStatus.PLAYING &&
-                            entries[index].value.player.isPlaying }.map { entries[it].key }.toSet()
-                    }.distinctUntilChanged().collect { localLiveAttention.update(attentionOwner, profileId, it) }
-                } finally { localLiveAttention.clear(attentionOwner) }
-            }
-        } finally { localLiveAttention.clear(attentionOwner) }
-    }
-    DisposableEffect(attentionOwner) { onDispose { localLiveAttention.clear(attentionOwner) } }
     val list = rememberLazyListState()
     val preferences = remember(context) { LiveViewPreferences(context.applicationContext) }
     var savedOrder by remember(profileId) { mutableStateOf(preferences.load(profileId)) }
@@ -98,6 +78,30 @@ import ru.kmvms.mobile.ptz.PtzCapabilities
     fun toggleAi(id: Long) { aiVisible = if (id in aiVisible) aiVisible - id else aiVisible + id }
     var dismissedLandscapeFullscreen by rememberSaveable { mutableStateOf(false) }
     val selected = cameras.find { it.id == selectedId }
+    val visibleTiles by remember(list) {
+        derivedStateOf(structuralEqualityPolicy()) {
+            val layout = list.layoutInfo
+            visibleCameraIds(layout.visibleItemsInfo.mapNotNull { item ->
+                (item.key as? Long)?.let { VisibleTile(it, item.offset, item.size) }
+            }, layout.viewportStartOffset, layout.viewportEndOffset, true)
+        }
+    }
+    // PTZ and stream switches may replace the player. Attention belongs to the
+    // camera on the screen, not to the momentary state of that player's decoder.
+    val watchedIds by rememberUpdatedState(when {
+        choosing && singleId == null -> emptySet()
+        selected != null -> setOf(selected.id)
+        else -> visibleTiles.intersect(viewingIds.toSet())
+    })
+    val attentionOwner = remember(controller, profileId) { Any() }
+    LaunchedEffect(attentionOwner, profileId, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            try {
+                snapshotFlow { watchedIds }.collect { localLiveAttention.update(attentionOwner, profileId, it) }
+            } finally { localLiveAttention.clear(attentionOwner) }
+        }
+    }
+    DisposableEffect(attentionOwner) { onDispose { localLiveAttention.clear(attentionOwner) } }
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     LaunchedEffect(landscape) { dismissedLandscapeFullscreen = false }
     val immersive = selected != null && ((landscape && !dismissedLandscapeFullscreen) || requestedFullscreen)
@@ -107,11 +111,7 @@ import ru.kmvms.mobile.ptz.PtzCapabilities
         viewingCameras + listOfNotNull(selected?.takeIf { it.id !in viewingIds })) }
     LaunchedEffect(selectedId) { controller.focus(selectedId) }
     LaunchedEffect(controller, list, viewingIds) {
-        snapshotFlow { list.layoutInfo.let { layout ->
-            visibleCameraIds(layout.visibleItemsInfo.mapNotNull { item ->
-                (item.key as? Long)?.let { VisibleTile(it, item.offset, item.size) }
-            }, layout.viewportStartOffset, layout.viewportEndOffset, true)
-        } }.distinctUntilChanged().collect(controller::visible)
+        snapshotFlow { visibleTiles }.collect(controller::visible)
     }
     DisposableEffect(controller, lifecycle) {
         controller.foreground(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
