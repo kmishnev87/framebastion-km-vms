@@ -42,7 +42,7 @@ def test_delete_rollback_cannot_unlink_evidence_and_committed_job_retries(api, j
     assert accepted
     path = history.frame_path(identifier)
 
-    def failure(_db):
+    def failure(_db, **_kwargs):
         raise RuntimeError("make event transaction fail")
 
     with factory() as db:

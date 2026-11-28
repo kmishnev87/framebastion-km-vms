@@ -1,4 +1,5 @@
 """Durable, private JPEG work in the existing indexed audit envelope."""
+from datetime import timedelta
 from uuid import NAMESPACE_OID, UUID, uuid5
 
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -10,6 +11,8 @@ from app.models.audit_event import AuditEvent
 FRAME_WORK_CATEGORY = "camera_event_frame_work"
 LEGACY_LINK = "camera_frame.link"
 DELETE = "camera_frame.delete"
+ARCHIVE = "camera_frame.snapshot_archive"
+ARCHIVE_RETRY_SECONDS = 45
 
 
 def _job(kind, event_id, run_after, metadata=None):
@@ -44,3 +47,15 @@ def stage_deletions(db, rows, now):
             # A malformed historical ID cannot name a frame on disk.
             continue
     _stage(db, identifiers)
+
+
+def stage_archive_frame(db, *, camera_id, event_id, revision, occurred, received, now, segment_minutes):
+    # Retry only a failed fast capture, with a deadline covering a normal
+    # recording segment's finalization. No schema or always-on scan is needed.
+    lifetime = min(60 * 60, max(3 * 60, (segment_minutes or 0) * 60 + 3 * 60))
+    expires = received + timedelta(seconds=lifetime)
+    if expires > now:
+        _stage(db, [_job(ARCHIVE, event_id, now.replace(tzinfo=None), {
+            "camera_id": camera_id, "revision": revision, "occurred": occurred.isoformat(),
+            "expires": expires.isoformat(),
+        })])

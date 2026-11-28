@@ -23,7 +23,7 @@ from app.services import camera_alert_episodes as episodes, camera_events as eve
 from app.services.ai_recording import ai_policy_supported
 from app.services.ai_rule_frame import jpeg_size
 from app.services.archive_timing import segment_end_sql, segment_interval
-from app.services.camera_event_frame_work import DELETE, FRAME_WORK_CATEGORY, LEGACY_LINK
+from app.services.camera_event_frame_work import ARCHIVE, ARCHIVE_RETRY_SECONDS, DELETE, FRAME_WORK_CATEGORY, LEGACY_LINK
 from app.services.recording_schedule import alerts_allowed
 from app.services.timezone_contract import storage_naive_utc_to_aware_utc
 
@@ -237,9 +237,9 @@ def _work_items(db):
 
 
 def _process_frame_jobs(db, *, now):
-    """Service only committed deletion intents and retire obsolete link tasks."""
+    """Reuse the existing bounded sweep; never decode video on the AI intake thread."""
     jobs = (_work_items(db)
-            .filter(or_(and_(AuditEvent.event_type == DELETE, AuditEvent.created_at <= now),
+            .filter(or_(and_(AuditEvent.event_type.in_((DELETE, ARCHIVE)), AuditEvent.created_at <= now),
                         AuditEvent.event_type == LEGACY_LINK))
             .order_by(AuditEvent.event_type, AuditEvent.created_at, AuditEvent.id)
             .limit(_FRAME_JOB_LIMIT).with_for_update(skip_locked=True).all())
@@ -250,7 +250,25 @@ def _process_frame_jobs(db, *, now):
     # evidence if that event is still present (e.g. a restored history).
     preserved = {row.id for row in events.event_query(db).with_entities(AuditEvent.id)
                  .filter(AuditEvent.id.in_(deletion_ids)).all()} if deletion_ids else set()
+    archive = []
     for job in jobs:
+        if job.event_type == ARCHIVE:
+            from app.services.camera_event_frames import archive_request
+
+            request = archive_request(job)
+            if request is None or request.expires.replace(tzinfo=None) <= now:
+                db.delete(job)
+            elif len(archive) < 4:
+                # Claim for a bounded interval before handing off. Failure,
+                # restart or a full worker queue just leaves a due retry.
+                data = job.event_metadata or {}
+                retry = data.get("retry")
+                retry = max(0, min(retry, 3)) if type(retry) is int else 0
+                job.created_at = min(request.expires.replace(tzinfo=None),
+                                     now + timedelta(seconds=ARCHIVE_RETRY_SECONDS << retry))
+                job.event_metadata = {**data, "retry": retry + 1}
+                archive.append(request)
+            continue
         if job.event_type == DELETE and job.target_id not in preserved:
             try:
                 frame_path(job.target_id).unlink(missing_ok=True)
@@ -261,6 +279,10 @@ def _process_frame_jobs(db, *, now):
                 pass  # A malformed legacy identifier cannot name a frame.
         db.delete(job)
     db.commit()
+    if archive:
+        from app.services.camera_event_frames import queue_archive_frames
+
+        queue_archive_frames(archive)
 
 
 class _FrameReconciliation:

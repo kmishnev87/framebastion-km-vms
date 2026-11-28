@@ -22,6 +22,7 @@ from zeep.exceptions import Fault, TransportError
 from zeep.wsa import WsAddressingPlugin
 
 from app.services import onvif_service as sdk
+from app.services.camera_event_clock import ReplyClock, reference_clock, reply_clock
 from app.services.onvif_transport import CameraResponseError, CameraTransport, on_device_endpoint
 
 EVENT_NS = sdk.EVENT_NS
@@ -220,6 +221,7 @@ class Signal:
     object_kinds: tuple[str, ...] = ()
     key: dict = field(default_factory=dict)
     operation: str | None = None
+    frame_clock: ReplyClock | None = None
 
 
 def parse_notification(notification, received_at=None):
@@ -344,6 +346,8 @@ class DeviceClient:
         self._closed = False
         self._topics = None
         self._close_lock = threading.Lock()
+        self.frame_clock = None
+        self._frame_clock_reference = None
 
     def service(self, name, binding=None, address=None, long_poll=False):
         sdk_service = self.cam.create_onvif_service(name)
@@ -436,7 +440,9 @@ class DeviceClient:
     def subscribe(self):
         self.topics()
         started = time.monotonic()
+        wall_started = datetime.now(timezone.utc)
         value = self.service("events").CreatePullPointSubscription(InitialTerminationTime="PT5M")
+        self._sample_frame_clock(value, wall_started, started)
         reference = attr(value, "SubscriptionReference")
         address = attr(reference, "Address")
         self.subscription = safe_endpoint(attr(address, "_value_1", address), self.host, self.port)
@@ -459,6 +465,13 @@ class DeviceClient:
             raise EventDeviceError("event_subscription_too_short")
         self.renew_at = started + lifetime * .65
 
+    def _sample_frame_clock(self, value, started_at, started):
+        completed_at, completed = datetime.now(timezone.utc), time.monotonic()
+        sample = reference_clock(attr(value, "CurrentTime"), started_at, completed_at,
+                                 completed - started, completed)
+        if sample is not None:
+            self._frame_clock_reference = sample
+
     def renew_if_due(self):
         started = time.monotonic()
         remaining = self.expires_at - started
@@ -467,8 +480,10 @@ class DeviceClient:
         if started < self.renew_at and remaining >= SUBSCRIPTION_MARGIN_SECONDS + 1:
             return
         proxy = self.service("events", f"{{{EVENT_NS}}}SubscriptionManagerBinding", self.subscription)
+        wall_started, clock_started = datetime.now(timezone.utc), time.monotonic()
         with self.transport.settings(timeout=min(8, remaining)):
             value = proxy.Renew(TerminationTime="PT5M", _soapheaders=self.references)
+        self._sample_frame_clock(value, wall_started, clock_started)
         self._set_lifetime(value, started)
 
     def pull(self):
@@ -490,10 +505,17 @@ class DeviceClient:
         plugins = proxy._client.plugins
         plugins.append(envelope)
         try:
+            wall_started, started = datetime.now(timezone.utc), time.monotonic()
             with self.transport.settings(timeout=(connect, read)):
                 value = proxy.PullMessages(Timeout=timedelta(seconds=seconds), MessageLimit=MAX_MESSAGES, _soapheaders=self.references)
+            received, completed = datetime.now(timezone.utc), time.monotonic()
         finally:
             plugins.remove(envelope)
+        self.frame_clock = reply_clock(attr(value, "CurrentTime"), wall_started, received,
+                                       completed - started, completed, getattr(self, "frame_clock", None),
+                                       getattr(self, "_frame_clock_reference", None))
+        if self.frame_clock is not None and self.frame_clock.offset is None:
+            self._frame_clock_reference = None  # Relearn after a clock step rather than pinning an old offset.
         return envelope.notifications if envelope.notifications is not None else list(attr(value, "NotificationMessage", []) or [])[:MAX_MESSAGES]
 
     def close(self):

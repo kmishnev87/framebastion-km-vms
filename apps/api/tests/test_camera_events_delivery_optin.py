@@ -1,5 +1,6 @@
 """Wire-format regression and explicit receiving, without physical camera writes."""
 from contextlib import nullcontext
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from threading import Event
@@ -26,6 +27,7 @@ from app.services import camera_event_settings as choices
 from app.services import camera_events_worker as worker
 from app.services import ai_camera_view, camera_events as history, camera_event_frames
 from app.services import onvif_events as ov
+from app.services.camera_event_clock import ReplyClock
 from app.services.schema_migrations import _stage172_event_receiving_apply, STAGE172_EVENT_RECEIVING_MIGRATION
 from test_camera_events_stage172 import notification
 from test_stage11_retention_automation import db
@@ -88,9 +90,37 @@ def test_device_client_consumes_preserved_envelope_not_lossy_typed_topic():
         def PullMessages(self, **kwargs):
             for plugin in self._client.plugins:
                 plugin.ingress(wire_response(), {}, SimpleNamespace(name="PullMessages"))
-            return SimpleNamespace(NotificationMessage=[{"Topic": {"_value_1": None}}])
+            return SimpleNamespace(CurrentTime=datetime.now(timezone.utc) - timedelta(seconds=5),
+                                   NotificationMessage=[{"Topic": {"_value_1": None}}])
     client.service = lambda *args, **kwargs: Proxy()
     assert ov.parse_notification(client.pull()[0]).active is True
+    assert client.frame_clock.offset.total_seconds() == pytest.approx(5, abs=.5)
+
+
+def test_receipt_and_raw_history_are_unchanged_by_the_frame_clock(db, monkeypatch):
+    camera = Camera(id=7, name="Panorama", storage_folder_name="panorama", host="192.0.2.1", port=80,
+        protocol="onvif", enabled=True, events_enabled=True,
+        recording_policy={"schema_version": 1, "revision": 1, "mode": "events", "source": "camera",
+                          "profile": "full_quality", "prebuffer_seconds": 8, "postrecord_minutes": 1,
+                          "event_kinds": ["motion"]})
+    db.add_all([camera, SystemSettings(system_initialized=True)])
+    db.commit()
+    received = datetime.now(timezone.utc)
+    raw = received - timedelta(seconds=5.6)
+    signal = ov.parse_notification(notification(stamp=raw.isoformat()), received.replace(tzinfo=None))
+    signal = replace(signal, frame_clock=ReplyClock(received, timedelta(seconds=5), 0))
+    lane = {"id": camera.id, "name": camera.name, "revision": worker.camera_receiving_revision(camera)}
+    queue = Mock()
+    monkeypatch.setattr(history, "now_utc", lambda: received.replace(tzinfo=None))
+    monkeypatch.setattr(camera_event_frames, "queue_frame", queue)
+    identifier = history.record_signal(db, {"device_id": "fixture", "cameras": [lane]}, lane, signal)
+    assert identifier
+    queued = received - timedelta(seconds=.6)
+    queue.assert_called_once_with(lane["id"], identifier, lane["revision"], queued,
+                                  received.replace(tzinfo=None), indexed=True)
+    row = history.event_query(db).one()
+    assert row.event_metadata["occurred_at"] == raw.isoformat()
+    assert row.created_at == received.replace(tzinfo=None)
 
 
 def test_empty_pull_bounded_messages_and_initialization_are_not_fake_alarms():
@@ -266,7 +296,7 @@ def test_existing_subscription_drops_late_disabled_lens_events_and_keeps_other_l
     monkeypatch.setattr(worker, "decrypt_text", lambda _: "fixture-only")
     monkeypatch.setattr(worker, "check_worker_lease", lambda *a, **kw: None)
     monkeypatch.setattr(worker.Receiver, "_wait_between_pulls", lambda *a: None)
-    monkeypatch.setattr(camera_event_frames, "queue_frame", lambda *a: None)
+    monkeypatch.setattr(camera_event_frames, "queue_frame", lambda *a, **kw: None)
     identities = [{"profile": f"p{i}", "source": f"s{i}", "configuration": f"s{i}", "analytics": None} for i in (1, 2)]
     monkeypatch.setattr(worker, "profile_identities", lambda _: identities)
     initial = next(iter(worker.connection_groups().values()))

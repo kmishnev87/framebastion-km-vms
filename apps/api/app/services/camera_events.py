@@ -688,9 +688,12 @@ def record_signal(db, group, camera, signal, *, diagnostics=None):
     notify_change()
     wake_local()
     if camera and camera.get("revision"):
+        from app.services.camera_event_clock import frame_moment
         from app.services.camera_event_frames import queue_frame
 
-        queue_frame(camera["id"], row.id, camera["revision"], signal.occurred_at, received)
+        target, indexed = frame_moment(signal.camera_at, received, getattr(signal, "frame_clock", None))
+        if target is not None:
+            queue_frame(camera["id"], row.id, camera["revision"], target, received, indexed=indexed)
     return row.id
 
 

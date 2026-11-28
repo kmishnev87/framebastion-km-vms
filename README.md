@@ -16,7 +16,7 @@ Someone comes through the gate. Open the alert to check the camera live, or find
 
 Choose **Recording** on an alert or pick an event in the feed: available footage starts playing without a separate Play click. In Recordings, the player switches files if the event is in a different recording. In Chronology, the event camera joins the views already on screen. Even in single-camera fullscreen, you can drag the timeline to preview a time, then release to move every camera there together. A manual seek leaves paused playback paused.
 
-Hover over a timeline marker to see its available snapshot, type, date, and time. If one camera has a gap, the others keep playing.
+Hover over a timeline marker to see its available snapshot, type, date, and time. If one camera has a gap, the others keep playing. For ONVIF events, the NAS compensates for measurable differences between its clock and the camera's when choosing a photo, and can recover a missed photo from the matching recording. Recording and alerts do not wait for the photo.
 
 The timeline distinguishes events from video coverage. When there is a gap the clock keeps moving; **Next recording** skips to the next video. Deleting video doesn't delete the event or its photo. If its archive was kept, a removed camera's footage stays available. The interface uses the NAS time zone; archive time stays in UTC. Export a separate clip without changing the originals and download a manifest with its source, time range, and checksum.
 
@@ -90,13 +90,13 @@ Open **System Health** from Android settings. Beside the installed or available 
 
 ## Quick start
 
-Use a compatible NAS or Linux host with Docker Engine **25.0+**, Docker Compose **2.20.2+** (or compatible `healthcheck.start_interval` support), and the [required host utilities and permissions](https://github.com/kmishnev87/framebastion-km-vms/blob/v1.0.19/docs/INSTALL.md#before-you-start). You do not need Node.js, npm, or Git on the host for a normal installation.
+Use a compatible NAS or Linux host with Docker Engine **25.0+**, Docker Compose **2.20.2+** (or compatible `healthcheck.start_interval` support), and the [required host utilities and permissions](https://github.com/kmishnev87/framebastion-km-vms/blob/v1.0.20/docs/INSTALL.md#before-you-start). You do not need Node.js, npm, or Git on the host for a normal installation.
 
-1. **Install release `v1.0.19`** on the server:
+1. **Install release `v1.0.20`** on the server:
 
    ```sh
-   curl -fsSL https://raw.githubusercontent.com/kmishnev87/framebastion-km-vms/v1.0.19/scripts/install.sh -o km-vms-install.sh
-   sh km-vms-install.sh --branch v1.0.19
+   curl -fsSL https://raw.githubusercontent.com/kmishnev87/framebastion-km-vms/v1.0.20/scripts/install.sh -o km-vms-install.sh
+   sh km-vms-install.sh --branch v1.0.20
    ```
 
 2. **Open `http://<NAS-IP>:8088/setup`** on a trusted network. Choose where to keep the archive and create your owner account. There is no default administrator password.
@@ -104,7 +104,7 @@ Use a compatible NAS or Linux host with Docker Engine **25.0+**, Docker Compose 
 
 **Already installed?** Use **Settings → Maintenance** to update. Do not run the new installation command over your existing directory.
 
-[Installation and maintenance guide](https://github.com/kmishnev87/framebastion-km-vms/blob/v1.0.19/docs/INSTALL.md) · [All releases](https://github.com/kmishnev87/framebastion-km-vms/releases)
+[Installation and maintenance guide](https://github.com/kmishnev87/framebastion-km-vms/blob/v1.0.20/docs/INSTALL.md) · [All releases](https://github.com/kmishnev87/framebastion-km-vms/releases)
 
 ## Compatibility
 
@@ -113,12 +113,12 @@ Use a compatible NAS or Linux host with Docker Engine **25.0+**, Docker Compose 
 - **Network.** Use HTTP on a trusted local network. For remote access, use a VPN or HTTPS through a secured reverse proxy. Android accepts a local `IP:port` address, warns before connecting over unencrypted HTTP, and verifies HTTPS certificates. The installer doesn't open your NAS to the internet or issue a certificate.
 - **Languages.** The web and Android interfaces are available in English, Russian, and Simplified Chinese.
 
-[Camera setup and compatibility notes](https://github.com/kmishnev87/framebastion-km-vms/blob/v1.0.19/docs/INSTALL.md#4-add-cameras-and-choose-your-language)
+[Camera setup and compatibility notes](https://github.com/kmishnev87/framebastion-km-vms/blob/v1.0.20/docs/INSTALL.md#4-add-cameras-and-choose-your-language)
 
 ## Documentation and support
 
-- [Install, update, and troubleshoot](https://github.com/kmishnev87/framebastion-km-vms/blob/v1.0.19/docs/INSTALL.md)
-- [Set up recording profiles and local AI rules](https://github.com/kmishnev87/framebastion-km-vms/blob/v1.0.19/docs/AI-RECORDING.md)
+- [Install, update, and troubleshoot](https://github.com/kmishnev87/framebastion-km-vms/blob/v1.0.20/docs/INSTALL.md)
+- [Set up recording profiles and local AI rules](https://github.com/kmishnev87/framebastion-km-vms/blob/v1.0.20/docs/AI-RECORDING.md)
 - [Report a bug or suggest an improvement](https://github.com/kmishnev87/framebastion-km-vms/issues)
 
 Diagnostic reports are sent only at your request. Server reports don't contain video recordings; the Android app sends its own diagnostics separately. Keep credentials and private diagnostic archives out of public issues.
@@ -652,7 +652,7 @@ The current NAS and Android source tree: 624 entries in 21 tables. Each row desc
 
 <details>
 
-<summary>Show 71 functions</summary>
+<summary>Show 72 functions</summary>
 
 | No. | Function |
 |---:|---|
@@ -727,6 +727,7 @@ The current NAS and Android source tree: 624 entries in 21 tables. Each row desc
 | 69 | Update the same Android notification when its snapshot becomes available, without a second alert or reopening a notification already dismissed. |
 | 70 | Keep individual delivery schedules separate from the NAS-wide read status and unread badge. |
 | 71 | Keep ordinary events from cameras visible in Live without a popup in that client, including during PTZ control and buffering. History, unread status and critical alerts are unchanged. |
+| 72 | Choose ONVIF photos using a measured camera clock offset and recover them from the matching recording when the time is reliable. For events without a timestamp, only try a fresh live frame. |
 
 </details>
 
@@ -899,7 +900,7 @@ The current NAS and Android source tree: 624 entries in 21 tables. Each row desc
 | 5 | See why an update is currently blocked. |
 | 6 | Confirm an update from the web app or a phone. |
 | 7 | Verify prerequisites and release authenticity before applying an update. |
-| 8 | Create a pre-update backup when required. |
+| 8 | Create and verify a pre-update database backup automatically when required by the managed update. |
 | 9 | Apply managed database schema migrations when changing versions. |
 | 10 | See the current operation: downloading, verifying, building, preparing the database, or starting services. |
 | 11 | See completed stages and elapsed time. |

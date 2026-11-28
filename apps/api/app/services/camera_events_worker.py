@@ -408,6 +408,7 @@ class Receiver:
             started = time.monotonic()
             messages = self.client.pull()
             completed = time.monotonic()
+            frame_clock = getattr(self.client, "frame_clock", None)
             if self.stopping():
                 break
             recovery = replace(self.recovery)
@@ -456,6 +457,8 @@ class Receiver:
                         observed_kinds.add(signal.kind)
                     if signal.active is not False and (signal.initialized or signal.operation == "Initialized"):
                         continue   # An initial positive only describes current state.
+                    if frame_clock is not None:
+                        signal = replace(signal, frame_clock=frame_clock)
                     current_group = self._persist_signal(db, lease, group, identities, signal, requested_at, generation, counts)
             if counts["messages_parsed"]:
                 status = "partial_messages" if counts["messages_rejected"] else "connected"

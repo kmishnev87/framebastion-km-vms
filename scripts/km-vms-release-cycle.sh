@@ -6,7 +6,7 @@ usage() {
 KM VMS release-cycle helper
 
 Usage:
-  sh scripts/km-vms-release-cycle.sh --check [--allow-dirty]
+  sh scripts/km-vms-release-cycle.sh --check [--allow-dirty] [--allow-out-of-band-update]
   sh scripts/km-vms-release-cycle.sh --sync-android-metadata [--dry-run]
   sh scripts/km-vms-release-cycle.sh --dry-run --prepare-version <x.y.z> [--allow-dirty]
   sh scripts/km-vms-release-cycle.sh --prepare-version <x.y.z> [--allow-dirty]
@@ -24,6 +24,7 @@ DRY_RUN=0
 PREPARE_VERSION=""
 PRINT_COMMANDS=0
 ALLOW_DIRTY=0
+ALLOW_OUT_OF_BAND_UPDATE=0
 VERSION_ARG=""
 SYNC_LOCAL_IDENTITY=0
 SYNC_APPLY=0
@@ -42,6 +43,7 @@ while [ "$#" -gt 0 ]; do
       [ "$#" -ge 2 ] || { printf '%s\n' "--version requires a value" >&2; exit 2; }
       VERSION_ARG="$2"; shift 2 ;;
     --allow-dirty) ALLOW_DIRTY=1; shift ;;
+    --allow-out-of-band-update) ALLOW_OUT_OF_BAND_UPDATE=1; shift ;;
     --sync-local-release-identity|--closeout-local-identity) SYNC_LOCAL_IDENTITY=1; shift ;;
     --apply) SYNC_APPLY=1; shift ;;
     --app-dir)
@@ -64,7 +66,7 @@ if [ "$SYNC_LOCAL_IDENTITY" = "1" ]; then
   exec sh "$@"
 fi
 
-python3 - "$CHECK" "$DRY_RUN" "$PREPARE_VERSION" "$PRINT_COMMANDS" "$ALLOW_DIRTY" "$VERSION_ARG" "$SYNC_ANDROID_METADATA" <<'PY'
+python3 - "$CHECK" "$DRY_RUN" "$PREPARE_VERSION" "$PRINT_COMMANDS" "$ALLOW_DIRTY" "$VERSION_ARG" "$SYNC_ANDROID_METADATA" "$ALLOW_OUT_OF_BAND_UPDATE" <<'PY'
 import ast
 import json
 import re
@@ -79,6 +81,7 @@ print_commands = sys.argv[4] == "1"
 allow_dirty = sys.argv[5] == "1"
 version_arg = sys.argv[6]
 sync_android_metadata = sys.argv[7] == "1"
+allow_out_of_band_update = sys.argv[8] == "1"
 
 ROOT = Path.cwd()
 SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+(?:[-+][A-Za-z0-9._-]+)?$")
@@ -95,6 +98,7 @@ SENSITIVE_RE = re.compile(
 RELEASE_NOTE_LOCALES = {"en", "ru", "zh-CN"}
 MAX_PATCH_VERSION = 29
 CURRENT_PRODUCT_DB_SCHEMA_VERSION = 18
+OUT_OF_BAND_UPDATE_FLAGS = ("requires_backup", "requires_manual_action", "requires_migration")
 VERSION_FILES = [
     Path("apps/api/app/core/version.py"),
     Path("apps/web/package.json"),
@@ -111,7 +115,7 @@ def fail(message: str) -> None:
 
 
 def run_git(*args: str) -> str:
-    return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
+    return subprocess.check_output(["git", *args], cwd=ROOT, encoding="utf-8").strip()
 
 
 def parse_version(value: str) -> tuple[int, int, int]:
@@ -281,7 +285,7 @@ def validate_descriptor() -> dict:
     )
     if "changelog_i18n" in descriptor:
         validate_release_changelog_map(descriptor["changelog_i18n"])
-    for key in ("requires_backup", "requires_manual_action", "requires_migration"):
+    for key in OUT_OF_BAND_UPDATE_FLAGS:
         if not isinstance(descriptor.get(key), bool):
             fail(f"release descriptor {key} must be boolean")
     schema_update = descriptor.get("schema_update")
@@ -295,6 +299,17 @@ def validate_descriptor() -> dict:
     ):
         fail("release descriptor managed schema update contract is invalid")
     return descriptor
+
+
+def check_update_admission(descriptor: dict) -> None:
+    blockers = [key for key in OUT_OF_BAND_UPDATE_FLAGS if descriptor[key]]
+    if not blockers:
+        return
+    detail = ", ".join(blockers)
+    if not allow_out_of_band_update:
+        fail(f"release disables installation from web and Android: {detail}. "
+             "Use --allow-out-of-band-update only for an explicitly planned manual release.")
+    print(f"WARNING: out-of-band update explicitly allowed: {detail}")
 
 
 def validate_update_lineage() -> dict:
@@ -610,7 +625,7 @@ if prepare_version:
 if check:
     check_dirty()
     check_versions()
-    validate_descriptor()
+    check_update_admission(validate_descriptor())
     validate_update_lineage()
     check_android_web_metadata()
     check_permission_policy()

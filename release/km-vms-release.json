@@ -1,18 +1,18 @@
 {
   "schema_version": 1,
   "product": "KM VMS",
-  "version": "1.0.19",
-  "tag": "v1.0.19",
-  "title": "FrameBastion — KM VMS 1.0.19",
-  "summary": "Keep Live clear of redundant alerts and update an existing FrameBastion installation through its normal channel.",
+  "version": "1.0.20",
+  "tag": "v1.0.20",
+  "title": "FrameBastion — KM VMS 1.0.20",
+  "summary": "Restore NAS updates from web and Android and improve the timing of ONVIF event photos.",
   "release_channel": "public-github",
   "source_kind": "github-release",
   "source_repo": "kmishnev87/framebastion-km-vms",
-  "source_ref": "v1.0.19",
+  "source_ref": "v1.0.20",
   "evidence_model": "semver_tag_resolves_to_commit",
   "commit_sha": null,
   "published_at": null,
-  "requires_backup": true,
+  "requires_backup": false,
   "requires_manual_action": false,
   "requires_migration": false,
   "schema_update": {
@@ -20,35 +20,35 @@
     "target_version": 18
   },
   "changelog": [
-    "Keep ordinary events from a camera open in Live in history without a popup in that client, even during PTZ control or video buffering. Critical alerts still appear.",
-    "Use the normal FrameBastion update channel. The one-time legacy repository handoff remains only in the published 1.0.18.",
-    "Signed Android 0.8.27 removes the icons from AI & Recording cards. Tap a status for diagnostics; ordinary pushes stay quiet while you view that camera."
+    "Start normal NAS updates from web or Android without a separate manual backup prerequisite. Managed database checks and rollback remain in place.",
+    "Compensate for measurable camera clock differences when choosing an ONVIF event photo. Recover a photo from the matching recording when the event time is reliable.",
+    "Keep recording, event history, and alerts independent of photo capture. Android 0.8.28 remains the current phone release."
   ],
   "title_i18n": {
-    "en": "FrameBastion — KM VMS 1.0.19",
-    "ru": "FrameBastion — KM VMS 1.0.19",
-    "zh-CN": "FrameBastion — KM VMS 1.0.19"
+    "en": "FrameBastion — KM VMS 1.0.20",
+    "ru": "FrameBastion — KM VMS 1.0.20",
+    "zh-CN": "FrameBastion — KM VMS 1.0.20"
   },
   "summary_i18n": {
-    "en": "Keep Live clear of redundant alerts and update an existing FrameBastion installation through its normal channel.",
-    "ru": "Без лишних оповещений при просмотре «Онлайна». Установки FrameBastion обновляются штатно.",
-    "zh-CN": "观看实时画面时减少重复提醒，现有 FrameBastion 安装可通过常规渠道更新。"
+    "en": "Restore NAS updates from web and Android and improve the timing of ONVIF event photos.",
+    "ru": "Вновь доступны обновления NAS из веба и Android; точнее выбирается момент снимка по событию ONVIF.",
+    "zh-CN": "恢复从网页与 Android 更新 NAS，并提高 ONVIF 事件抓拍的时间准确性。"
   },
   "changelog_i18n": {
     "en": [
-      "Keep ordinary events from a camera open in Live in history without a popup in that client, even during PTZ control or video buffering. Critical alerts still appear.",
-      "Use the normal FrameBastion update channel. The one-time legacy repository handoff remains only in the published 1.0.18.",
-      "Signed Android 0.8.27 removes the icons from AI & Recording cards. Tap a status for diagnostics; ordinary pushes stay quiet while you view that camera."
+      "Start normal NAS updates from web or Android without a separate manual backup prerequisite. Managed database checks and rollback remain in place.",
+      "Compensate for measurable camera clock differences when choosing an ONVIF event photo. Recover a photo from the matching recording when the event time is reliable.",
+      "Keep recording, event history, and alerts independent of photo capture. Android 0.8.28 remains the current phone release."
     ],
     "ru": [
-      "Обычные события открытой в «Онлайне» камеры сохраняются в истории без всплывашки в этом клиенте, даже при работе PTZ или подгрузке видео. Критические тревоги не подавляются.",
-      "Из обновлятора убрано разовое исключение для старого репозитория. Установки FrameBastion используют штатный маршрут; прежний переход остался только в опубликованной 1.0.18.",
-      "Подписанный APK 0.8.27: убраны синие значки в карточках «AI и запись», диагностика доступна по нажатию на статус, открытая камера не вызывает лишних пушей."
+      "Обновление NAS запускается штатно из веба или Android без отдельной ручной копии. Проверки БД и возможность отката сохранены.",
+      "При выборе снимка ONVIF учитывается измеримый сдвиг часов камеры. Если момент события надёжен, недостающий снимок можно получить из соответствующей записи.",
+      "Запись, история и оповещения не ждут снимок. Актуальная версия Android — 0.8.28."
     ],
     "zh-CN": [
-      "已打开实时画面的摄像机，其普通事件仍保存到历史记录，不在当前客户端弹出；PTZ 控制和缓冲期间同样有效。紧急警报不受影响。",
-      "移除更新器中旧仓库的一次性例外。现有 FrameBastion 安装使用常规更新流程，旧版迁移仅保留在已发布的 1.0.18 中。",
-      "附带已签名的 Android 0.8.27：移除 AI 与录像卡片的蓝色信息图标，点击状态即可查看诊断，查看实时画面时不显示重复推送。"
+      "可从网页或 Android 正常启动 NAS 更新，无需另行手动备份。保留数据库检查与回滚。",
+      "选择 ONVIF 事件照片时会补偿可测量的摄像机时钟偏差。事件时间可靠时，可从匹配的录像中补取照片。",
+      "录像、事件历史和提醒无需等待照片。当前 Android 版本仍为 0.8.28。"
     ]
   }
 }

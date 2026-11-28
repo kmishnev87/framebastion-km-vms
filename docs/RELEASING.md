@@ -7,6 +7,8 @@ This is the maintainer workflow, not an installation/update instruction for user
 3. Run `sh scripts/km-vms-release-cycle.sh --check --allow-dirty` and the checks relevant to the changes. After authorization, commit the validated product and push `main`. For a commit declaring `release/km-vms-image-delivery.json`, follow [Preparing and binding ready images](#preparing-and-binding-ready-images) before creating the tag. Never rewrite an already published version tag.
 4. Use `scripts/km-vms-publish-github-release.sh` after commit/tag/push to create the actual GitHub Release card. A Git tag alone is not a complete GitHub Release. For a release with ready images the publisher checks the manifest and anonymous registry access, creates or resumes a draft, attaches the manifest, verifies the uploaded asset, and only then publishes the draft.
 
+The standard release check rejects `requires_backup`, `requires_manual_action` and `requires_migration` when any is true: these flags block installation from both web and Android. They describe steps outside the updater, not its own safeguards. Keep managed schema checks, backup and rollback enabled where required by the update path. Use `--allow-out-of-band-update` only for an explicitly planned release with documented manual steps. Check admission against the previous installed release, including the response both clients use to enable installation.
+
 ```sh
 KM_VMS_GITHUB_RELEASE_TOKEN_FILE=/private/path/to/release-token \
   sh scripts/km-vms-publish-github-release.sh --publish --tag vX.Y.Z --images-manifest /private/path/km-vms-images.json

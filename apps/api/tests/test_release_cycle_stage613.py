@@ -150,7 +150,7 @@ def test_stage1379_prepare_invalidates_old_notes_until_new_payload_is_written(
         "title": "Old release title",
         "summary": "Old release summary",
         "changelog": ["Old release change"],
-        "title_i18n": {locale: f"{locale} old title" for locale in ("en", "ru", "zh-CN")},
+        "title_i18n": {"en": "Old title", "ru": "Исправление", "zh-CN": "之前的版本"},
         "summary_i18n": {locale: f"{locale} old summary" for locale in ("en", "ru", "zh-CN")},
         "changelog_i18n": {locale: [f"{locale} old change"] for locale in ("en", "ru", "zh-CN")},
     }
@@ -167,10 +167,18 @@ def test_stage1379_prepare_invalidates_old_notes_until_new_payload_is_written(
         "evidence_model": "semver_tag_resolves_to_commit",
         "commit_sha": None,
         "published_at": None,
-        "requires_backup": False,
+        "requires_backup": True,
         "requires_manual_action": False,
         "requires_migration": False,
+        "schema_update": {"mode": "managed", "target_version": 18},
     }
+    managed_source = tmp_path / "apps/api/app/services/schema_update_control.py"
+    managed_source.parent.mkdir()
+    managed_source.write_text(
+        f'TARGET_SCHEMA_VERSION = 18\nTARGET_SHAPE_FINGERPRINT = "{"c" * 64}"\n'
+        f'TARGET_SHAPE_FINGERPRINT_ALTERNATES = frozenset({{"{"d" * 64}"}})\n',
+        encoding="utf-8",
+    )
     (tmp_path / "release/km-vms-release.json").write_text(
         json.dumps(descriptor, ensure_ascii=False),
         encoding="utf-8",
@@ -275,6 +283,19 @@ def test_stage1379_prepare_invalidates_old_notes_until_new_payload_is_written(
     (tmp_path / "release/km-vms-release.json").write_text(
         json.dumps(prepared, ensure_ascii=False),
         encoding="utf-8",
+    )
+    check_command = ["sh", "scripts/km-vms-release-cycle.sh", "--check", "--allow-dirty"]
+    inherited = subprocess.run(check_command, cwd=tmp_path, capture_output=True, text=True)
+    assert inherited.returncode != 0
+    assert "disables installation from web and Android: requires_backup" in inherited.stderr
+    planned = subprocess.run(
+        [*check_command, "--allow-out-of-band-update"], cwd=tmp_path, capture_output=True, text=True,
+    )
+    assert planned.returncode == 0, planned.stderr
+    assert "out-of-band update explicitly allowed: requires_backup" in planned.stdout
+    prepared["requires_backup"] = False
+    (tmp_path / "release/km-vms-release.json").write_text(
+        json.dumps(prepared, ensure_ascii=False), encoding="utf-8",
     )
     accepted = subprocess.run(
         [
