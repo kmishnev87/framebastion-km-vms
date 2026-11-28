@@ -23,7 +23,7 @@ from app.models.user import User
 from app.models.workspace_layout import UserWorkspaceLayout
 from app.services.onvif_events import EVENT_KINDS, KINDS, LEGACY_TOPIC_KINDS, SERVICE_HISTORY_TOPICS
 from app.services import camera_alert_episodes as episodes
-from app.services.camera_event_frame_work import stage_deletions
+from app.services.camera_event_frame_work import notify_committed_frames, stage_deletions
 from app.services.timezone_contract import format_storage_utc_iso, format_system_iso, timezone_context
 
 CATEGORY = "camera_event"
@@ -33,6 +33,7 @@ ATTENTION_STATE_ID = "10a6ac8a-5f1d-4b53-b81a-a396d5a3fef4"
 PREFERENCE_KEY = "camera_events"
 RETENTION_DAYS = 30
 MAX_EVENTS = 100_000
+CLEANUP_BATCH_SIZE = 2000
 MAX_PAGE = 100
 AI_ORIGIN = "nas_ai"
 _listeners = {}
@@ -175,6 +176,23 @@ def _stored_unread(state):
         return None
     value = state.get("unread_count")
     return value if type(value) is int and value >= 0 else None
+
+
+def _stored_history_count(state):
+    if not state or not state.get("generation") or state.get("history_generation") != state["generation"]:
+        return None
+    value = state.get("history_count")
+    return value if type(value) is int and value >= 0 else None
+
+
+def _history_count_sql(db):
+    return event_query(db).with_entities(func.count()).correlate(None).scalar_subquery()
+
+
+def _same_attention_generation(state):
+    generation = (select(AuditEvent.event_metadata["generation"].as_string())
+                  .where(AuditEvent.id == ATTENTION_STATE_ID).correlate(None).scalar_subquery())
+    return generation == state["generation"]
 
 
 def _remember_unread(db, state, count):
@@ -329,12 +347,17 @@ def list_camera_events(db, user_id, *, limit=50, offset=0, selection_id=None, **
     state, cached_count = _known_unread(db)
     count_expression = _unread_scalar(db)
     if cached_count is not None:
-        generation = (select(AuditEvent.event_metadata["generation"].as_string())
-                      .where(AuditEvent.id == ATTENTION_STATE_ID).correlate(None).scalar_subquery())
-        count_expression = case((generation == state["generation"], cached_count), else_=count_expression)
+        count_expression = case((_same_attention_generation(state), cached_count), else_=count_expression)
+    history_expression = _history_count_sql(db)
+    history_count = _stored_history_count(state)
+    if history_count is not None:
+        history_expression = case((_same_attention_generation(state), history_count), else_=history_expression)
+    # With no active filter the same query supplies the history and the result
+    # total. Read it once, in the same snapshot as the page.
+    total_column = (query.with_entities(func.count()).scalar_subquery().label("total"),) if query is not snapshot else ()
     metadata = select(
-        snapshot.with_entities(func.count()).scalar_subquery().label("history_count"),
-        query.with_entities(func.count()).scalar_subquery().label("total"),
+        history_expression.label("history_count"),
+        *total_column,
         count_expression.label("unread_count"), _attention_version().label("attention_state"),
         latest.with_entities(AuditEvent.created_at).scalar_subquery().label("created_at"),
         latest.with_entities(AuditEvent.id).scalar_subquery().label("id"),
@@ -354,7 +377,8 @@ def list_camera_events(db, user_id, *, limit=50, offset=0, selection_id=None, **
         selected_row, members = camera_event_selections.load(db, user_id, selection_id)
         selection = camera_event_selections.describe(selected_row, members, ids)
     return {"items": [serialize(row, is_read) for row, is_read, *_ in rows if row is not None],
-            "total": counts.total, "limit": limit, "offset": offset, "unread_count": counts.unread_count,
+            "total": counts.total if total_column else counts.history_count, "limit": limit,
+            "offset": offset, "unread_count": counts.unread_count,
             "unread_badge": versioned_unread_badge(counts.attention_state, counts.unread_count),
             "retention_days": RETENTION_DAYS, "max_events": MAX_EVENTS, "timezone": timezone_context(db).name,
             "read_cursor": cursor_for(counts) if counts.id is not None else None,
@@ -434,7 +458,9 @@ def initialize_attention(db, *, reconcile=False):
         state = _lock_attention(db)
         metadata = state.event_metadata
         count = db.execute(select(_unread_scalar(db))).scalar_one()
-        state.event_metadata = {**metadata, "unread_count": count, "unread_generation": metadata["generation"]}
+        total = db.execute(select(_history_count_sql(db))).scalar_one()
+        state.event_metadata = {**metadata, "unread_count": count, "unread_generation": metadata["generation"],
+                                "history_count": total, "history_generation": metadata["generation"]}
         db.flush()
     elif reconcile:
         # A previous binary may have been restored and written to this DB.
@@ -448,7 +474,7 @@ def _lock_attention(db):
     return db.query(AuditEvent).filter_by(id=ATTENTION_STATE_ID).populate_existing().with_for_update().one()
 
 
-def touch_attention(db, *, unread_delta=None):
+def touch_attention(db, *, unread_delta=None, history_delta=None):
     """Commit count and version with the history change, never after it."""
     from app.services.mobile_push import signal_change
     db.flush()
@@ -464,9 +490,15 @@ def touch_attention(db, *, unread_delta=None):
         # Recovery, epoch repair or a writer from a rolled-back application
         # invalidates the stored generation; recompute under the same lock.
         count = db.execute(select(_unread_scalar(db))).scalar_one()
+    total = _stored_history_count(meta)
+    if not baseline_includes_change:
+        total = total + history_delta if total is not None and history_delta is not None else None
+    if total is None or total < 0:
+        total = db.execute(select(_history_count_sql(db))).scalar_one()
     generation = str(uuid.uuid4())
     state.event_metadata = {**meta, "revision": meta["revision"] + 1, "generation": generation,
-                            "unread_count": count, "unread_generation": generation}
+                            "unread_count": count, "unread_generation": generation,
+                            "history_count": total, "history_generation": generation}
     db.flush()
     signal_change(db)
 
@@ -522,7 +554,7 @@ def mark_read(db, user_id, ids):
     rows = event_query(db).filter(AuditEvent.id.in_(ids)).order_by(AuditEvent.created_at, AuditEvent.id).with_for_update().all()
     changed = _insert_read_markers(db, user_id, unread_locked_events(db, rows))
     if changed:
-        touch_attention(db, unread_delta=-changed)
+        touch_attention(db, unread_delta=-changed, history_delta=0)
     db.commit()
     if changed:
         notify_change()
@@ -546,7 +578,7 @@ def mark_all_read(db, user_id, stamp, identifier):
         marked += _insert_read_markers(db, user_id, rows)
         scanned += len(rows)
     if marked:
-        touch_attention(db, unread_delta=-marked)
+        touch_attention(db, unread_delta=-marked, history_delta=0)
     db.commit()
     if marked:
         notify_change()
@@ -570,6 +602,7 @@ def delete_camera_events(db, *, ids=None, through=None, actor=None):
     else:
         query = query.filter(through_snapshot(*through))
     deleted = unread_deleted = 0
+    frame_jobs = False
     try:
         # The retention cap is a cleanup policy, not permission to leave part
         # of an explicitly deleted snapshot behind when cleanup is catching up.
@@ -579,7 +612,7 @@ def delete_camera_events(db, *, ids=None, through=None, actor=None):
                 break
             batch = [row.id for row in rows]
             unread_deleted += len(unread_locked_events(db, rows))
-            stage_deletions(db, rows, now_utc())
+            frame_jobs = stage_deletions(db, rows, now_utc()) or frame_jobs
             db.query(AuditEvent).filter(AuditEvent.category == READ_CATEGORY, AuditEvent.target_id.in_(batch)).delete(synchronize_session=False)
             deleted += event_query(db).filter(AuditEvent.id.in_(batch)).delete(synchronize_session=False)
         if deleted and actor is not None:
@@ -590,11 +623,13 @@ def delete_camera_events(db, *, ids=None, through=None, actor=None):
             if log is None:
                 raise RuntimeError("camera_event_delete_audit_failed")
         if deleted:
-            touch_attention(db, unread_delta=-unread_deleted)
+            touch_attention(db, unread_delta=-unread_deleted, history_delta=-deleted)
         db.commit()
     except Exception:
         db.rollback()
         raise
+    if frame_jobs:
+        notify_committed_frames()
     notify_change()
     return deleted
 
@@ -679,21 +714,30 @@ def record_signal(db, group, camera, signal, *, diagnostics=None):
                          "object_kinds": list(getattr(signal, "object_kinds", ()) or filter(None, [getattr(signal, "object_kind", None)])),
                          **admitted.metadata,
                      })
+    target, indexed, frame_jobs = None, False, False
+    revision = camera.get("revision") if camera else None
+    if revision:
+        from app.services.camera_event_clock import frame_moment, utc
+        from app.services.camera_event_frame_work import stage_archive_frame
+
+        target, indexed = frame_moment(signal.camera_at, received, getattr(signal, "frame_clock", None))
+        if target is not None and indexed:
+            frame_jobs = stage_archive_frame(db, camera_id=camera["id"], event_id=identifier, revision=revision,
+                                             occurred=target, received=utc(received), segment_minutes=owner.segment_minutes)
     db.add(row)
     db.flush()
     auto_read_new_event(db, row, received)
-    touch_attention(db, unread_delta=int((row.event_metadata or {}).get("ai_notify") is not False))
+    touch_attention(db, unread_delta=int((row.event_metadata or {}).get("ai_notify") is not False), history_delta=1)
     from app.services.mobile_push import wake_local
     db.commit()
+    if frame_jobs:
+        notify_committed_frames()
     notify_change()
     wake_local()
-    if camera and camera.get("revision"):
-        from app.services.camera_event_clock import frame_moment
+    if target is not None:
         from app.services.camera_event_frames import queue_frame
 
-        target, indexed = frame_moment(signal.camera_at, received, getattr(signal, "frame_clock", None))
-        if target is not None:
-            queue_frame(camera["id"], row.id, camera["revision"], target, received, indexed=indexed)
+        queue_frame(camera["id"], row.id, revision, target, received, indexed=indexed)
     return row.id
 
 
@@ -784,35 +828,64 @@ def notifications_allowed(preference, event, ctx, *, at=None):
     return True
 
 
-def _cleanup_batch(db):
+def _current_history_count(db, state):
+    count = _stored_history_count(state)
+    return count if count is not None else db.execute(select(_history_count_sql(db))).scalar_one()
+
+
+def _cleanup_batch(db, *, include_legacy=True):
     removed = unread_removed = 0
-    old = [r.id for r in event_query(db).filter(AuditEvent.created_at < now_utc() - timedelta(days=RETENTION_DAYS)).limit(2000).all()]
-    excess = [r.id for r in event_query(db).order_by(AuditEvent.created_at.desc(), AuditEvent.id.desc()).offset(MAX_EVENTS).limit(2000).all()]
-    service = [r.id for r in event_query(db).filter(AuditEvent.event_metadata["topic"].as_string().in_(SERVICE_HISTORY_TOPICS)).limit(2000).all()]
-    ids = list(set(old + excess + service))
+    frame_jobs = False
+    now = now_utc()
+    cutoff = now - timedelta(days=RETENTION_DAYS)
+    identifiers = event_query(db).with_entities(AuditEvent.id).order_by(AuditEvent.created_at, AuditEvent.id)
+    due = {row.id for row in identifiers.filter(AuditEvent.created_at < cutoff).limit(CLEANUP_BATCH_SIZE)}
+    if include_legacy:
+        due.update(row.id for row in identifiers.filter(
+            AuditEvent.event_metadata["topic"].as_string().in_(SERVICE_HISTORY_TOPICS)).limit(CLEANUP_BATCH_SIZE))
+    count = _current_history_count(db, attention_metadata(db))
+    excess = max(0, count - MAX_EVENTS)
+    # Age/topic removals already count towards the cap. Normally no query
+    # against the retained history is needed, even at 100,000 rows.
+    extra = set()
+    if excess > len(due):
+        extra = {row.id for row in identifiers.filter(AuditEvent.id.not_in(due)).limit(
+            min(excess - len(due), CLEANUP_BATCH_SIZE))}
+    ids = due | extra
     if ids:
         rows = event_query(db).filter(AuditEvent.id.in_(ids)).order_by(AuditEvent.created_at, AuditEvent.id).with_for_update().all()
+        if extra:
+            # Match the writer lock order: event rows, then attention. A
+            # concurrent delete may have already cleared part/all of the cap.
+            initialize_attention(db)
+            count = _current_history_count(db, _lock_attention(db).event_metadata)
+            mandatory = [row for row in rows if row.id in due]
+            remaining = max(0, count - MAX_EVENTS - len(mandatory))
+            rows = mandatory + [row for row in rows if row.id in extra][:remaining]
         unread_removed = len(unread_locked_events(db, rows))
-        stage_deletions(db, rows, now_utc())
-        ids = [row.id for row in rows]
-        db.query(AuditEvent).filter(AuditEvent.category == READ_CATEGORY, AuditEvent.target_id.in_(ids)).delete(synchronize_session=False)
-        removed = db.query(AuditEvent).filter(AuditEvent.category == CATEGORY, AuditEvent.id.in_(ids)).delete(synchronize_session=False)
+        if rows:
+            frame_jobs = stage_deletions(db, rows, now)
+            ids = [row.id for row in rows]
+            db.query(AuditEvent).filter(AuditEvent.category == READ_CATEGORY, AuditEvent.target_id.in_(ids)).delete(synchronize_session=False)
+            removed = event_query(db).filter(AuditEvent.id.in_(ids)).delete(synchronize_session=False)
     db.query(AuditEvent).filter(AuditEvent.category == READ_CATEGORY, AuditEvent.id != ATTENTION_STATE_ID,
         AuditEvent.event_type != SHARED_ACK,
-        AuditEvent.created_at < now_utc() - timedelta(days=RETENTION_DAYS)).delete(synchronize_session=False)
+        AuditEvent.created_at < cutoff).delete(synchronize_session=False)
     if removed:
-        touch_attention(db, unread_delta=-unread_removed)
+        touch_attention(db, unread_delta=-unread_removed, history_delta=-removed)
     db.commit()
+    if frame_jobs:
+        notify_committed_frames()
     return removed
 
 
-def cleanup_history(db):
+def cleanup_history(db, *, include_legacy=True):
     # A five-minute sweep can receive up to 64 * 120 * 5 events. Draining only
     # one 2,000-row batch could never catch up. Bounded batches cover that
     # maximum without a single large transaction or touching any video.
     removed = 0
     for _ in range(24):
-        count = _cleanup_batch(db)
+        count = _cleanup_batch(db, include_legacy=include_legacy)
         removed += count
         if not count:
             break

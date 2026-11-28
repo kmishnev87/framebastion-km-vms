@@ -12,7 +12,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import UUID
-from sqlalchemy import and_, or_
+from sqlalchemy import and_, case, func, or_
 
 from app.core.config import settings
 from app.db.session import SessionLocal
@@ -33,10 +33,18 @@ OBJECTS = ("person", "vehicle", "animal")
 RULE_KINDS = {"enter": "intrusion", "exit": "intrusion", "crossing": "line_crossing", "dwell": "loitering", "scene": "motion"}
 _HEX = re.compile(r"[a-f0-9]{32}\Z")
 _stop = threading.Event()
+_wake = threading.Event()
+_jobs_changed = threading.Event()
+_inbox_changed = threading.Event()
 _thread = None
 _log = logging.getLogger(__name__)
-_FRAME_JOB_LIMIT = 64
-_FRAME_JOB_POLL_SECONDS = 5
+_ARCHIVE_BATCH = 4
+_HOUSEKEEPING_BATCH = 60
+_INBOX_BATCH = 24
+_SAFETY_PROBE_SECONDS = 60
+_NO_WATCH_PROBE_SECONDS = 1.5
+_FAILED_RETRY_SECONDS = 2
+_BACKLOG_DELAY_SECONDS = .25
 _DELETE_RETRY_SECONDS = 60
 _ORPHAN_GRACE_SECONDS = 900
 _RECONCILE_LIMIT = 128
@@ -225,7 +233,7 @@ def ingest(db, path, *, received=None):
     from app.services.mobile_push import wake_local
 
     events.auto_read_new_event(db, row, received)
-    events.touch_attention(db, unread_delta=int((row.event_metadata or {}).get("ai_notify") is not False))
+    events.touch_attention(db, unread_delta=int((row.event_metadata or {}).get("ai_notify") is not False), history_delta=1)
     db.commit()
     events.notify_change()
     wake_local()
@@ -236,13 +244,22 @@ def _work_items(db):
     return db.query(AuditEvent).filter(AuditEvent.category == FRAME_WORK_CATEGORY)
 
 
-def _process_frame_jobs(db, *, now):
-    """Reuse the existing bounded sweep; never decode video on the AI intake thread."""
-    jobs = (_work_items(db)
-            .filter(or_(and_(AuditEvent.event_type.in_((DELETE, ARCHIVE)), AuditEvent.created_at <= now),
-                        AuditEvent.event_type == LEGACY_LINK))
-            .order_by(AuditEvent.event_type, AuditEvent.created_at, AuditEvent.id)
-            .limit(_FRAME_JOB_LIMIT).with_for_update(skip_locked=True).all())
+def _next_frame_job(db, now, *, include_archive):
+    run_after = case((AuditEvent.event_type == LEGACY_LINK, now), else_=AuditEvent.created_at)
+    kinds = (DELETE, LEGACY_LINK, ARCHIVE) if include_archive else (DELETE, LEGACY_LINK)
+    return (_work_items(db).filter(AuditEvent.event_type.in_(kinds))
+            .with_entities(func.min(run_after)).scalar())
+
+
+def _process_frame_jobs(db, *, now, archive_slots=_ARCHIVE_BATCH):
+    """Lock only the work this pass can handle, with a quota for each lane."""
+    ordered = _work_items(db).order_by(AuditEvent.created_at, AuditEvent.id)
+    archives = ordered.filter(AuditEvent.event_type == ARCHIVE, AuditEvent.created_at <= now).limit(
+        archive_slots).with_for_update(skip_locked=True).all() if archive_slots else []
+    housekeeping = ordered.filter(or_(and_(AuditEvent.event_type == DELETE, AuditEvent.created_at <= now),
+                                     AuditEvent.event_type == LEGACY_LINK)).limit(
+        _HOUSEKEEPING_BATCH).with_for_update(skip_locked=True).all()
+    jobs = archives + housekeeping
     if not jobs:
         return
     deletion_ids = [job.target_id for job in jobs if job.event_type == DELETE]
@@ -258,7 +275,7 @@ def _process_frame_jobs(db, *, now):
             request = archive_request(job)
             if request is None or request.expires.replace(tzinfo=None) <= now:
                 db.delete(job)
-            elif len(archive) < 4:
+            else:
                 # Claim for a bounded interval before handing off. Failure,
                 # restart or a full worker queue just leaves a due retry.
                 data = job.event_metadata or {}
@@ -341,53 +358,156 @@ class _FrameReconciliation:
                 continue
 
 
-def _work():
-    last_jobs = -_FRAME_JOB_POLL_SECONDS
-    reconciler = _FrameReconciliation()
-    last_error = -300.0
-    while not _stop.is_set():
+def wake_frame_jobs():
+    _jobs_changed.set()
+    _wake.set()
+
+
+def _wake_inbox():
+    _inbox_changed.set()
+    _wake.set()
+
+
+def _observe_inbox(stop, ready):
+    """Both containers use the same local mount; watch only atomic publishes."""
+    try:
+        from watchfiles import Change, watch
+    except ImportError:
+        return  # The worker falls back to the previous polling cadence.
+
+    def published(change, path):
+        return change in (Change.added, Change.modified) and path.endswith(".evt")
+
+    while not stop.is_set():
         try:
             inbox = root() / "inbox"
-            if inbox.is_dir():
-                paths = []
-                with os.scandir(inbox) as entries:
-                    for entry in entries:
-                        name, _, suffix = entry.name.rpartition(".")
-                        if not _HEX.fullmatch(name) or suffix not in {"evt", "part"} or not entry.is_file(follow_symlinks=False):
-                            continue
-                        try:
-                            changed = entry.stat(follow_symlinks=False).st_mtime
-                        except FileNotFoundError:
-                            continue
-                        file = Path(entry.path)
-                        if suffix == "evt":
-                            paths.append((changed, file))
-                        elif changed < time.time() - 300:
-                            file.unlink(missing_ok=True)
-                for path in _queued_events(paths)[:24]:
-                    if _stop.is_set():
-                        break
-                    with SessionLocal() as db:
-                        try:
-                            ingest(db, path)
-                        except (ValueError, FileNotFoundError):
-                            pass
-                    path.unlink(missing_ok=True)
+            inbox.mkdir(parents=True, exist_ok=True)
+            for changes in watch(inbox, watch_filter=published, recursive=False, force_polling=False,
+                                 debounce=100, step=50, rust_timeout=1000, yield_on_timeout=True, stop_event=stop):
+                if changes or not ready.is_set():
+                    ready.set()
+                    _wake_inbox()  # Close the scan/observer startup gap, too.
+        except Exception:
+            pass  # A temporary mount/watcher failure must not stop intake.
+        finally:
+            ready.clear()
+            _wake.set()
+        stop.wait(30)
+
+
+def _drain_inbox():
+    paths = []
+    expires = time.time() - 300
+    try:
+        with os.scandir(root() / "inbox") as entries:
+            for entry in entries:
+                name, _, suffix = entry.name.rpartition(".")
+                if not _HEX.fullmatch(name) or suffix not in {"evt", "part"} or not entry.is_file(follow_symlinks=False):
+                    continue
+                try:
+                    changed = entry.stat(follow_symlinks=False).st_mtime
+                except FileNotFoundError:
+                    continue
+                file = Path(entry.path)
+                if suffix == "evt":
+                    paths.append((changed, file))
+                elif changed < expires:
+                    file.unlink(missing_ok=True)
+    except FileNotFoundError:
+        return False
+    ordered = _queued_events(paths)
+    for path in ordered[:_INBOX_BATCH]:
+        if _stop.is_set():
+            break
+        with SessionLocal() as db:
+            try:
+                ingest(db, path)
+            except (ValueError, FileNotFoundError):
+                pass
+        path.unlink(missing_ok=True)
+    return len(ordered) > _INBOX_BATCH
+
+
+def _frame_job_delay():
+    from app.services.camera_event_frames import archive_queue_capacity
+
+    slots = min(_ARCHIVE_BATCH, archive_queue_capacity())
+    with SessionLocal() as db:
+        now = events.now_utc()
+        due = _next_frame_job(db, now, include_archive=slots > 0)
+        if due is not None and due <= now:
+            _process_frame_jobs(db, now=now, archive_slots=slots)
+            due = _next_frame_job(db, now, include_archive=archive_queue_capacity() > 0)
+    if due is None:
+        return _SAFETY_PROBE_SECONDS
+    return min(_SAFETY_PROBE_SECONDS, max(_BACKLOG_DELAY_SECONDS, (due - events.now_utc()).total_seconds()))
+
+
+def _work():
+    reconciler = _FrameReconciliation()
+    observing, observer_stop = threading.Event(), threading.Event()
+    observer = threading.Thread(target=_observe_inbox, args=(observer_stop, observing), name="ai-event-inbox", daemon=True)
+    try:
+        observer.start()
+    except RuntimeError:
+        observer = None  # An unavailable watcher is not an unavailable intake.
+    jobs_after = block_jobs = block_inbox = 0.0
+    last_inbox = float("-inf")
+    inbox_more = float("inf")
+    last_error = float("-inf")
+
+    def inbox_due():
+        period = _SAFETY_PROBE_SECONDS if observing.is_set() else _NO_WATCH_PROBE_SECONDS
+        planned = min(last_inbox + period, inbox_more)
+        return max(block_inbox, 0.0 if _inbox_changed.is_set() else planned)
+
+    def jobs_due():
+        return max(block_jobs, 0.0 if _jobs_changed.is_set() else jobs_after)
+
+    def delayed(exc):
+        nonlocal last_error
+        tick = time.monotonic()
+        if tick - last_error >= 300:
+            last_error = tick
+            _log.warning("Local AI event intake delayed (%s)", type(exc).__name__)
+        return tick + _FAILED_RETRY_SECONDS
+
+    try:
+        while not _stop.is_set():
+            # Clear this pulse, not the causes. Publications during a scan
+            # remain pending for the next pass.
+            _wake.clear()
+            if time.monotonic() >= inbox_due():
+                _inbox_changed.clear()
+                try:
+                    more = _drain_inbox()
+                    last_inbox = time.monotonic()
+                    block_inbox = last_inbox + _BACKLOG_DELAY_SECONDS
+                    inbox_more = block_inbox if more else float("inf")
+                except Exception as exc:
+                    block_inbox = inbox_more = delayed(exc)
+            if time.monotonic() >= jobs_due():
+                _jobs_changed.clear()
+                try:
+                    delay = _frame_job_delay()
+                    tick = time.monotonic()
+                    jobs_after, block_jobs = tick + delay, tick + _BACKLOG_DELAY_SECONDS
+                except Exception as exc:
+                    jobs_after = block_jobs = delayed(exc)
             tick = time.monotonic()
-            if tick - last_jobs >= _FRAME_JOB_POLL_SECONDS:
-                last_jobs = tick
-                with SessionLocal() as db:
-                    _process_frame_jobs(db, now=events.now_utc())
             if tick >= reconciler.scan_after:
-                with SessionLocal() as db:
-                    reconciler.step(db, now=events.now_utc(), monotonic=tick)
-        except Exception as exc:
-            # A failed transaction leaves the inbox item available for retry.
-            if time.monotonic() - last_error >= 300:
-                last_error = time.monotonic()
-                _log.warning("Local AI event intake delayed (%s)", type(exc).__name__)
-        _stop.wait(1.5)
-    reconciler.close()
+                try:
+                    with SessionLocal() as db:
+                        reconciler.step(db, now=events.now_utc(), monotonic=tick)
+                except Exception as exc:
+                    reconciler.scan_after = delayed(exc)
+            until = min(inbox_due(), jobs_due(), reconciler.scan_after)
+            _wake.wait(max(0, until - time.monotonic()))
+    finally:
+        observer_stop.set()
+        if observer is not None:
+            observer.join(timeout=1.2)
+        reconciler.close()
 
 
 def start():
@@ -400,5 +520,6 @@ def start():
 
 def stop():
     _stop.set()
+    _wake.set()
     if _thread is not None:
         _thread.join(timeout=2)

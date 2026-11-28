@@ -11,7 +11,7 @@ import java.util.UUID
 data class PushEnvelope(val eventId: String, val cameraId: Long?, val cameraName: String,
     val kind: CameraEventKind, val occurred: Instant, val test: Boolean = false, val objects: Set<CameraEventKind> = emptySet(),
     val aiCondition: AiEventCondition? = null, val preview: Boolean = false,
-    val previewReady: Boolean? = null) {
+    val previewReady: Boolean? = null, val previewUpdate: Boolean = false) {
     companion object {
         fun parse(bytes: ByteArray): PushEnvelope {
             require(bytes.size in 1..3000)
@@ -32,7 +32,18 @@ data class PushEnvelope(val eventId: String, val cameraId: Long?, val cameraName
                 OffsetDateTime.parse(value.getString("occurred_at")).toInstant(), test, objects,
                 AiEventCondition.parse(value.optString("ai_condition")),
                 !test && cameraId != null && value.optBoolean("preview"),
-                value.opt("preview_ready") as? Boolean)
+                value.opt("preview_ready") as? Boolean,
+                !test && cameraId != null && value.opt("preview_update") == true)
         }
     }
 }
+
+/** A ready signal carries just the event identity. It never creates a notification. */
+internal fun snapshotReadyId(bytes: ByteArray): String? = runCatching {
+    require(bytes.size in 1..3000)
+    val value = JSONObject(bytes.toString(Charsets.UTF_8))
+    require(value.getInt("v") == 1 && value.getString("type") == "snapshot_ready")
+    val id = value.getString("event_id")
+    require(id.length == 36 && UUID.fromString(id).toString() == id.lowercase())
+    id
+}.getOrNull()

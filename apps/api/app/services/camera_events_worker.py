@@ -526,7 +526,7 @@ class Receiver:
 
 
 def _run():
-    last_cleanup = 0
+    last_cleanup = last_legacy_cleanup = None
     while not _stop.is_set():
         _wake.clear()
         try:
@@ -553,10 +553,17 @@ def _run():
                 with _guard:
                     _jobs[key] = receiver
                 receiver.thread.start()
-            if time.monotonic() - last_cleanup > 300:
+            now = time.monotonic()
+            if last_cleanup is None or now - last_cleanup > 300:
+                # New subscriptions discard these topics before storage.
+                # Clean imports/legacy rows at startup and once a day, not at
+                # every tick of the normal age/size retention.
+                legacy = last_legacy_cleanup is None or now - last_legacy_cleanup >= 86400
                 with SessionLocal() as db:
-                    cleanup_history(db)
+                    cleanup_history(db, include_legacy=legacy)
                 last_cleanup = time.monotonic()
+                if legacy:
+                    last_legacy_cleanup = last_cleanup
         except Exception:
             # Transient DB/setup/maintenance unavailability must not kill the API.
             pass

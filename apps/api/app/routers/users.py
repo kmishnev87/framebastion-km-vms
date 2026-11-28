@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 
 from app.core.permissions import (
+    PERMISSION_MANAGE_SETTINGS,
     PERMISSION_VIEW_LIVE,
     PERMISSION_VIEW_TIMELINE,
     ROLE_ADMIN,
@@ -483,8 +484,11 @@ def update_user(
         user.password_hash = hash_password(payload.password)
     user.updated_at = datetime.utcnow()
 
-    # Also fence re-enabling an account disabled before this version was installed.
-    if password_changed or old_active != bool(user.is_active):
+    lost_update_authority = (user_has_permission(old_role, PERMISSION_MANAGE_SETTINGS)
+                             and not user_has_permission(user.role, PERMISSION_MANAGE_SETTINGS))
+    # The offline updater also checks this generation. Publish the fence
+    # before the role change can leave a previously signed retry grant behind.
+    if password_changed or old_active != bool(user.is_active) or lost_update_authority:
         revoke_account_sessions(db, user.id)
     db.add(user)
     commit_user_change(db)

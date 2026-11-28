@@ -19,4 +19,18 @@ class VideoRequestStateTest {
         assertFalse(videoRequestSaver.restore(old)!!.returnToEvents)
         assertNull(videoRequestSaver.restore(old)!!.archivePlaybackRef)
     }
+
+    @Test fun archiveHandoffCannotFocusLiveOrOverwriteTheOrdinaryTimelineState() {
+        val archive = MobileVideoRequest(7, "Gate", archiveTime = 1_700_000_000_000)
+        val live = MobileVideoRequest(7, "Gate", returnToEvents = true)
+        assertEquals(Section.CHRONOLOGY, archive.destination)
+        assertEquals(Section.LIVE, live.destination)
+        assertNull(archive.forSection(Section.LIVE))
+        assertNull(live.forSection(Section.CHRONOLOGY))
+        assertEquals(videoScreenStateKey("nas", Section.LIVE), videoScreenStateKey("nas", Section.LIVE, archive))
+        assertNotEquals(videoScreenStateKey("nas", Section.CHRONOLOGY),
+            videoScreenStateKey("nas", Section.CHRONOLOGY, archive))
+        assertEquals(archive, archive.forSection(Section.CHRONOLOGY))
+        assertEquals(live, live.forSection(Section.LIVE))
+    }
 }

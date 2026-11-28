@@ -29,6 +29,16 @@ class PushEnvelopeTest {
             PushEnvelope.parse(body().put("ai_condition", "exit").toString().toByteArray()).aiCondition)
         assertNull(PushEnvelope.parse(body().put("ai_condition", "unknown").toString().toByteArray()).aiCondition)
     }
+    @Test fun readySignalIsNotAnAlertAndPendingHintIsBackwardCompatible() {
+        val signal = JSONObject().put("v", 1).put("type", "snapshot_ready").put("event_id", event)
+            .toString().toByteArray()
+        assertEquals(event, snapshotReadyId(signal))
+        assertNull(snapshotReadyId(body().toString().toByteArray()))
+        assertTrue(runCatching { PushEnvelope.parse(signal) }.isFailure)
+        val pending = body().put("preview", true).put("preview_ready", false)
+        assertFalse(PushEnvelope.parse(pending.toString().toByteArray()).previewUpdate)
+        assertTrue(PushEnvelope.parse(pending.put("preview_update", true).toString().toByteArray()).previewUpdate)
+    }
     @Test fun parsesRealNasUtcOffsetAndZIdenticallyIncludingFractionAndOtherOffsets() {
         for (value in listOf("2026-11-14T10:30:00Z", "2026-11-14T10:30:00+00:00", "2026-11-14T15:30:00+05:00")) {
             assertEquals(java.time.Instant.parse("2026-11-14T10:30:00Z"), PushEnvelope.parse(body().put("occurred_at", value).toString().toByteArray()).occurred)

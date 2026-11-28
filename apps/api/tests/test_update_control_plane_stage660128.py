@@ -92,6 +92,33 @@ def _auth() -> dict:
     }
 
 
+def test_retry_authority_is_bound_to_the_snapshot_and_the_current_actor_generation(tmp_path, monkeypatch):
+    from app.services import schema_update_control as api_control
+    from types import SimpleNamespace
+
+    auth_path = tmp_path / "schema-auth-snapshot.signed.json"
+    monkeypatch.setattr(api_control, "AUTH_PATH", auth_path)
+    monkeypatch.setattr(control, "AUTH_SNAPSHOT", auth_path)
+    documents = {}
+    monkeypatch.setattr(api_control, "write_signed", lambda path, data: documents.setdefault(path, data))
+    monkeypatch.setattr(control, "read_signed", lambda path, **_kw: documents.get(path))
+    api_control.write_auth_snapshot(context=SimpleNamespace(request_id=REQUEST_ID, target_release="1.0.20", target_commit=TARGET_COMMIT),
+        actor_user_id=1, actor_subject="fixture-owner", actor_role="owner", generation=1,
+        actor_generations=("1" * 32, "2" * 32))
+    auth = documents[auth_path]
+    assert "actor_asg" not in auth  # Keep compatibility with the previous sidecar's receipt reader.
+    current = {"usg": "1" * 32, "asg": "2" * 32}
+    control.require_retry_authority(auth, current)
+    for snapshot, actor in ((auth, {**current, "asg": "3" * 32}),
+                            (auth, {**current, "usg": "4" * 32}),
+                            ({**auth, "request_id": "another-signed-attempt"}, current)):
+        with pytest.raises(control.ContractError, match="retry_authority_unavailable"):
+            control.require_retry_authority(snapshot, actor)
+    documents.pop(auth_path.with_name("schema-auth-retry-authority.signed.json"))
+    with pytest.raises(control.ContractError, match="retry_authority_unavailable"):
+        control.require_retry_authority(auth, current)
+
+
 def _stage(state: str, *, retryable: bool = False) -> dict:
     details = {"bounded": True}
     if retryable:

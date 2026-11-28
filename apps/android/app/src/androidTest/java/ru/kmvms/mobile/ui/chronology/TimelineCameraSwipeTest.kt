@@ -145,10 +145,15 @@ class TimelineCameraSwipeTest {
             KMVMSTheme { TimelineFullscreen(controller, state, 101L) {} }
         } }
         compose.waitUntil(10_000) { controller.state.value.phases[101L] == TimelinePhase.EMPTY }
-        val tags = listOf("timeline-ruler-time", "timeline-fullscreen-play", "timeline-fullscreen-next-recording",
-            "timeline-fullscreen-speed", "timeline-interval")
+        val tags = listOf("timeline-ruler-time", "timeline-fullscreen-speed", "timeline-fullscreen-play",
+            "timeline-fullscreen-next-recording", "timeline-interval")
         val cells = tags.map { compose.onNodeWithTag(it).assertIsDisplayed().fetchSemanticsNode().boundsInRoot }
         assertTrue(cells.zipWithNext().all { (left, right) -> left.center.x < right.center.x && abs(left.center.y - right.center.y) <= 1f })
+        val toolbar = compose.onNodeWithTag("timeline-fullscreen-toolbar").fetchSemanticsNode().boundsInRoot
+        assertTrue(abs(toolbar.center.x - cells[2].center.x) <= 1f)
+        compose.onNodeWithTag("timeline-fullscreen-speed").performClick()
+        compose.onNodeWithText("2×").performClick()
+        compose.waitUntil(5_000) { controller.state.value.speed == 2f }
         compose.onNodeWithTag("timeline-reset-zoom").assertDoesNotExist()
         val empty = compose.onNodeWithTag("timeline-empty-101")
         empty.performTouchInput { doubleClick(Offset(width * .78f, height * .50f)) }

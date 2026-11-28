@@ -8,6 +8,7 @@ from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.core.session_revocation import require_live_session
 from app.core.user_sessions import user_session_generation, validate_user_session_generation
 from app.core.permissions import user_has_permission
 from app.models.user import User
@@ -31,6 +32,9 @@ def create_media_token(
 ) -> tuple[str, datetime]:
     now = _now()
     expires_at = now + timedelta(seconds=max(30, min(int(expires_seconds or MEDIA_TOKEN_EXPIRES_SECONDS), 600)))
+    parent = getattr(user, "_access_session_reference", None)
+    if parent is not None:
+        expires_at = min(expires_at, datetime.fromtimestamp(parent[1], timezone.utc))
     generations = getattr(user, "_access_session_generations", None)
     global_generation, account_generation = generations if generations is not None else (user_session_generation(create=True), None)
     payload = {
@@ -45,6 +49,9 @@ def create_media_token(
     }
     if account_generation is not None:
         payload["asg"] = account_generation
+    if parent is not None:
+        # A stream or download must not outlive the session that granted it.
+        payload["sid"], payload["sxp"] = parent
     token = jwt.encode(payload, settings.jwt_secret, algorithm="HS256")
     return token, expires_at
 
@@ -156,6 +163,8 @@ def validate_media_token(
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
     try:
         validate_user_session_generation(payload)
+        if "sid" in payload:
+            require_live_session(payload["sid"], payload.get("sxp"))
     except (ValueError, OSError):
         audit_security_denied(
             db=db, request=request, event_type="security.media_token_denied",

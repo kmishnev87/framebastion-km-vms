@@ -3,6 +3,10 @@ package ru.kmvms.mobile.server
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.test.resetMain
 import okhttp3.mockwebserver.*
@@ -233,6 +237,69 @@ class NasUpdatesTest {
         assertFalse(NasUpdateCheck.from(JSONObject(offer19(nas18().replace("1.0.18","1.0.14")))).resolves(stale))
         assertTrue(NasUpdateCheck.from(JSONObject(offer19(nas18().replace("1.0.18","1.0.14")
             .replace("b".repeat(40),stale.candidate.commit)))).resolves(stale))
+    }
+
+    @Test fun watchesPastFifteenMinutesAndRecoversFromUnconfirmedStatusWithoutPollingInBackground() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        var phase = "pulling_images"
+        var calls = 0
+        var checks = 0
+        val gateway = object : NasUpdatesTransport {
+            override suspend fun check(manual: Boolean): NasUpdateCheck {
+                checks++
+                return NasUpdateCheck.from(JSONObject(available))
+            }
+            override suspend fun progress(): NasUpdateProgress {
+                calls++
+                val status = when (phase) {
+                    "unavailable" -> throw java.io.IOException("offline fixture")
+                    "unknown" -> """{"status":"unknown","admission":{"authority":"unknown"}}"""
+                    "done" -> """{"status":"completed","commit_verified":true,"installed_commit":"$commit"}"""
+                    else -> """{"status":"staging","phase":"$phase","elapsed_seconds":$calls}"""
+                }
+                return NasUpdateProgress.from(JSONObject(status))
+            }
+            override suspend fun apply(attempt: NasUpdateAttempt) = error("not requested")
+            override suspend fun cancel() = error("not requested")
+        }
+        val controller = NasUpdatesController(gateway, MemoryStore())
+        try {
+            controller.foreground(true)
+            runCurrent()
+            advanceTimeBy(16 * 60_000L)
+            assertTrue(controller.state.value.watching)
+            assertTrue(calls in 90..110)  // Unchanged phases use the slower interval.
+            val statusTime = controller.state.value.statusCheckedAt
+            assertNotNull(statusTime)
+            phase = "unavailable"
+            advanceTimeBy(4 * 60_000L)
+            assertTrue(controller.state.value.watching)
+            assertTrue(controller.state.value.lastStatusUnconfirmed)
+            assertEquals(statusTime, controller.state.value.statusCheckedAt)
+            assertFalse(controller.state.value.canApply)
+            phase = "unknown"
+            advanceTimeBy(25_000)
+            assertEquals("pulling_images", controller.state.value.operationProgress?.phase)
+            assertTrue(controller.state.value.lastStatusUnconfirmed)
+            controller.foreground(false)
+            runCurrent()
+            val before = calls
+            advanceTimeBy(60_000)
+            assertEquals(before, calls)
+            phase = "done"
+            controller.foreground(true)
+            runCurrent()
+            assertTrue(controller.state.value.progress!!.completed(null))
+            assertFalse(controller.state.value.watching)
+            val completeCalls = calls
+            advanceTimeBy(60_000)
+            assertEquals(completeCalls, calls)
+            assertTrue(checks >= 2)
+        } finally {
+            controller.close()
+            runCurrent()
+            Dispatchers.resetMain()
+        }
     }
 
     @Test fun detailedPhasesAndMeasuredBytesAreNotAnInventedOverallPercentage() {

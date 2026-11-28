@@ -9,7 +9,8 @@ from sqlalchemy.orm import Session
 from app.core.permissions import get_permissions_for_role
 from app.core.login_throttle import LoginThrottled, login_throttle
 from app.core.request_client import ClientIdentityUnavailable, request_client_ip, request_is_https
-from app.core.security import create_access_token, exchange_for_browser_session, verify_password
+from app.core.security import create_access_token, decode_access_token, exchange_for_browser_session, verify_password
+from app.core.session_revocation import revoke_session
 from app.core.live_cookies import live_browser_cookie
 from app.core.web_session import (
     WEB_MODE_HEADER, WEB_SESSION_PATH, browser_event_watch_scope, has_web_session_proof, same_browser_origin,
@@ -27,17 +28,36 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 @router.post("/logout", status_code=204)
 def logout(request: Request):
-    # Works even for an expired access token; no database/global user revocation.
-    # Stream cookies expire shortly but cannot authorize HLS without this cookie.
-    token = request.cookies.get(web_cookie_name(), "")
-    # Logout works with an expired credential, but a different site or a
-    # stale tab must not clear the active browser's cookies.
-    if token and not has_web_session_proof(request, token):
-        raise HTTPException(status_code=403, detail="Browser session proof required")
+    authorization = request.headers.get("authorization")
+    if authorization:
+        scheme, _, token = authorization.partition(" ")
+        if scheme.lower() != "bearer" or not token or " " in token:
+            raise HTTPException(status_code=401, detail="Invalid session")
+    else:
+        token = request.cookies.get(web_cookie_name(), "")
+        # Logout retains the browser's proof requirement, even for expired
+        # credentials: a stale tab cannot clear or revoke another session.
+        if token and not has_web_session_proof(request, token):
+            raise HTTPException(status_code=403, detail="Browser session proof required")
+    if token:
+        try:
+            claims = decode_access_token(token)
+        except InvalidTokenError as exc:
+            if isinstance(exc.__cause__, OSError):
+                raise HTTPException(status_code=503, detail={"code": "session_revocation_unavailable"}) from None
+            # An expired or already revoked credential can still clear local state.
+        else:
+            if (claims.get("web") is True) != (not authorization):
+                raise HTTPException(status_code=401, detail="Invalid session")
+            try:
+                revoke_session(claims["sid"], claims["exp"])
+            except (OSError, ValueError):
+                raise HTTPException(status_code=503, detail={"code": "session_revocation_unavailable"}) from None
     response = Response(status_code=204, headers={"Cache-Control": "no-store"})
-    secure = request_is_https(request)
-    response.delete_cookie(live_browser_cookie(), path="/api/live/", httponly=True, secure=secure, samesite="strict")
-    response.delete_cookie(web_cookie_name(), path=WEB_SESSION_PATH, httponly=True, secure=secure, samesite="strict")
+    if not authorization:
+        secure = request_is_https(request)
+        response.delete_cookie(live_browser_cookie(), path="/api/live/", httponly=True, secure=secure, samesite="strict")
+        response.delete_cookie(web_cookie_name(), path=WEB_SESSION_PATH, httponly=True, secure=secure, samesite="strict")
     return response
 
 
@@ -167,7 +187,6 @@ def activate_browser_session(request: Request, current_user: User = Depends(get_
         raise HTTPException(status_code=401, detail="Sign in again") from None
     # This cookie is session-only unless the old browser chose persistence.
     # Use the validated JWT expiration, never accept a later caller value.
-    from app.core.security import decode_access_token
     expiry = None
     if request.headers.get("x-kmvms-web-persistent") == "1":
         expiry = datetime.fromtimestamp(decode_access_token(token)["exp"], timezone.utc).isoformat()

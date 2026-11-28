@@ -4,7 +4,7 @@
 
 Bring cameras from different manufacturers into one system on your NAS or Linux server. Watch live in the browser or the native Android app, and use a shared timeline to see what happened from more than one angle. Your footage stays on the storage you choose. Local recording, viewing, and AI don't require a camera manufacturer's cloud service.
 
-[Install on your NAS](#quick-start) · [Download the Android APK](https://github.com/kmishnev87/framebastion-km-vms/releases/download/android-v0.8.28/km-vms-android-0.8.28.apk) · [Product overview](docs/OVERVIEW.md) · [Why KM VMS](#why-km-vms) · [Compatibility](#compatibility) · [Complete feature map](#complete-feature-map)
+[Install on your NAS](#quick-start) · [Download the Android APK](https://github.com/kmishnev87/framebastion-km-vms/releases/download/android-v0.8.29/km-vms-android-0.8.29.apk) · [Product overview](docs/OVERVIEW.md) · [Why KM VMS](#why-km-vms) · [Compatibility](#compatibility) · [Complete feature map](#complete-feature-map)
 
 ![KM VMS web dashboard with Cameras, Recordings, Chronology, Live, and AI & Recording](./docs/images/dashboard-en.png)
 
@@ -70,19 +70,19 @@ KM VMS can recover usable unfinished recordings. It checks retention as recordin
 
 ### Keep surveillance responsive as the archive grows
 
-- **Archive and timeline.** Search indexed time ranges, reuse verified playback windows, and invalidate archive totals when relevant recordings change. Recorder tracks changes to the active directory where Linux supports it, groups progress updates, and checks retention for the cameras with new segments.
+- **Archive and timeline.** Search indexed time ranges and reuse verified playback windows. Chronology opens its active-camera catalog without scanning the archive and requests the sources for a shared web seek in one batch. Recorder tracks changes to the active directory where Linux supports it, groups progress updates, and checks retention for the cameras with new segments.
 - **Live and export.** Compatible HLS viewing can reuse a matching stream already received by Recorder. Live probes audio and video together and reuses unchanged camera metadata. Compatible clips avoid intermediate copies; downloads still verify the file and support byte ranges.
-- **Events and background jobs.** ONVIF renews subscriptions when needed. Web tabs in the same session share the event listener, and the NAS updates the shared unread total as events change. Android can reuse that total for the widget; archive jobs resume from persisted state.
+- **Events and background jobs.** ONVIF renews subscriptions when needed. Web tabs in the same session share the event listener, and the NAS maintains the history and shared unread totals as events change. Android can reuse the unread total for the widget. The photo queue wakes when work arrives or a retry is due; requests for archive photos survive a restart.
 
 ## Native Android app
 
-[**Download the signed APK**](https://github.com/kmishnev87/framebastion-km-vms/releases/download/android-v0.8.28/km-vms-android-0.8.28.apk) for **Android 8.0 or later**, or get it on your NAS under **Settings → Download APK**. Save more than one NAS connection and switch between them. Choose which cameras to watch, swipe between them in fullscreen, or pinch to zoom. In Chronology, changing the fullscreen camera doesn't pause shared playback. Save an original recording straight to Android Downloads without making a clip first. Manage supported NAS settings within your account's permissions.
+[**Download the signed APK**](https://github.com/kmishnev87/framebastion-km-vms/releases/download/android-v0.8.29/km-vms-android-0.8.29.apk) for **Android 8.0 or later**, or get it on your NAS under **Settings → Download APK**. Save more than one NAS connection and switch between them. Choose which cameras to watch, swipe between them in fullscreen, or pinch to zoom. In Chronology, changing the fullscreen camera doesn't pause shared playback. Save an original recording straight to Android Downloads without making a clip first. Manage supported NAS settings within your account's permissions.
 
-In **Recordings** and fullscreen **Chronology**, double-tap the left or right side to jump 10 seconds. Drag the playhead to see the target time. In fullscreen Chronology, play/pause, next recording, and speed sit in the timeline row; a reset button appears only when the picture is zoomed. Playback controls hide while you watch and return with a tap. In **Cameras → Video**, refresh a saved camera's thumbnail without changing its settings.
+In **Recordings** and fullscreen **Chronology**, double-tap the left or right side to jump 10 seconds. Drag the playhead to see the target time. In fullscreen Chronology, speed is on the left, play/pause is in the center, and the next segment is on the right. A reset button appears only when the picture is zoomed. Playback controls hide while you watch and return with a tap. In **Cameras → Video**, refresh a saved camera's thumbnail without changing its settings.
 
 In **Camera Events**, use a compact list when you want to scan more rows, or show large photos to recognise an incident at a glance. Filter Android history by a specific day or a custom date range.
 
-Use the **2×1 widget** to configure alerts, open Live, or jump to events from the shared unread count. Expand a phone alert to see its available photo, or choose Live or Recording. A late photo can appear in the same notification without a second alert. Opening an event's photo, Live, or recording acknowledges it if your role allows it. For background delivery Android shows the active UnifiedPush distributor, with a selector when an alternative is available.
+Use the **2×1 widget** to configure alerts, open Live, or jump to events from the shared unread count. Expand a phone alert to see its available photo, or choose Live or Recording. With NAS 1.0.21 and Android 0.8.29 or later, a photo that becomes ready afterward can quietly update the original alert without reviving a dismissed card. Opening an event's photo, Live, or recording acknowledges it if your role allows it. For background delivery Android shows the active UnifiedPush distributor, with a selector when an alternative is available.
 
 Open **System Health** from Android settings. Beside the installed or available NAS or APK version, tap the icon to see its release notes. In **AI & Recording**, tap a camera's status to see its available diagnostics.
 
@@ -90,13 +90,13 @@ Open **System Health** from Android settings. Beside the installed or available 
 
 ## Quick start
 
-Use a compatible NAS or Linux host with Docker Engine **25.0+**, Docker Compose **2.20.2+** (or compatible `healthcheck.start_interval` support), and the [required host utilities and permissions](https://github.com/kmishnev87/framebastion-km-vms/blob/v1.0.20/docs/INSTALL.md#before-you-start). You do not need Node.js, npm, or Git on the host for a normal installation.
+Use a compatible NAS or Linux host with Docker Engine **25.0+**, Docker Compose **2.20.2+** (or compatible `healthcheck.start_interval` support), and the [required host utilities and permissions](https://github.com/kmishnev87/framebastion-km-vms/blob/v1.0.21/docs/INSTALL.md#before-you-start). You do not need Node.js, npm, or Git on the host for a normal installation.
 
-1. **Install release `v1.0.20`** on the server:
+1. **Install release `v1.0.21`** on the server:
 
    ```sh
-   curl -fsSL https://raw.githubusercontent.com/kmishnev87/framebastion-km-vms/v1.0.20/scripts/install.sh -o km-vms-install.sh
-   sh km-vms-install.sh --branch v1.0.20
+   curl -fsSL https://raw.githubusercontent.com/kmishnev87/framebastion-km-vms/v1.0.21/scripts/install.sh -o km-vms-install.sh
+   sh km-vms-install.sh --branch v1.0.21
    ```
 
 2. **Open `http://<NAS-IP>:8088/setup`** on a trusted network. Choose where to keep the archive and create your owner account. There is no default administrator password.
@@ -104,7 +104,7 @@ Use a compatible NAS or Linux host with Docker Engine **25.0+**, Docker Compose 
 
 **Already installed?** Use **Settings → Maintenance** to update. Do not run the new installation command over your existing directory.
 
-[Installation and maintenance guide](https://github.com/kmishnev87/framebastion-km-vms/blob/v1.0.20/docs/INSTALL.md) · [All releases](https://github.com/kmishnev87/framebastion-km-vms/releases)
+[Installation and maintenance guide](https://github.com/kmishnev87/framebastion-km-vms/blob/v1.0.21/docs/INSTALL.md) · [All releases](https://github.com/kmishnev87/framebastion-km-vms/releases)
 
 ## Compatibility
 
@@ -113,12 +113,12 @@ Use a compatible NAS or Linux host with Docker Engine **25.0+**, Docker Compose 
 - **Network.** Use HTTP on a trusted local network. For remote access, use a VPN or HTTPS through a secured reverse proxy. Android accepts a local `IP:port` address, warns before connecting over unencrypted HTTP, and verifies HTTPS certificates. The installer doesn't open your NAS to the internet or issue a certificate.
 - **Languages.** The web and Android interfaces are available in English, Russian, and Simplified Chinese.
 
-[Camera setup and compatibility notes](https://github.com/kmishnev87/framebastion-km-vms/blob/v1.0.20/docs/INSTALL.md#4-add-cameras-and-choose-your-language)
+[Camera setup and compatibility notes](https://github.com/kmishnev87/framebastion-km-vms/blob/v1.0.21/docs/INSTALL.md#4-add-cameras-and-choose-your-language)
 
 ## Documentation and support
 
-- [Install, update, and troubleshoot](https://github.com/kmishnev87/framebastion-km-vms/blob/v1.0.20/docs/INSTALL.md)
-- [Set up recording profiles and local AI rules](https://github.com/kmishnev87/framebastion-km-vms/blob/v1.0.20/docs/AI-RECORDING.md)
+- [Install, update, and troubleshoot](https://github.com/kmishnev87/framebastion-km-vms/blob/v1.0.21/docs/INSTALL.md)
+- [Set up recording profiles and local AI rules](https://github.com/kmishnev87/framebastion-km-vms/blob/v1.0.21/docs/AI-RECORDING.md)
 - [Report a bug or suggest an improvement](https://github.com/kmishnev87/framebastion-km-vms/issues)
 
 Diagnostic reports are sent only at your request. Server reports don't contain video recordings; the Android app sends its own diagnostics separately. Keep credentials and private diagnostic archives out of public issues.
@@ -434,8 +434,8 @@ The current NAS and Android source tree: 624 entries in 21 tables. Each row desc
 | 48 | Recalculate the chosen automatic mode when the workspace resizes; if adding a camera exceeds the 1.8-second frame budget, let the operator switch to Grid or cancel the addition. |
 | 49 | Drag a camera row into a new position in the sidebar, or onto the archive wall. |
 | 50 | Play through a gap without repeatedly reopening the same unavailable range, and prepare a known upcoming recording before reaching it. |
-| 51 | Preview the seek time before releasing the shared timeline in fullscreen; seek all cameras together without automatically resuming from Pause. |
-| 52 | On Android, double-tap the left or right side of fullscreen video to seek 10 seconds; use the timeline row for play/pause, the next recording and speed. |
+| 51 | Preview the seek time before releasing the shared timeline in fullscreen; seek all cameras together without automatically resuming from Pause. The web requests sources for up to 16 cameras together. |
+| 52 | On Android, double-tap the left or right side of fullscreen video to seek 10 seconds; use speed on the left, play/pause in the center, and next segment on the right. |
 | 53 | On Android, zoom the fullscreen archive video and reset to 1× with a button shown only while zoomed in. |
 
 </details>
@@ -707,7 +707,7 @@ The current NAS and Android source tree: 624 entries in 21 tables. Each row desc
 | 49 | Receive background alerts through the bundled UnifiedPush delivery option on phones with Google Play services, or a compatible installed distributor. |
 | 50 | Enable or disable delivery to a specific phone only. |
 | 51 | Send a test notification to the phone. |
-| 52 | Get one alert without waiting for the camera to finish its image. A ready or late snapshot appears in the same expanded card when available, including through the Huawei layout. |
+| 52 | Get one alert without waiting for the image. With a compatible NAS and APK, a late photo can be added to the same active card without sounding again or reopening a dismissed card. |
 | 53 | Open Live or Recording from separate buttons on the notification. |
 | 54 | Tap a notification to open Live for an event under an hour old, or check archive availability for an older one. |
 | 55 | Update the widget's unread count without posting a separate visible notification. |
@@ -816,7 +816,7 @@ The current NAS and Android source tree: 624 entries in 21 tables. Each row desc
 | 11 | Choose an available acceleration mode or run on the CPU. |
 | 12 | Sign in with an individual account. |
 | 13 | Choose to stay signed in to the web app until the end of the NAS system day. |
-| 14 | End the current session by signing out. |
+| 14 | Sign out and revoke that server session without signing out other devices. Android needs a connection to the NAS to complete server-side revocation. |
 | 15 | View the user list. |
 | 16 | Create a user with an individual sign-in. |
 | 17 | Change a user's display name. |
@@ -904,7 +904,7 @@ The current NAS and Android source tree: 624 entries in 21 tables. Each row desc
 | 9 | Apply managed database schema migrations when changing versions. |
 | 10 | See the current operation: downloading, verifying, building, preparing the database, or starting services. |
 | 11 | See completed stages and elapsed time. |
-| 12 | Manually request the status of an update already in progress. |
+| 12 | Manually request the status of an update. Android also keeps checking an active NAS update while its screen is open, including after a short interruption. |
 | 13 | Recover the operation view after reconnecting to the NAS. |
 | 14 | Verify the services and installed version after applying the update. |
 | 15 | Restore the previous installation after an unsuccessful update when rollback is available. |

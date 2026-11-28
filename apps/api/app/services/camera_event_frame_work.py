@@ -13,6 +13,7 @@ LEGACY_LINK = "camera_frame.link"
 DELETE = "camera_frame.delete"
 ARCHIVE = "camera_frame.snapshot_archive"
 ARCHIVE_RETRY_SECONDS = 45
+FAST_CAPTURE_SECONDS = 4
 
 
 def _job(kind, event_id, run_after, metadata=None):
@@ -27,12 +28,13 @@ def _job(kind, event_id, run_after, metadata=None):
 
 def _stage(db, jobs):
     if not jobs:
-        return
+        return False
     factory = sqlite_insert if db.get_bind().dialect.name == "sqlite" else pg_insert
     table = AuditEvent.__table__
     # Stable IDs make retries of the originating event transaction idempotent.
     for offset in range(0, len(jobs), 128):
         db.execute(factory(table).values(jobs[offset:offset + 128]).on_conflict_do_nothing(index_elements=["id"]))
+    return True
 
 
 def stage_deletions(db, rows, now):
@@ -46,16 +48,27 @@ def stage_deletions(db, rows, now):
         except (TypeError, ValueError):
             # A malformed historical ID cannot name a frame on disk.
             continue
-    _stage(db, identifiers)
+    return _stage(db, identifiers)
 
 
-def stage_archive_frame(db, *, camera_id, event_id, revision, occurred, received, now, segment_minutes):
-    # Retry only a failed fast capture, with a deadline covering a normal
-    # recording segment's finalization. No schema or always-on scan is needed.
+def archive_frame_id(event_id):
+    return str(uuid5(NAMESPACE_OID, f"km-vms:{ARCHIVE}:{UUID(str(event_id))}"))
+
+
+def stage_archive_frame(db, *, camera_id, event_id, revision, occurred, received, segment_minutes):
+    # Durable even if the bounded fast queue is full. Let the fast path finish
+    # first, and keep enough time for a normal recording segment to finalize.
     lifetime = min(60 * 60, max(3 * 60, (segment_minutes or 0) * 60 + 3 * 60))
     expires = received + timedelta(seconds=lifetime)
-    if expires > now:
-        _stage(db, [_job(ARCHIVE, event_id, now.replace(tzinfo=None), {
-            "camera_id": camera_id, "revision": revision, "occurred": occurred.isoformat(),
-            "expires": expires.isoformat(),
-        })])
+    run_after = received + timedelta(seconds=FAST_CAPTURE_SECONDS)
+    return _stage(db, [_job(ARCHIVE, event_id, run_after.replace(tzinfo=None), {
+        "camera_id": camera_id, "revision": revision, "occurred": occurred.isoformat(),
+        "expires": expires.isoformat(),
+    })])
+
+
+def notify_committed_frames():
+    """Wake the local subscriber after the transaction publishing work commits."""
+    from app.services.ai_event_history import wake_frame_jobs
+
+    wake_frame_jobs()

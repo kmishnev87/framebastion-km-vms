@@ -12,6 +12,7 @@ object PushLifecycle {
         val disabled = PushStore(context).disable(profileId, all = true)
         if (disabled != null) UnifiedPush.unregister(context, disabled.instance)
         MobileNotifications.clear(context, profileId)
+        PushPhotoSignals.clear(context, profileId)
         ru.kmvms.mobile.events.EventFrameCache.clear(context, profileId)
         ru.kmvms.mobile.widget.WidgetUnreadStore(context).clear(profileId)
         ru.kmvms.mobile.widget.AlertWidgetProvider.refresh(context)
@@ -48,7 +49,11 @@ object PushLifecycle {
                 PushUploadWorker.enqueue(context, profileId)
             }
             PushRecovery.NEEDS_SERVICE -> store.status(profileId, PushStatus.SERVER_REJECTED, binding.revision)
-            PushRecovery.NONE -> Unit
+            PushRecovery.NONE -> if (binding.enabled && remote.has("preview_updates") && !remote.optBoolean("preview_updates")) {
+                if (store.renew(profileId, expectedRevision = binding.revision) != null) {
+                    PushUploadWorker.enqueue(context, profileId)
+                }
+            }
         }
     }
 }

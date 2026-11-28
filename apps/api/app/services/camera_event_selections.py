@@ -88,6 +88,7 @@ def apply(db, user_id, selection_id, *, excluded_ids=(), delete=False, actor=Non
         excluded = set(str(value) for value in excluded_ids)
         ids = [value for value in members if value not in excluded]
         changed = unread_changed = 0
+        frame_jobs = False
         # One atomic user action with bounded SQL parameters, including on
         # PostgreSQL. Never expand the saved IDs by re-running a mutable filter.
         for offset in range(0, len(ids), 1000):
@@ -98,7 +99,7 @@ def apply(db, user_id, selection_id, *, excluded_ids=(), delete=False, actor=Non
             unread = events.unread_locked_events(db, rows)
             if delete:
                 batch = [row.id for row in rows]
-                events.stage_deletions(db, rows, events.now_utc())
+                frame_jobs = events.stage_deletions(db, rows, events.now_utc()) or frame_jobs
                 db.query(AuditEvent).filter(AuditEvent.category == events.READ_CATEGORY,
                     AuditEvent.target_id.in_(batch)).delete(synchronize_session=False)
                 changed += events.event_query(db).filter(AuditEvent.id.in_(batch)).delete(synchronize_session=False)
@@ -115,11 +116,13 @@ def apply(db, user_id, selection_id, *, excluded_ids=(), delete=False, actor=Non
             if logged is None:
                 raise RuntimeError("camera_event_delete_audit_failed")
         if changed:
-            events.touch_attention(db, unread_delta=-unread_changed)
+            events.touch_attention(db, unread_delta=-unread_changed, history_delta=-changed if delete else 0)
         db.commit()
     except Exception:
         db.rollback()
         raise
+    if frame_jobs:
+        events.notify_committed_frames()
     if changed:
         events.notify_change()
     return changed

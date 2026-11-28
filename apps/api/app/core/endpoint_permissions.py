@@ -254,6 +254,7 @@ ENDPOINT_PERMISSIONS: tuple[EndpointPermission, ...] = (
     EndpointPermission("recordings", "DELETE", "/recordings/all", PERMISSION_DELETE_RECORDINGS, "require_permission", "Legacy compatibility route; destructive execution requires a server-issued plan."),
     EndpointPermission("chronology", "GET", "/chronology/resolve-time", PERMISSION_VIEW_TIMELINE, "require_permission", "Resolve manual calendar input to an exact UTC instant without scanning the archive."),
     EndpointPermission("chronology", "GET", "/chronology/playback", PERMISSION_VIEW_TIMELINE, "require_permission"),
+    EndpointPermission("chronology", "POST", "/chronology/playback/batch", PERMISSION_VIEW_TIMELINE, "require_permission", "Resolves up to 16 scoped playback sources."),
     EndpointPermission("chronology", "GET", "/chronology/ranges", PERMISSION_VIEW_TIMELINE, "require_permission"),
     EndpointPermission("chronology", "GET", "/chronology/next-recording", PERMISSION_VIEW_TIMELINE, "require_permission"),
     EndpointPermission("chronology", "POST", "/chronology/download-token", PERMISSION_VIEW_TIMELINE, "require_permission", "Issues short-lived scoped token for native source recording download by camera_id + timestamp."),

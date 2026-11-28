@@ -7,13 +7,13 @@ import { reconcilePlaybackMembership } from "./workspaceContinuity";
 import { archiveSourceCovers } from "./archiveGroupPlayback";
 import { archiveLookupBackoff, ARCHIVE_LOOKAHEAD_MS, knownArchiveGap } from "./archiveRangeCoverage";
 
-async function boundedLookup(url, signal) {
+async function boundedLookup(url, signal, options = {}) {
   const controller = new AbortController();
   const abort = () => controller.abort();
   if (signal?.aborted) abort();
   else signal?.addEventListener("abort", abort, { once: true });
   const timer = setTimeout(abort, 12000);
-  try { return await apiFetch(url, { signal: controller.signal }); }
+  try { return await apiFetch(url, { ...options, signal: controller.signal }); }
   finally { clearTimeout(timer); signal?.removeEventListener("abort", abort); }
 }
 
@@ -27,6 +27,12 @@ function eventReferenceForTile(event, tile) {
   return event?.cameraId === String(tile.cameraId) && (!event.tileId || event.tileId === tile.id) ? event.playbackRef : null;
 }
 
+function playbackForCamera(tile, ts, signal, preferredRef) {
+  const reference = preferredRef ? `&playback_ref=${encodeURIComponent(preferredRef)}` : "";
+  return boundedLookup(
+    `/chronology/playback?camera_id=${encodeURIComponent(tile.cameraId)}&ts=${encodeURIComponent(ts)}${reference}`, signal);
+}
+
 export default function useChronologySources({ tilesRef, tileSourceKey, currentTs, currentTsRef, isPlaying, isScrubbingRef,
   formatProductTimestampParam, rangeCoverageRef, getEventPlaybackAt, captureWorkspaceLookup }) {
   const playbackMapRef = useRef({});
@@ -34,6 +40,7 @@ export default function useChronologySources({ tilesRef, tileSourceKey, currentT
   const playbackResolverRef = useRef(null);
   const membershipResolverRef = useRef(null);
   const warmedSources = useRef(new Map());
+  const batchingUnavailable = useRef(false);
   if (!playbackResolverRef.current) {
     const playback = createCoalescedPlaybackResolver();
     const membership = createCoalescedPlaybackResolver();
@@ -66,7 +73,45 @@ export default function useChronologySources({ tilesRef, tileSourceKey, currentT
     warmedSources.current.clear();
   }
 
-  async function fetchPlaybackForTile(tile, ts, forceReload = false, targetMs = currentTs?.getTime(), signal, automatic = false, preferredRef = null) {
+  function resolveTiles(tiles, ts, signal, resolve, isCurrent) {
+    const pending = [];
+    const lookup = (tile, reference) => new Promise((ok, fail) => pending.push({ tile, reference, ok, fail }));
+    // A cache hit/gap does not enqueue a request. All actual synchronous
+    // lookups for this instant register before their first await.
+    const results = tiles.map(tile => resolve(tile, lookup));
+    const singles = () => {
+      for (const item of pending) {
+        playbackForCamera(item.tile, ts, signal, item.reference).then(item.ok, item.fail);
+      }
+    };
+    if (pending.length < 2 || pending.length > 16 || batchingUnavailable.current) singles();
+    else {
+      const started = Date.now();
+      const items = pending.map(({ tile, reference }) => ({
+        camera_id: Number(tile.cameraId), ...(reference ? { playback_ref: reference } : {}),
+      }));
+      boundedLookup("/chronology/playback/batch", signal, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ts, items }),
+      }).then(data => {
+        if (!Array.isArray(data?.items) || data.items.length !== pending.length
+          || data.items.some((item, index) => String(item?.camera_id) !== String(pending[index].tile.cameraId))) {
+          throw new Error("Invalid chronology batch response");
+        }
+        data.items.forEach((item, index) => pending[index].ok({ ...item, batchRequestedAt: started }));
+      }).catch(error => {
+        if (!signal?.aborted && (isCurrent?.() ?? true) && [404, 405, 501].includes(error?.status)) {
+          // The previous server binary can still serve individual lookups.
+          batchingUnavailable.current = true;
+          singles();
+        } else for (const item of pending) item.fail(error);
+      });
+    }
+    return Promise.all(results);
+  }
+
+  async function fetchPlaybackForTile(tile, ts, forceReload = false, targetMs = currentTs?.getTime(), signal, automatic = false,
+    preferredRef = null, lookup = null) {
     const prev = playbackMapRef.current[tile.id];
     const sameCamera = String(prev?.sourceCameraId || prev?.cameraId || "") === String(tile.cameraId || "");
     if (!forceReload && sameCamera && (!preferredRef || (automatic && prev?.playbackRef === preferredRef))
@@ -113,10 +158,7 @@ export default function useChronologySources({ tilesRef, tileSourceKey, currentT
     }
 
     try {
-      const reference = preferredRef ? `&playback_ref=${encodeURIComponent(preferredRef)}` : "";
-      const response = await boundedLookup(
-        `/chronology/playback?camera_id=${encodeURIComponent(tile.cameraId)}&ts=${encodeURIComponent(ts)}${reference}`, signal,
-      );
+      const response = await (lookup ? lookup(tile, preferredRef) : playbackForCamera(tile, ts, signal, preferredRef));
 
       const hasVideo = Boolean(response?.has_video);
       const relPath = hasVideo ? (response?.rel_path || null) : null;
@@ -132,6 +174,10 @@ export default function useChronologySources({ tilesRef, tileSourceKey, currentT
       const lookupState = hasVideo ? "available" : availabilityStatus === "no_recording" ? "empty" : "error";
       const sourceStartMs = hasVideo && Number.isFinite(targetMs) ? targetMs - offsetSec * 1000 : null;
       const durationSec = hasVideo ? sourceDuration(response) : 0;
+      const expiresIn = Math.min(600, Number(response?.expires_in || 0));
+      const batchGrant = hasVideo && typeof response?.media_token === "string" && response.media_token.length > 0
+        && expiresIn > 0 && Number.isFinite(response.batchRequestedAt)
+        ? { token: response.media_token, expiresAt: response.batchRequestedAt + 1000 * expiresIn } : null;
 
       const sameSource =
         !forceReload &&
@@ -160,6 +206,7 @@ export default function useChronologySources({ tilesRef, tileSourceKey, currentT
         containerFormat,
         fileExtension,
         mimeType,
+        batchGrant,
         playbackKey: sameSource
           ? prev.playbackKey
           : `${tile.id}-${cameraId || "empty"}-${segmentId || relPath || "empty"}-${archiveRootId || "root"}-${availabilityStatus}-${offsetSec}-${containerFormat || fileExtension || "unknown"}-${Date.now()}`,
@@ -192,11 +239,11 @@ export default function useChronologySources({ tilesRef, tileSourceKey, currentT
       automatic,
       valid: () => (isCurrent?.() ?? true) &&
         (!eventSource?.tileId || !getEventPlaybackAt || getEventPlaybackAt(targetMs) === eventSource),
-      run: signal => Promise.all(sourceTiles.map(async (tile) => {
+      run: signal => resolveTiles(sourceTiles, ts, signal, async (tile, lookup) => {
         const reference = eventReferenceForTile(eventSource, tile);
-        const value = await fetchPlaybackForTile(tile, ts, forceReload, targetMs, signal, automatic, reference);
+        const value = await fetchPlaybackForTile(tile, ts, forceReload, targetMs, signal, automatic, reference, lookup);
         return [tile.id, value === playbackMapRef.current[tile.id] ? value : { ...value, sourceCameraId: String(tile.cameraId) }];
-      })),
+      }, isCurrent),
       apply: applySources,
     });
   }
@@ -215,10 +262,13 @@ export default function useChronologySources({ tilesRef, tileSourceKey, currentT
     const isCurrent = captureWorkspaceLookup?.();
     membershipResolverRef.current.resolve({
       valid: () => (isCurrent?.() ?? true) && (!currentTsRef || currentTsRef.current?.getTime() === targetMs),
-      run: signal => Promise.all(missing.map(async (tile) => [tile.id, {
-        ...await fetchPlaybackForTile(tile, formatProductTimestampParam(currentTs), false, targetMs, signal, false, eventReferenceForTile(event, tile)),
-        sourceCameraId: String(tile.cameraId),
-      }])),
+      run: signal => {
+        const ts = formatProductTimestampParam(currentTs);
+        return resolveTiles(missing, ts, signal, async (tile, lookup) => [tile.id, {
+          ...await fetchPlaybackForTile(tile, ts, false, targetMs, signal, false, eventReferenceForTile(event, tile), lookup),
+          sourceCameraId: String(tile.cameraId),
+        }], isCurrent);
+      },
       apply: results => applySources(results, { onlyMissing: true }),
     });
   }, [tileSourceKey]);

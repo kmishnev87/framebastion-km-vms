@@ -348,6 +348,7 @@
     <string name="nas_update">更新</string>
     <string name="nas_update_confirmation">将 NAS 更新到 %1$s？实时视频和录像将暂时中断。使用与网页版相同的受保护更新程序。</string>
     <string name="nas_reconnecting">正在重新连接 NAS…</string>
+    <string name="nas_last_status_unconfirmed">当前状态尚未确认。正在显示 NAS 的上次回复。</string>
     <string name="nas_elapsed">已用时间：%1$d:%2$02d</string>
     <string name="archive_maintenance">录像维护</string>
     <string name="archive_scan">检查录像</string>

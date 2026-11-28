@@ -43,10 +43,17 @@ class MobilePushService : PushService() {
             return
         }
         if (!binding.enabled) { log(DiagnosticCode.PUSH_DISABLED); return }
+        val app = applicationContext
+        snapshotReadyId(message.content)?.let { eventId ->
+            if (MobileNotifications.allowed(app)) runCatching {
+                PushPhotoSignals.remember(app, profile.id, instance, eventId)
+                EventPreviewWorker.enqueueReady(app, profile.id, instance, eventId)
+            }.onFailure { log(DiagnosticCode.PUSH_PREVIEW_MISSING) }
+            return
+        }
         val envelope = runCatching { PushEnvelope.parse(message.content) }.getOrNull()
         if (envelope == null) { log(DiagnosticCode.PUSH_PARSE_FAILED); return }
         AppDiagnostics.record(DiagnosticCode.PUSH_PARSED, DiagnosticArea.PUSH, profile.id, envelope.eventId, envelope.cameraId)
-        val app = applicationContext
         if (!envelope.preview || !MobileNotifications.allowed(app)) {
             runCatching { MobileNotifications.show(app, profile, envelope) }.onFailure { log(DiagnosticCode.PUSH_POST_FAILED) }
             return
@@ -61,7 +68,11 @@ class MobilePushService : PushService() {
                 runCatching { MobileNotifications.show(app, profile, envelope, image) }
                     .onFailure { log(DiagnosticCode.PUSH_POST_FAILED) }.getOrDefault(false)
             }, deferPhoto = {
-                runCatching { EventPreviewWorker.enqueue(app, profile.id, instance, envelope) }
+                runCatching {
+                    if (!envelope.previewUpdate) EventPreviewWorker.enqueue(app, profile.id, instance, envelope)
+                    else if (PushPhotoSignals.has(app, profile.id, instance, envelope.eventId))
+                        EventPreviewWorker.enqueueReady(app, profile.id, instance, envelope.eventId, cardJustPosted = true)
+                }
                     .onFailure { AppDiagnostics.record(DiagnosticCode.PUSH_PREVIEW_MISSING, DiagnosticArea.PUSH,
                         profile.id, envelope.eventId, envelope.cameraId) }
             })

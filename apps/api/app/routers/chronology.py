@@ -6,8 +6,9 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from sqlalchemy import and_, func, or_
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from pydantic import BaseModel, ConfigDict, Field, StrictInt
+from sqlalchemy import and_, func, literal, or_
 from sqlalchemy.orm import Session
 
 from app.core.permissions import PERMISSION_VIEW_TIMELINE, user_has_permission
@@ -43,6 +44,19 @@ router = APIRouter(prefix="/chronology", tags=["chronology"])
 MAX_RANGE_CAMERAS = 64
 MAX_RANGE_SEGMENTS = 100_000
 MAX_RANGE_PROCESSING_SECONDS = 5
+MAX_PLAYBACK_BATCH = 16
+
+
+class PlaybackBatchItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    camera_id: StrictInt = Field(ge=1, le=2_147_483_647)
+    playback_ref: str | None = Field(default=None, min_length=1, max_length=128)
+
+
+class PlaybackBatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ts: str = Field(min_length=1, max_length=80)
+    items: list[PlaybackBatchItem] = Field(min_length=1, max_length=MAX_PLAYBACK_BATCH)
 
 OWNERSHIP_KM_VMS = "KM VMS"
 RECORDER_SOURCE = "recorder"
@@ -159,22 +173,29 @@ def _finalized_segments_query(db: Session):
 def chronology_cameras(db: Session = Depends(get_db),
                        current_user: User = Depends(require_permission("view_timeline"))):
     """Archive-only catalog; retained cameras must never reappear in Live."""
-    retained = _finalized_segments_query(db).with_entities(RecordingSegment.camera_id).distinct()
-    cameras = db.query(Camera).filter(or_(Camera.deleted_at.is_(None), Camera.id.in_(retained)),
-                                     Camera.status != "deleting").all()
-    deleted_ids = [camera.id for camera in cameras if camera.deleted_at is not None]
-    names = {}
-    if deleted_ids:
-        candidates = _finalized_segments_query(db).filter(RecordingSegment.camera_id.in_(deleted_ids),
-            RecordingSegment.camera_name_snapshot.isnot(None), func.length(RecordingSegment.camera_name_snapshot) > 0).with_entities(
-                RecordingSegment.camera_id.label("camera_id"), RecordingSegment.camera_name_snapshot.label("name"),
-                func.row_number().over(partition_by=RecordingSegment.camera_id,
-                    order_by=(RecordingSegment.started_at.desc(), RecordingSegment.id.desc())).label("rank")).subquery()
-        names = {row.camera_id: row.name for row in db.query(candidates).filter(candidates.c.rank == 1).all()}
+    return _chronology_catalog(db)
+
+
+def _chronology_catalog(db):
+    # Two branches, one database snapshot. Only retained/deleted cameras need
+    # index probes; neither branch ranks or groups the entire recording table.
+    segments = (_finalized_segments_query(db).filter(RecordingSegment.camera_id == Camera.id).correlate(Camera)
+        .order_by(RecordingSegment.started_at.desc(), RecordingSegment.id.desc()))
+    # ORDER BY makes the inventory index useful even for a deleted camera with
+    # no recordings (LIMIT alone can tempt PostgreSQL into a full table scan).
+    retained = segments.with_entities(RecordingSegment.id).limit(1).scalar_subquery()
+    latest_name = (segments.with_entities(RecordingSegment.camera_name_snapshot)
+        .filter(RecordingSegment.camera_name_snapshot.isnot(None), func.length(RecordingSegment.camera_name_snapshot) > 0)
+        .limit(1).scalar_subquery())
+    live = db.query(Camera, literal(None).label("archive_name")).filter(
+        Camera.deleted_at.is_(None), Camera.status != "deleting")
+    archived = db.query(Camera, latest_name.label("archive_name")).filter(
+        Camera.deleted_at.isnot(None), Camera.status != "deleting", retained.isnot(None))
+    cameras = live.union_all(archived).all()
     result = []
-    for camera in cameras:
+    for camera, archive_name in cameras:
         deleted = camera.deleted_at is not None
-        name = (names.get(camera.id) if deleted else camera.name) or camera.name
+        name = archive_name or camera.name
         if deleted:
             name = DELETED_CAMERA_MARKER_RE.sub("", str(name or "")) or f"Camera {camera.id}"
         result.append({"id": camera.id, "name": name, "deleted": deleted,
@@ -374,14 +395,54 @@ def chronology_playback(
 
     ctx = timezone_context(db)
     instant = _parse_ts(ts, "timestamp", ctx)
+    return _playback_for_camera(db, camera_id, ctx, instant, playback_ref)
+
+
+def _playback_for_camera(db, camera_id, ctx, instant, playback_ref, *, snapshot=None):
     if isinstance(playback_ref, str):
         # The reference is a selection hint, not a credential. Apply the same
         # camera, root, finalization and permission rules as serving the file.
         segment = _segment_by_identity(db, camera_id=camera_id, playback_ref=playback_ref)
         if not _contains_target(segment, instant):
             raise HTTPException(status_code=404, detail="Recording does not cover timestamp")
-        return event_recording_playback(db, camera_id, instant, ctx, segment)
-    return _resolve_playback(db, camera_id, ctx, instant)
+        return _resolve_playback(db, camera_id, ctx, instant, segments=(segment,), snapshot=snapshot)
+    return _resolve_playback(db, camera_id, ctx, instant, snapshot=snapshot)
+
+
+@router.post("/playback/batch")
+def chronology_playback_batch(payload: PlaybackBatch, response: Response, db: Session = Depends(get_db),
+                              current_user: User = Depends(require_permission("view_timeline"))):
+    # Same permission and validated source as the existing single-camera read.
+    # Nothing can be written, and the file route still revalidates every grant.
+    response.headers["Cache-Control"] = "no-store"
+    ctx = timezone_context(db)
+    instant = _parse_ts(payload.ts, "timestamp", ctx)
+    ids = {item.camera_id for item in payload.items}
+    present = {row.id for row in db.query(Camera.id).filter(Camera.id.in_(ids))}
+    resolved = {}
+    results = []
+    with ArchiveReadSnapshot(db, group_files=True) as snapshot:
+        for item in payload.items:
+            key = item.camera_id, item.playback_ref
+            if key not in resolved:
+                source = {"camera_id": item.camera_id, "has_video": False, "availability_status": "lookup_error"}
+                if item.camera_id in present:
+                    try:
+                        source = _playback_for_camera(db, item.camera_id, ctx, instant, item.playback_ref, snapshot=snapshot)
+                    except HTTPException as exc:
+                        if exc.status_code not in {400, 404, 409}:
+                            raise
+                    if source["has_video"]:
+                        # Use the resolved segment and archive root, not names or
+                        # paths supplied by the client. This grant can only stream.
+                        token, expires = create_media_token(user=current_user, scope="chronology", resource={
+                            "segment_id": int(source["segment_id"]), "archive_root_id": source["archive_root_id"],
+                            "action": "stream",
+                        })
+                        source.update(media_token_response(token, expires))
+                resolved[key] = source
+            results.append(resolved[key])
+    return {"items": results}
 
 
 def event_playback(db: Session, camera_id: int, instant: datetime, ctx: TimezoneContext) -> dict:
@@ -396,7 +457,7 @@ def event_recording_playback(db: Session, camera_id: int, instant: datetime, ctx
     return _resolve_playback(db, camera_id, ctx, instant, segments=exact)
 
 
-def _resolve_playback(db: Session, camera_id: int, ctx: TimezoneContext, target: datetime, *, segments=None) -> dict:
+def _resolve_playback(db: Session, camera_id: int, ctx: TimezoneContext, target: datetime, *, segments=None, snapshot=None) -> dict:
     if segments is None:
         segments = _covering_segments(db, camera_id=camera_id, target=target)
     unavailable = None
@@ -408,7 +469,7 @@ def _resolve_playback(db: Session, camera_id: int, ctx: TimezoneContext, target:
 
         start_dt, end_dt = interval
         try:
-            file_path = _resolve_segment_path(segment)
+            file_path = _resolve_segment_path(segment) if snapshot is None else _resolve_segment_path(segment, snapshot=snapshot)
         except HTTPException as exc:
             if exc.status_code not in {404, 409}:
                 raise

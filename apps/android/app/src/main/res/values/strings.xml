@@ -348,6 +348,7 @@
     <string name="nas_update">Update</string>
     <string name="nas_update_confirmation">Update the NAS to %1$s? Live video and recording will be temporarily interrupted. The same protected updater as in the web application will be used.</string>
     <string name="nas_reconnecting">Reconnecting to the NAS…</string>
+    <string name="nas_last_status_unconfirmed">Current status not confirmed. Showing the last NAS response.</string>
     <string name="nas_elapsed">Elapsed: %1$d:%2$02d</string>
     <string name="archive_maintenance">Archive maintenance</string>
     <string name="archive_scan">Check archive</string>

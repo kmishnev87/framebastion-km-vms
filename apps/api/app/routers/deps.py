@@ -83,6 +83,7 @@ def get_current_user(
     # A derivative media grant must inherit the authenticated session, never
     # acquire a newer generation if revocation happens during this request.
     user._access_session_generations = (payload["usg"], payload.get("asg"))
+    user._access_session_reference = (payload["sid"], payload["exp"])
     return user
 
 

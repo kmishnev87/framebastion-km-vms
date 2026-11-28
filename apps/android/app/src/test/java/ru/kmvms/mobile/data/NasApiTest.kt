@@ -106,7 +106,10 @@ class NasApiTest {
             server.enqueue(MockResponse().setResponseCode(204)); server.enqueue(meResponse())
             val api = client(server)
             api.login("fixture", "dummy"); api.logout(); api.useSession("renewed-fixture"); api.me()
-            server.takeRequest(); server.takeRequest()
+            server.takeRequest()
+            val logout = server.takeRequest()
+            assertEquals("/api/auth/logout", logout.path)
+            assertEquals("Bearer fixture", logout.getHeader("Authorization"))
             assertNull(server.takeRequest().getHeader("Cookie"))
         }
     }

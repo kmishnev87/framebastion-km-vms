@@ -16,6 +16,7 @@ from app.models.storage_operation import StorageWorkerLease
 from app.services import camera_events as events
 from app.services.mobile_push_transport import PushDeliveryError, send_push, validate_subscription
 from app.services import mobile_push_store as store
+from app.services import mobile_preview_store as previews
 from app.services.storage_operations_foundation import acquire_worker_lease, release_worker_lease, renew_worker_lease
 from app.services.timezone_contract import timezone_context
 
@@ -36,18 +37,22 @@ def wake_local():
     wake_mobile_push_worker()
 
 
-def status(row):
-    return {"device_id": row.device_id, "enabled": row.enabled, "badge_enabled": row.badge_enabled, "revision": row.revision,
+def status(row, *, preview_updates=False):
+    return {"device_id": row.device_id, "enabled": row.enabled, "badge_enabled": row.badge_enabled,
+            "preview_updates": preview_updates, "revision": row.revision,
             "label": row.label, "status": row.last_status,
             "registered_at": row.registered_at.isoformat() + "Z",
             "last_sent_at": row.last_sent_at.isoformat() + "Z" if row.last_sent_at else None}
 
 
-def register_device(db, user_id, device_id, revision, label, enabled, subscription, *, badge_enabled=False):
+def register_device(db, user_id, device_id, revision, label, enabled, subscription, *, badge_enabled=False, preview_updates=False):
     normalized = validate_subscription(subscription) if enabled or badge_enabled else None
     configuration = {"label": label, "enabled": enabled, "subscription": normalized}
     if badge_enabled:
         configuration["badge_enabled"] = True
+    preview_updates = enabled and preview_updates
+    if preview_updates:
+        configuration["preview_updates"] = True
     # Preserve exact fingerprints of existing clients which never opted in.
     material = json.dumps(configuration, sort_keys=True, separators=(",", ":"))
     fingerprint = hashlib.sha256(material.encode()).hexdigest()
@@ -57,13 +62,14 @@ def register_device(db, user_id, device_id, revision, label, enabled, subscripti
     if row and (revision < row.revision or revision == row.revision and fingerprint != row.configuration_hash):
         raise ValueError("mobile_push_revision_conflict")
     if row and revision == row.revision:
-        return status(row)
+        return status(row, preview_updates=preview_updates)
     now = events.now_utc()
     if row is None:
         # Reinstalled phones do not fill the account forever with expired routes.
         for previous in store.query(db).filter(UserWorkspaceLayout.user_id == user_id).with_for_update().all():
             expired = store.decode(previous)
             if expired and expired.registered_at < now - timedelta(days=REGISTRATION_DAYS):
+                previews.configure(db, expired, False)
                 db.delete(previous)
         db.flush()
         if store.query(db).filter(UserWorkspaceLayout.user_id == user_id).count() >= MAX_USER_DEVICES:
@@ -77,6 +83,7 @@ def register_device(db, user_id, device_id, revision, label, enabled, subscripti
         latest = events.event_query(db).order_by(events.AuditEvent.created_at.desc(), events.AuditEvent.id.desc()).first()
         row.cursor_at = max(now, latest.created_at) if latest else now
         row.cursor_id = latest.id if latest and latest.created_at >= now else ZERO_ID
+    new_activation = enabled and not row.enabled
     row.label, row.revision, row.configuration_hash = label, revision, fingerprint
     row.subscription_encrypted = encrypt_text(json.dumps(normalized)) if normalized else None
     row.enabled, row.registered_at = enabled, now
@@ -86,13 +93,14 @@ def register_device(db, user_id, device_id, revision, label, enabled, subscripti
         row.badge_epoch, row.badge_revision, row.badge_count = None, -1, None
     row.retry_at, row.failures, row.last_status = None, 0, "registered" if enabled else "disabled"
     row.save()
+    previews.configure(db, row, preview_updates, reset=new_activation)
     if badge_enabled:
         from app.services.mobile_badges import snapshot
         snapshot(db, user_id)
     signal_change(db)
     db.commit()
     wake_local()
-    return status(row)
+    return status(row, preview_updates=preview_updates)
 
 
 def push_timestamp(value):
@@ -103,7 +111,7 @@ def push_timestamp(value):
     return parsed.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
-def event_payload(event):
+def event_payload(event, *, update_preview=False):
     """No NAS address, password, access token, media URL, XML or arbitrary command."""
     data = {"v": 1, "type": "camera_event", "event_id": event["id"],
         "camera_id": event.get("camera_id"), "camera_name": (event.get("camera_name") or "")[:160],
@@ -113,11 +121,13 @@ def event_payload(event):
     if ai and ai.get("condition") in {"presence", "enter", "exit", "dwell", "crossing", "scene"}:
         data["ai_condition"] = ai["condition"]
     ready = event.get("snapshot_available") is True or bool(ai and ai.get("snapshot_available") is True)
-    if event.get("camera_id") and (ready or not ai and not event.get("clock_uncertain")):
+    if event.get("camera_id") and (ready or not ai and (update_preview or not event.get("clock_uncertain"))):
         data["preview"] = True  # The phone retrieves only from its saved NAS.
         # A camera snapshot can still be in flight when this single push is sent.
         # Old clients keep working with the original optional preview flag.
         data["preview_ready"] = ready
+        if update_preview and not ready:
+            data["preview_update"] = True
     return json.dumps(data, ensure_ascii=False, separators=(",", ":"))
 
 
@@ -192,6 +202,7 @@ def deliver_one(factory, device_id, owner, *, sender=send_push, defer=None):
             if not user or not user.is_active or not user_has_permission(user.role, "view_live") or row.registered_at < now - timedelta(days=REGISTRATION_DAYS):
                 row.enabled, row.badge_enabled, row.subscription_encrypted, row.last_status = False, False, None, "registration_inactive"
                 row.save()
+                previews.configure(db, row, False)
                 db.commit()
                 return True
             time_column = _delivery_time(db)
@@ -199,14 +210,27 @@ def deliver_one(factory, device_id, owner, *, sender=send_push, defer=None):
                 events.AuditEvent.created_at >= now - timedelta(hours=DELIVERY_TTL_HOURS), _after(row, time_column)
             ).order_by(time_column, events.AuditEvent.id).first()
             event = candidate[0] if candidate else None
+            revision = row.revision
+            ready_id, remember_preview = None, False
             if event is None:
-                return False
-            cursor, identifier, revision = candidate.delivery_at, event.id, row.revision
-            serialized = events.serialize(event, ctx=timezone_context(db))
-            preference = events.preferences(db, user.id)[0]
-            allowed = cursor >= now - timedelta(hours=DELIVERY_TTL_HOURS) and events.event_notification_allowed(
-                db, user.id, preference, serialized, timezone_context(db))
-            payload = event_payload(serialized) if allowed else None
+                preview = previews.get(db, row)
+                ready_id = previews.next_ready(db, preview, now, defer) if preview is not None else None
+                if ready_id is None:
+                    if db.dirty:
+                        db.commit()
+                    return False
+                allowed = True
+                payload = json.dumps({"v": 1, "type": "snapshot_ready", "event_id": ready_id}, separators=(",", ":"))
+            else:
+                cursor, identifier = candidate.delivery_at, event.id
+                ctx = timezone_context(db)
+                serialized = events.serialize(event, ctx=ctx)
+                preference = events.preferences(db, user.id)[0]
+                allowed = cursor >= now - timedelta(hours=DELIVERY_TTL_HOURS) and events.event_notification_allowed(
+                    db, user.id, preference, serialized, ctx)
+                remember_preview = bool(allowed and serialized.get("camera_id") and not serialized.get("ai")
+                                        and not serialized.get("snapshot_available") and previews.get(db, row) is not None)
+                payload = event_payload(serialized, update_preview=remember_preview) if allowed else None
             try:
                 subscription = json.loads(decrypt_text(row.subscription_encrypted)) if allowed else None
             except Exception:
@@ -228,11 +252,18 @@ def deliver_one(factory, device_id, owner, *, sender=send_push, defer=None):
             # A concurrent logout/endpoint rotation wins over this old result.
             if row is None or not row.enabled or row.revision != revision:
                 return True
+            if ready_id is not None:
+                preview = previews.get(db, row)
+                if preview is not None:
+                    previews.finished(preview, ready_id, events.now_utc(), failure)
+                    db.commit()
+                return True
             if failure:
                 row.failures = min(20, row.failures + 1)
                 row.last_status = failure.code
                 if failure.permanent:
                     row.enabled, row.badge_enabled, row.subscription_encrypted, row.retry_at = False, False, None, None
+                    previews.configure(db, row, False)
                 else:
                     row.retry_at = events.now_utc() + timedelta(seconds=min(1800, 30 * 2 ** min(row.failures - 1, 6)))
             else:
@@ -241,6 +272,10 @@ def deliver_one(factory, device_id, owner, *, sender=send_push, defer=None):
                 row.last_status = "service_accepted" if allowed else "filtered"
                 if allowed:
                     row.last_sent_at = events.now_utc()
+                if remember_preview:
+                    preview = previews.get(db, row)
+                    if preview is not None:
+                        previews.remember(preview, identifier, events.now_utc())
             row.save()
             db.commit()
         return True

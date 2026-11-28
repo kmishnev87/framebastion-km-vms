@@ -16,6 +16,7 @@ from typing import Any, Iterable, Mapping
 from sqlalchemy import inspect, text
 from sqlalchemy.orm import Session
 
+from app.core.user_sessions import account_session_generation, user_session_generation
 from app.models.schema_migration_control import (
     SchemaMigrationAttempt,
     SchemaMigrationControl,
@@ -2381,6 +2382,7 @@ def actor_snapshot(
     request: dict[str, Any],
     *,
     installed_version: str,
+    lock_authority: bool = False,
 ) -> tuple[int, str, str]:
     requested_by = request.get("requested_by")
     if type(requested_by) is not dict:
@@ -2414,13 +2416,11 @@ def actor_snapshot(
         raise SchemaControlError("request_actor_id_invalid")
     if user_id <= 0:
         raise SchemaControlError("request_actor_id_invalid")
-    row = db.execute(
-        text(
-            "SELECT id, username, role, is_active "
-            "FROM users WHERE id=:user_id"
-        ),
-        {"user_id": user_id},
-    ).mappings().one_or_none()
+    query = "SELECT id, username, role, is_active FROM users WHERE id=:user_id"
+    if lock_authority and db.get_bind().dialect.name == "postgresql":
+        # Take the role and its revocation generation under the account row lock.
+        query += " FOR SHARE"
+    row = db.execute(text(query), {"user_id": user_id}).mappings().one_or_none()
     if row is None or not bool(row.get("is_active")):
         raise SchemaControlError("request_actor_unavailable")
     role = row.get("role")
@@ -3288,11 +3288,10 @@ def write_auth_snapshot(
     actor_subject: str,
     actor_role: str,
     generation: int,
+    actor_generations: tuple[str, str | None] | None = None,
 ) -> None:
     now = datetime.now(timezone.utc)
-    write_signed(
-        AUTH_PATH,
-        {
+    auth = {
             "schema_version": 1,
             "request_id": context.request_id,
             "target_version": context.target_release,
@@ -3307,8 +3306,18 @@ def write_auth_snapshot(
             .isoformat()
             .replace("+00:00", "Z"),
             "fencing_generation": generation,
-        },
+    }
+    global_gen, account_gen = actor_generations or (
+        user_session_generation(create=True), account_session_generation(actor_user_id)
     )
+    # Keep the historical snapshot format. An older helper can still read it
+    # during a slot switch; newer retry admission also verifies this binding.
+    write_signed(AUTH_PATH.with_name("schema-auth-retry-authority.signed.json"), {
+        "auth_sha256": hashlib.sha256(canonical_bytes(auth)).hexdigest(),
+        "actor_usg": global_gen,
+        "actor_asg": account_gen,
+    })
+    write_signed(AUTH_PATH, auth)
 
 
 def _bootstrap_receipt_payload(
@@ -3500,6 +3509,7 @@ def bootstrap_or_resume_control(
     actor_user_id: int,
     actor_subject: str,
     actor_role: str,
+    actor_generations: tuple[str, str | None] | None = None,
 ) -> int:
     has_control, has_attempts = _control_tables_present(db)
     if has_control != has_attempts:
@@ -3529,6 +3539,7 @@ def bootstrap_or_resume_control(
             actor_subject=actor_subject,
             actor_role=actor_role,
             generation=generation,
+            actor_generations=actor_generations,
         )
         write_signed(
             CONTROL_BOOTSTRAP_RECEIPT_PATH,
@@ -3738,6 +3749,7 @@ def bootstrap_or_resume_control(
         actor_subject=actor_subject,
         actor_role=actor_role,
         generation=generation,
+        actor_generations=actor_generations,
     )
     return generation
 

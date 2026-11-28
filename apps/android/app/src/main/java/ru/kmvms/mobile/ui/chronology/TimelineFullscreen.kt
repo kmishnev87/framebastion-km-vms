@@ -98,28 +98,34 @@ import ru.kmvms.mobile.ui.live.SpeakerIcon
                     TimelineRuler(state.copy(selected = listOf(id)), emptyList(),
                         seek = { controller.seek(it); touched() }, visibleWindow = controller::rangeWindow, fullscreen = true,
                         onScrubbing = { scrubbing = it; touched() }, fullscreenControls = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                    val playbackLabel = stringResource(if (state.wantsPlay) R.string.pause else R.string.play)
-                    IconButton(onClick={controller.toggle(); touched()},
-                        modifier=Modifier.testTag("timeline-fullscreen-play").semantics { contentDescription = playbackLabel }) {
-                        if (state.wantsPlay) Text("Ⅱ",color=Color.White,style=MaterialTheme.typography.titleLarge)
-                        else Icon(Icons.Default.PlayArrow,null,tint=Color.White)
-                    }
-                    IconButton(onClick = { controller.nextRecording(); touched() }, enabled = !state.findingNext,
-                        modifier = Modifier.testTag("timeline-fullscreen-next-recording")) {
-                        Icon(painterResource(R.drawable.ic_timeline_next), stringResource(R.string.timeline_next_recording), tint = Color.White)
-                    }
-                    Box {
-                        TextButton(onClick={speeds=true; touched()},contentPadding=PaddingValues(4.dp),
-                            modifier=Modifier.width(48.dp).testTag("timeline-fullscreen-speed")) {
-                            Text("${state.speed.toString().removeSuffix(".0")}×",color=Color.White)
-                        }
-                        DropdownMenu(speeds,{speeds=false}) { listOf(.25f,.5f,1f,2f,4f).forEach { speed ->
-                            DropdownMenuItem(text={Text("${speed.toString().removeSuffix(".0")}×")},onClick={controller.speed(speed);speeds=false;touched()})
-                        } }
-                    }
-                    }
-                    })
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                // Equally wide targets keep Play/Pause centred above the ruler.
+                                Box(Modifier.width(48.dp)) {
+                                    TextButton(onClick = { speeds = true; touched() }, contentPadding = PaddingValues(4.dp),
+                                        modifier = Modifier.fillMaxWidth().testTag("timeline-fullscreen-speed")) {
+                                        Text("${state.speed.toString().removeSuffix(".0")}×", color = Color.White)
+                                    }
+                                    DropdownMenu(speeds, { speeds = false }) {
+                                        listOf(.25f, .5f, 1f, 2f, 4f).forEach { speed ->
+                                            DropdownMenuItem(text = { Text("${speed.toString().removeSuffix(".0")}×") },
+                                                onClick = { controller.speed(speed); speeds = false; touched() })
+                                        }
+                                    }
+                                }
+                                val playbackLabel = stringResource(if (state.wantsPlay) R.string.pause else R.string.play)
+                                IconButton(onClick = { controller.toggle(); touched() },
+                                    modifier = Modifier.width(48.dp).testTag("timeline-fullscreen-play")
+                                        .semantics { contentDescription = playbackLabel }) {
+                                    if (state.wantsPlay) Text("Ⅱ", color = Color.White, style = MaterialTheme.typography.titleLarge)
+                                    else Icon(Icons.Default.PlayArrow, null, tint = Color.White)
+                                }
+                                IconButton(onClick = { controller.nextRecording(); touched() }, enabled = !state.findingNext,
+                                    modifier = Modifier.width(48.dp).testTag("timeline-fullscreen-next-recording")) {
+                                    Icon(painterResource(R.drawable.ic_timeline_next), stringResource(R.string.timeline_next_recording),
+                                        tint = Color.White)
+                                }
+                            }
+                        })
                 }
             }
         }

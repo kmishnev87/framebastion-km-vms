@@ -22,7 +22,7 @@ function sources(coverage = null, cameraCount = 1) {
   const requests = [];
   const ctx = { ...archiveGroupPlayback, ...rangeCoverage, AbortController, setTimeout, clearTimeout, createCoalescedPlaybackResolver, reconcilePlaybackMembership,
     apiFetch(path, options) { return new Promise((resolve, reject) => {
-      requests.push({ path, signal: options.signal, resolve, reject });
+      requests.push({ path, signal: options.signal, body: options.body ? JSON.parse(options.body) : null, resolve, reject });
       options.signal.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true });
     }); } };
   let props = { tilesRef: { current: Array.from({ length: cameraCount }, (_, index) => ({
@@ -32,6 +32,15 @@ function sources(coverage = null, cameraCount = 1) {
     rangeCoverageRef: { current: coverage } };
   const h = hooks(plain(read("lib/useChronologySources.js")), ctx, "useChronologySources", props);
   return { h, requests, tilesRef: props.tilesRef, update(patch) { props = { ...props, ...patch }; h.flush(props); } };
+}
+
+function resolveInitial(requests, firstId = 1) {
+  for (const [index, request] of requests.entries()) {
+    if (!request.body) request.resolve(response(10, firstId + index));
+    else request.resolve({ items: request.body.items.map(({ camera_id }, i) => ({
+      ...response(10, firstId + i), camera_id,
+    })) });
+  }
 }
 
 function pageControls(sources, targetMs) {
@@ -77,27 +86,25 @@ test("same-segment playback and seeks preserve source identity without per-secon
 
 test("event handoff overrides an overlapping cached file only on the event camera and only for this seek", async () => {
   const a = sources(null, 2);
-  a.requests[0].resolve(response(10, 1));
-  a.requests[1].resolve(response(10, 2));
+  resolveInitial(a.requests);
   await turn(); a.h.flush();
   const reference = "segment:3:root:root";
   const eventSeek = a.h.result.resolvePlaybackForTimestamp("synthetic", false, false, startMs + 10000,
     { cameraId: "1", playbackRef: reference });
-  assert.equal(a.requests.length, 3);
-  const lookup = new URL(a.requests[2].path, "https://fixture.test");
+  assert.equal(a.requests.length, 2);
+  const lookup = new URL(a.requests[1].path, "https://fixture.test");
   assert.equal(lookup.searchParams.get("playback_ref"), reference);
   assert.equal(lookup.searchParams.get("camera_id"), "1");
-  a.requests[2].resolve({ ...response(0, 3), playback_ref: reference });
+  a.requests[1].resolve({ ...response(0, 3), playback_ref: reference });
   await eventSeek; a.h.flush();
   assert.equal(a.h.result.playbackMap.tile.segmentId, 3);
   assert.equal(a.h.result.playbackMap.tile1.segmentId, 2);
 
   const later = a.h.result.resolvePlaybackForTimestamp("manual", false, false, startMs + 90000);
-  assert.equal(a.requests.length, 5);
-  for (const entry of a.requests.slice(3)) {
-    assert.ok(!entry.path.includes("playback_ref"));
-    entry.resolve({ has_video: false });
-  }
+  assert.equal(a.requests.length, 3);
+  const group = a.requests[2];
+  assert.deepEqual(group.body.items, [{ camera_id: 1 }, { camera_id: 2 }]);
+  group.resolve({ items: group.body.items.map(({ camera_id }) => ({ camera_id, has_video: false })) });
   await later; a.h.unmount();
 });
 
@@ -117,36 +124,36 @@ test("a disappeared event file does not fall back to an unrelated cached file", 
 test("Play after a failed event seek retries its exact file, then starts against that file", async () => {
   const a = sources(null, 2), ms = startMs + 10000;
   try {
-    a.requests[0].resolve(response(10, 1)); a.requests[1].resolve(response(10, 2)); await turn(); a.h.flush();
+    resolveInitial(a.requests); await turn(); a.h.flush();
     const { context, starts } = pageControls(a, ms);
     const playbackRef = "segment:3:root:root", target = new Date(ms);
     const seek = context.handleTimelineSelect(target, true, { cameraId: "1", playbackRef });
-    assert.equal(a.requests.length, 3);
-    a.requests[2].reject(new Error("Temporary outage")); await seek; a.h.flush();
+    assert.equal(a.requests.length, 2);
+    a.requests[1].reject(new Error("Temporary outage")); await seek; a.h.flush();
     assert.equal(a.h.result.playbackMap.tile.hasVideo, false);
     assert.equal(starts.length, 0);
 
     // Reactive holds at the same instant must not silently replace the event
     // file either. Playback of the second camera can keep its cached source.
     const hold = a.h.result.resolvePlaybackForTimestamp(target.toISOString(), false, false, ms);
-    assert.equal(a.requests.length, 4);
-    assert.equal(new URL(a.requests[3].path, "https://fixture.test").searchParams.get("playback_ref"), playbackRef);
-    a.requests[3].reject(new Error("Still unavailable")); await hold; a.h.flush();
+    assert.equal(a.requests.length, 3);
+    assert.equal(new URL(a.requests[2].path, "https://fixture.test").searchParams.get("playback_ref"), playbackRef);
+    a.requests[2].reject(new Error("Still unavailable")); await hold; a.h.flush();
     assert.equal(a.h.result.playbackMap.tile1.segmentId, 2);
 
     context.handlePause();
     const play = context.handlePlay();
-    assert.equal(a.requests.length, 5);
-    const lookup = new URL(a.requests[4].path, "https://fixture.test");
+    assert.equal(a.requests.length, 4);
+    const lookup = new URL(a.requests[3].path, "https://fixture.test");
     assert.equal(lookup.searchParams.get("playback_ref"), playbackRef);
     assert.equal(lookup.searchParams.get("camera_id"), "1");
     assert.equal(starts.length, 0);
-    a.requests[4].resolve({ ...response(0, 3), playback_ref: playbackRef }); await play; a.h.flush();
+    a.requests[3].resolve({ ...response(0, 3), playback_ref: playbackRef }); await play; a.h.flush();
     assert.equal(a.h.result.playbackMap.tile.segmentId, 3);
     assert.equal(a.h.result.playbackMap.tile1.segmentId, 2);
     assert.deepEqual(starts, [[target.toISOString(), true]]);
     a.update({ isPlaying: true }); await turn();
-    assert.equal(a.requests.length, 5); // A verified exact source is not fetched again on a same-position tick.
+    assert.equal(a.requests.length, 4); // A verified exact source is not fetched again on a same-position tick.
   } finally { a.h.unmount(); }
 });
 
@@ -185,7 +192,7 @@ for (const change of ["add-before", "add-after", "remove"]) {
     const a = sources(null, change === "remove" ? 2 : 1);
     const ms = startMs + 10_000, target = new Date(ms), playbackRef = "segment:3:root:root";
     try {
-      for (const [index, request] of a.requests.entries()) request.resolve(response(10, index + 20));
+      resolveInitial(a.requests, 20);
       await turn(); a.h.flush();
       const { context, starts } = pageControls(a, ms);
       const seek = context.handleTimelineSelect(target, true, { cameraId: "1", playbackRef });
@@ -226,6 +233,54 @@ test("a new account invalidates a late event response even before the tile list 
     assert.equal(context.eventPreparing, false);
     assert.equal(starts.length, 0);
   } finally { a.h.unmount(); }
+});
+
+for (const count of [6, 16]) {
+  test(`cold group of ${count} cameras resolves matching sources and grants in one HTTP request`, async () => {
+    const a = sources(null, count);
+    assert.equal(a.requests.length, 1);
+    const batch = a.requests[0];
+    assert.equal(batch.path, "/chronology/playback/batch");
+    assert.equal(batch.body.items.length, count);
+    batch.resolve({ items: batch.body.items.map(({ camera_id }) => camera_id === count
+      ? { camera_id, has_video: false }
+      : { ...response(10, camera_id), camera_id, media_token: `grant-${camera_id}`, expires_in: 300 }) });
+    await turn(); a.h.flush();
+    assert.equal(a.h.result.playbackMap.tile.batchGrant.token, "grant-1");
+    assert.equal(a.h.result.playbackMap.tile1.batchGrant.token, "grant-2");
+    assert.equal(a.h.result.playbackMap[`tile${count - 1}`].batchGrant, null);
+    a.h.unmount();
+  });
+}
+
+test("a server without the batch route falls back once without losing camera identity", async () => {
+  const a = sources(null, 2);
+  a.requests[0].reject(Object.assign(new Error("Previous server"), { status: 404 }));
+  await turn();
+  assert.equal(a.requests.length, 3);
+  resolveInitial(a.requests.slice(1), 20); await turn(); a.h.flush();
+  assert.equal(a.h.result.playbackMap.tile.segmentId, 20);
+  assert.equal(a.h.result.playbackMap.tile1.segmentId, 21);
+  const seek = a.h.result.resolvePlaybackForTimestamp("cold", true, false, startMs + 120000);
+  assert.equal(a.requests.length, 5);
+  assert.equal(a.requests.filter(request => request.body).length, 1);
+  resolveInitial(a.requests.slice(3), 30); await seek; a.h.unmount();
+});
+
+test("the player uses a fresh batch grant once and asks for a new one on recovery", async () => {
+  const source = read("components/ArchiveTilePlayer.js");
+  const start = source.indexOf("  async function buildMediaUrl(");
+  const end = source.indexOf("  async function handleUnsupportedDownload(", start);
+  let issued = 0;
+  const playback = { cameraId: "7", relPath: "test.mkv", segmentId: 9, archiveRootId: "fixture-root",
+    batchGrant: { token: "fixture-batch", expiresAt: Date.now() + 60_000 } };
+  const context = { playback, URLSearchParams, issueChronologyMediaToken: async () => "fixture-refreshed-" + ++issued };
+  vm.runInNewContext(source.slice(start, end) + "\nthis.build = buildMediaUrl;", context);
+  assert.match(await context.build(undefined, true), /media_token=fixture-batch/);
+  assert.equal(issued, 0);
+  assert.match(await context.build(undefined, false), /media_token=fixture-refreshed-1/);
+  playback.batchGrant.expiresAt = Date.now();
+  assert.match(await context.build(undefined, true), /media_token=fixture-refreshed-2/);
 });
 
 test("a confirmed historical gap does not poll per tick and warms its next file without starting early", async () => {
@@ -273,14 +328,15 @@ for (const speed of [1, 4]) test(`six cameras make no additional playback querie
   const known = { from: startMs, to: startMs + 150_000, at: Date.now(),
     items: Object.fromEntries(Array.from({ length: 6 }, (_, i) => [String(i + 1), []])) };
   const a = sources(known, 6);
-  assert.equal(a.requests.length, 6);
-  for (const request of a.requests) request.resolve({ has_video: false });
+  assert.equal(a.requests.length, 1);
+  const group = a.requests[0];
+  group.resolve({ items: group.body.items.map(({ camera_id }) => ({ camera_id, has_video: false })) });
   await turn(); a.h.flush();
   a.update({ isPlaying: true }); await turn(); a.h.flush();
   for (let tick = 1; tick <= 30; tick++) {
     a.update({ currentTs: new Date(startMs + 10_000 + tick * speed * 1000) }); await turn(); a.h.flush();
   }
-  assert.equal(a.requests.length, 6);
+  assert.equal(a.requests.length, 1);
   a.h.unmount();
 });
 

@@ -354,9 +354,12 @@ async def updates(request: Request, after: str | None = Query(None, max_length=1
             if fresh is None or not fresh.is_active or not user_has_permission(fresh.role, "view_live"):
                 _failure("event_access_denied", 403)
             if epochs := getattr(user, "_access_session_generations", None):
+                from app.core.session_revocation import require_live_session
                 from app.core.user_sessions import validate_user_session_generation
                 try:
                     validate_user_session_generation({"uid": user_id, "usg": epochs[0], "asg": epochs[1]})
+                    if session := getattr(user, "_access_session_reference", None):
+                        require_live_session(*session)
                 except (OSError, ValueError):
                     _failure("event_access_denied", 401)
             result = await run_in_threadpool(events.updates, db, user_id, after)

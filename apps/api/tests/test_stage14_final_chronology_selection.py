@@ -3,7 +3,7 @@ import asyncio
 from datetime import datetime, timedelta
 
 import pytest
-from fastapi import HTTPException
+from fastapi import HTTPException, Response
 
 from app.models.user import User
 from app.models.system_settings import SystemSettings
@@ -48,6 +48,31 @@ def test_playback_token_and_download_choose_same_overlapping_source(db):
     pinned = chronology.issue_chronology_download_token(camera.id, ts, db, user,
         segment_id=second.id, archive_root_id=second.archive_root_id)
     assert pinned["segment_id"] == second.id
+
+
+def test_batch_keeps_order_exact_event_source_and_individual_stream_grants(db):
+    from app.services.media_tokens import validate_media_token
+    from pydantic import ValidationError
+
+    camera, first, _, second, _, user, ts = overlap(db)
+    empty = add_camera(db, name="Camera with no clips")
+    request = chronology.PlaybackBatch(ts=ts, items=[
+        {"camera_id": empty.id},
+        {"camera_id": camera.id},
+        {"camera_id": camera.id, "playback_ref": chronology._playback_ref(second)},
+    ])
+    headers = Response()
+    results = chronology.chronology_playback_batch(request, headers, db, user)["items"]
+    assert headers.headers["Cache-Control"] == "no-store"
+    assert [result["camera_id"] for result in results] == [empty.id, camera.id, camera.id]
+    assert results[0]["has_video"] is False and "media_token" not in results[0]
+    for result, expected in zip(results[1:], (first, second)):
+        assert result["segment_id"] == expected.id
+        assert result["token_type"] == "media" and result["expires_in"] > 0
+        assert validate_media_token(db, token=result["media_token"], scope="chronology",
+            resource=chronology._chronology_media_resource(expected), permission="view_timeline").id == user.id
+    with pytest.raises(ValidationError):
+        chronology.PlaybackBatch(ts=ts, items=[{"camera_id": camera.id}] * 17)
 
 
 def test_missing_first_candidate_falls_back_but_old_token_cannot_authorize_other_file(db):

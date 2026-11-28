@@ -40,7 +40,7 @@ private val fastSlots = Semaphore(4)
 private val lateSlots = Semaphore(3)
 private val lateProbeOffsets = longArrayOf(0, 500, 1400, 2800, 4600, 6100)
 
-/** One bounded repair of a card that has already alerted; never a periodic poll or a second push. */
+/** Bounded fetch of an existing card; a ready signal can arrive long after the alert. */
 class EventPreviewWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result {
         if (inputData.getInt("frame_version", 0) != FRAME_JOB_VERSION) return Result.success()
@@ -48,20 +48,21 @@ class EventPreviewWorker(context: Context, parameters: WorkerParameters) : Corou
         val eventId = inputData.getString("event")?.let { runCatching { validEventId(it) }.getOrNull() }
             ?: return Result.success()
         val instance = inputData.getString("instance") ?: return Result.success()
+        val maxAge = if (inputData.getBoolean("ready_signal", false)) READY_SIGNAL_AGE_MS else FRAME_JOB_MAX_AGE_MS
         val born = inputData.getLong("queued_elapsed", -1L)
         val age = SystemClock.elapsedRealtime() - born
-        if (born < 0 || age !in 0 until FRAME_JOB_MAX_AGE_MS) return Result.success()
+        if (born < 0 || age !in 0 until maxAge) return Result.success()
         val context = applicationContext
         val vault = ProfileVault(context)
         val profile = vault.profiles().find { it.id == profileId } ?: return Result.success()
         val store = PushStore(context)
-        fun available() = SystemClock.elapsedRealtime() - born in 0 until FRAME_JOB_MAX_AGE_MS &&
+        fun available() = SystemClock.elapsedRealtime() - born in 0 until maxAge &&
             store.binding(profileId)?.let { it.instance == instance && it.enabled } == true &&
             profile in vault.profiles() && runCatching { vault.signIn(profileId) }.getOrNull() != null &&
             MobileNotifications.awaitingPhoto(context, profileId, eventId)
         if (!available()) return Result.success()
         val start = SystemClock.elapsedRealtime()
-        val bitmap = withTimeoutOrNull(minOf(FRAME_JOB_BUDGET_MS, FRAME_JOB_MAX_AGE_MS - age)) retry@{
+        val bitmap = withTimeoutOrNull(minOf(FRAME_JOB_BUDGET_MS, maxAge - age)) retry@{
             if (!available()) return@retry null
             val api = runCatching { previewApi(context, profile) }.getOrNull() ?: return@retry null
             val first = SystemClock.elapsedRealtime()
@@ -91,13 +92,27 @@ class EventPreviewWorker(context: Context, parameters: WorkerParameters) : Corou
     companion object {
         fun enqueue(context: Context, profileId: String, instance: String, event: PushEnvelope) {
             val camera = event.cameraId?.takeIf { event.preview && !event.test } ?: return
+            enqueue(context, profileId, instance, event.eventId, camera, ready = false)
+        }
+
+        fun enqueueReady(context: Context, profileId: String, instance: String, eventId: String, cardJustPosted: Boolean = false) =
+            enqueue(context, profileId, instance, eventId, 0L, ready = true, replace = cardJustPosted)
+
+        private fun enqueue(
+            context: Context, profileId: String, instance: String, eventId: String, camera: Long,
+            ready: Boolean, replace: Boolean = false,
+        ) {
             val request = OneTimeWorkRequestBuilder<EventPreviewWorker>()
-                .setInputData(workDataOf("frame_version" to FRAME_JOB_VERSION, "profile" to profileId, "event" to event.eventId,
-                    "instance" to instance, "camera" to camera, "queued_elapsed" to SystemClock.elapsedRealtime()))
+                .setInputData(workDataOf("frame_version" to FRAME_JOB_VERSION, "profile" to profileId, "event" to eventId,
+                    "instance" to instance, "camera" to camera, "ready_signal" to ready, "queued_elapsed" to SystemClock.elapsedRealtime()))
                 // Give NotificationManager time to publish the original card before testing its presence.
                 .setInitialDelay(160, TimeUnit.MILLISECONDS)
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build()
-            WorkManager.getInstance(context).enqueueUniqueWork("push-frame:$profileId:${event.eventId}", ExistingWorkPolicy.KEEP, request)
+            // Keep the legacy key so an APK upgrade does not fork work already queued.
+            val key = if (ready) "push-frame-ready:$profileId:$eventId" else "push-frame:$profileId:$eventId"
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                key,
+                if (replace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP, request)
         }
     }
 }

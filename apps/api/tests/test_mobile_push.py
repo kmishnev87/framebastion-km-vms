@@ -85,10 +85,10 @@ def receiving_phone_fixture(fixture):
     return fixture
 
 
-def register(fixture, revision=1, enabled=True):
+def register(fixture, revision=1, enabled=True, *, preview=False):
     client, factory, device_id, subscription = fixture
     response = client.put(f"/mobile/push/devices/{device_id}", json={"revision": revision, "label": "Test phone", "enabled": enabled,
-        "subscription": subscription if enabled else None})
+        "subscription": subscription if enabled else None, **({"preview_updates": True} if preview else {})})
     assert response.status_code == 200, response.text
     with factory() as db: identifier = store.by_user(db, 1, device_id).id
     return identifier
@@ -105,6 +105,70 @@ def event(factory, **metadata):
         events.touch_attention(db, unread_delta=int(metadata.get("ai_notify") is not False))
         db.commit()
         return row.id
+
+
+def mark_snapshot(factory, identifier):
+    with factory() as db:
+        row = db.get(AuditEvent, identifier)
+        row.event_metadata = {**row.event_metadata, "camera_snapshot": True}
+        db.commit()
+
+
+def test_late_jpegs_are_delivered_to_the_same_opted_in_phone_without_new_events(fixture):
+    client, factory, device_id, _ = fixture
+    phone = register(fixture, preview=True)
+    assert client.get(f"/mobile/push/devices/{device_id}").json()["preview_updates"] is True
+    sent = []
+    deliver = lambda: push.deliver_one(factory, phone, "preview-test", sender=lambda _sub, payload: sent.append(json.loads(payload)))
+    first, second = event(factory, clock_uncertain=True), event(factory)
+    assert deliver() and deliver() and not deliver()
+    assert [(row["event_id"], row["preview_ready"], row["preview_update"]) for row in sent] == [
+        (first, False, True), (second, False, True)]
+    mark_snapshot(factory, second)
+    assert deliver() and not deliver()
+    mark_snapshot(factory, first)
+    assert deliver() and not deliver()
+    assert sent[2:] == [{"v": 1, "type": "snapshot_ready", "event_id": value} for value in (second, first)]
+    with factory() as db:
+        assert events.event_query(db).count() == 2
+        assert store.get(db, phone).cursor_id == second
+
+
+def test_legacy_phone_keeps_its_original_payload_and_has_no_silent_follow_up(fixture):
+    _, factory, _, _ = fixture
+    phone = register(fixture)
+    identifier = event(factory)
+    sent = []
+    deliver = lambda: push.deliver_one(factory, phone, "legacy-preview-test", sender=lambda _sub, payload: sent.append(json.loads(payload)))
+    assert deliver()
+    mark_snapshot(factory, identifier)
+    assert not deliver()
+    assert sent[0]["preview"] is True and sent[0]["preview_ready"] is False and "preview_update" not in sent[0]
+
+
+def test_preview_retry_does_not_block_new_alerts_and_disabling_discards_old_work(fixture):
+    _, factory, _, _ = fixture
+    phone = register(fixture, preview=True)
+    first = event(factory)
+    sent = []
+    deliver = lambda sender: push.deliver_one(factory, phone, "preview-retry-test", sender=sender)
+    capture = lambda _sub, payload: sent.append(json.loads(payload))
+    assert deliver(capture)
+    mark_snapshot(factory, first)
+
+    def unavailable(_sub, payload):
+        assert json.loads(payload)["type"] == "snapshot_ready"
+        raise transport.PushDeliveryError("push_delivery_unavailable")
+
+    assert deliver(unavailable)
+    second = event(factory)
+    assert deliver(capture)
+    assert [row["event_id"] for row in sent] == [first, second]
+    assert not deliver(capture)
+    assert register(fixture, revision=2, enabled=False) == phone
+    assert register(fixture, revision=3, preview=True) == phone
+    mark_snapshot(factory, second)
+    assert not deliver(capture)
 
 
 def test_registration_is_encrypted_actor_bound_and_uses_existing_schema(fixture):

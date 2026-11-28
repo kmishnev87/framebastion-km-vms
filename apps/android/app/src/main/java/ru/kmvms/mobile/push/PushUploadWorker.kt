@@ -42,9 +42,11 @@ class PushUploadWorker(context: Context, parameters: WorkerParameters) : Corouti
                 .put("revision", binding.revision).put("label", "${Build.MANUFACTURER} ${Build.MODEL}".take(80))
                 .put("enabled", binding.enabled).put("subscription", if (binding.transportActive) binding.subscription ?: throw IllegalStateException("push_endpoint_missing") else JSONObject.NULL)
             // Keep the old request shape when talking to an older NAS.
-            if (binding.badgeEnabled || (api.json("api/mobile/push/config") as JSONObject).optBoolean("widget_badge_v1")) {
+            val config = api.json("api/mobile/push/config") as JSONObject
+            if (binding.badgeEnabled || config.optBoolean("widget_badge_v1")) {
                 body.put("badge_enabled", binding.badgeEnabled)
             }
+            if (binding.enabled && config.optBoolean("preview_updates_v1")) body.put("preview_updates", true)
             api.json("api/mobile/push/devices/${binding.instance}", "PUT", body)
         }
         fun enqueue(context: Context, profileId: String) {

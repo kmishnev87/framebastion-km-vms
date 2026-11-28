@@ -102,6 +102,17 @@ def test_reenable_does_not_restore_previous_sessions_or_revoke_other_users(accou
     assert authenticate(db, log_in(db, target, request, OLD_PASSWORD)).id == target.id
 
 
+def test_losing_manage_settings_rotates_only_the_affected_account_generation(accounts):
+    db, owner, target, request = accounts
+    users.update_user(target.id, UserUpdateRequest(role="admin"), request, db, owner)
+    previous = account_session_generation(target.id)
+    owner_generation = account_session_generation(owner.id)
+    users.update_user(target.id, UserUpdateRequest(role="operator"), request, db, owner)
+    assert account_session_generation(target.id) not in {None, previous}
+    assert account_session_generation(owner.id) == owner_generation
+    assert authenticate(db, log_in(db, target, request, OLD_PASSWORD)).role == "operator"
+
+
 def test_failed_revocation_does_not_change_password_or_active_flag(accounts, monkeypatch):
     db, owner, target, request = accounts
     old = log_in(db, target, request, OLD_PASSWORD)

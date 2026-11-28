@@ -247,9 +247,11 @@ export default function ArchiveTilePlayer({
     tick();
   }
 
-  async function buildMediaUrl(signal) {
+  async function buildMediaUrl(signal, useBatchGrant = false) {
     if (!playback?.cameraId || !playback?.relPath) return "";
-    const mediaToken = await issueChronologyMediaToken(playback.cameraId, playback.relPath, playback, { signal });
+    const grant = playback.batchGrant;
+    const mediaToken = useBatchGrant && grant?.expiresAt > Date.now() + 5000
+      ? grant.token : await issueChronologyMediaToken(playback.cameraId, playback.relPath, playback, { signal });
     const params = new URLSearchParams();
     if (playback?.segmentId) params.set("segment_id", String(playback.segmentId));
     if (playback?.archiveRootId) params.set("archive_root_id", playback.archiveRootId);
@@ -507,7 +509,7 @@ export default function ArchiveTilePlayer({
       const timeout = setTimeout(() => controller.abort(), 12000);
       tokenTimeout = timeout;
       try {
-        const src = await buildMediaUrl(controller.signal);
+        const src = await buildMediaUrl(controller.signal, refreshAttempts === 0);
         if (cancelled || sequence !== loadSequence) return;
         currentSourceRef.current = {
           playbackKey: playback?.playbackKey || "",

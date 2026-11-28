@@ -2,35 +2,43 @@
   "format": 1,
   "published": true,
   "package_name": "ru.kmvms.mobile",
-  "version_name": "0.8.28",
-  "version_code": 828,
-  "release_tag": "android-v0.8.28",
-  "size_bytes": 8179969,
-  "sha256": "2d0be997d1c6dd0930d9da2da7c3b87961b2493eb91bc6a8832ec7d4c8bd60dc",
+  "version_name": "0.8.29",
+  "version_code": 829,
+  "release_tag": "android-v0.8.29",
+  "size_bytes": 8180649,
+  "sha256": "69b4e34041c839259d14d815fd4fd13c0862ca527426f04efdf6358b14aa5a22",
   "certificate_sha256": "2d3a85fdd3b2573be0eceb33aebb05b9cac8cd1f4fb07bc72416899feca1fbff",
   "min_android_sdk": 26,
-  "summary": "Fix the NAS update screen when Android still has a receipt from an older update.",
+  "summary": "Update photo notifications more reliably, keep NAS update progress visible, and improve fullscreen Chronology controls.",
   "changelog": [
-    "Check for NAS updates automatically on opening the screen when the NAS has no active update, even if the phone kept an old receipt.",
-    "Let the NAS authorize the next update. A retry of an unresolved submission keeps the same identifier."
+    "On a compatible NAS, quietly attach a late photo to the original alert. Do not create a second alert or restore a dismissed card.",
+    "Keep checking an active NAS update while its screen is open, even after a long wait or a brief loss of contact.",
+    "In fullscreen Chronology, put speed on the left, play or pause in the center, and next segment on the right.",
+    "Keep the ordinary Live layout when a temporary camera view opened from the archive is closed."
   ],
   "summary_i18n": {
-    "en": "Fix the NAS update screen when Android still has a receipt from an older update.",
-    "ru": "Исправлено обновление NAS из Android, если на телефоне остался статус старой попытки.",
-    "zh-CN": "修复 Android 保留旧更新记录时无法更新 NAS 的问题。"
+    "en": "Update photo notifications more reliably, keep NAS update progress visible, and improve fullscreen Chronology controls.",
+    "ru": "Доработаны снимки в пушах, отслеживание обновления NAS и управление полноэкранной Хронологией.",
+    "zh-CN": "提高照片通知的可靠性，持续显示 NAS 更新进度，并调整全屏时间轴控件。"
   },
   "changelog_i18n": {
     "en": [
-      "Check for NAS updates automatically on opening the screen when the NAS has no active update, even if the phone kept an old receipt.",
-      "Let the NAS authorize the next update. A retry of an unresolved submission keeps the same identifier."
+      "On a compatible NAS, quietly attach a late photo to the original alert. Do not create a second alert or restore a dismissed card.",
+      "Keep checking an active NAS update while its screen is open, even after a long wait or a brief loss of contact.",
+      "In fullscreen Chronology, put speed on the left, play or pause in the center, and next segment on the right.",
+      "Keep the ordinary Live layout when a temporary camera view opened from the archive is closed."
     ],
     "ru": [
-      "При открытии экрана APK автоматически проверяет обновления, если NAS не обновляется. Старый статус на телефоне этому не мешает.",
-      "Возможность запустить новое обновление определяет NAS. При повторе незавершённого запроса сохраняется его идентификатор."
+      "С совместимым NAS готовый позже снимок тихо добавляется в исходный пуш. Второго оповещения нет, смахнутая карточка не возвращается.",
+      "На открытом экране обновления APK продолжает проверять запущенную операцию NAS после долгого ожидания или временной потери связи.",
+      "В полноэкранной Хронологии скорость слева, воспроизведение или пауза по центру, следующий сегмент справа.",
+      "Временный просмотр камеры из архива больше не подменяет сохранённую раскладку Онлайн."
     ],
     "zh-CN": [
-      "打开页面时，若 NAS 没有正在进行的更新，应用会自动检查新版本，不受手机上旧记录影响。",
-      "由 NAS 决定是否可以开始下一次更新。重试未确认的请求时保留相同的标识符。"
+      "在兼容 NAS 上，稍后就绪的照片可静默附到原通知中，不会重复提醒或恢复已清除的卡片。",
+      "更新页面打开时，即使等待时间较长或短暂失联，也会继续检查正在进行的 NAS 更新。",
+      "全屏时间轴中，速度在左，播放或暂停在中，下一个片段在右。",
+      "关闭从录像打开的临时摄像机画面后，保留原先的实时布局。"
     ]
   }
 }

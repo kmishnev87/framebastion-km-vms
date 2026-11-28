@@ -22,10 +22,10 @@ from app.models.recording import RecordingSegment
 from app.services.ai_rule_frame import jpeg_size, run_ffmpeg
 from app.services.archive_timing import indexed_segment_overlap, segment_end_sql
 from app.services.camera_event_clock import utc
-from app.services.camera_event_frame_work import ARCHIVE, FRAME_WORK_CATEGORY, stage_archive_frame
+from app.services.camera_event_frame_work import ARCHIVE, FAST_CAPTURE_SECONDS, FRAME_WORK_CATEGORY, archive_frame_id
 from app.services.camera_event_settings import camera_event_reception_selected
 
-WORK_WINDOW_SECONDS = 4
+WORK_WINDOW_SECONDS = FAST_CAPTURE_SECONDS
 READ_TIMEOUT_SECONDS = 1.6
 LIVE_SCENE_SECONDS = 2.5
 HLS_MAX_GAP_SECONDS = .75
@@ -174,8 +174,8 @@ def _archive_media(db, request):
 
 
 def _finish_archive(db, request):
-    if request.archive_job is not None:
-        db.execute(delete(AuditEvent).where(AuditEvent.id == request.archive_job,
+    if request.archive_job is not None or request.indexed:
+        db.execute(delete(AuditEvent).where(AuditEvent.id == (request.archive_job or archive_frame_id(request.event_id)),
                    AuditEvent.category == FRAME_WORK_CATEGORY, AuditEvent.event_type == ARCHIVE))
 
 
@@ -216,12 +216,6 @@ def _work(request):
         else:
             image = capture(camera, request.occurred, request.expires, indexed=request.indexed)
         if not image:
-            if request.archive_job is None and request.indexed:
-                with SessionLocal() as db:
-                    stage_archive_frame(db, camera_id=camera_id, event_id=request.event_id, revision=revision,
-                                        occurred=request.occurred, received=request.received, now=utc_now(),
-                                        segment_minutes=camera.segment_minutes)
-                    db.commit()
             return
         with SessionLocal() as db:
             current = db.execute(select(Camera).where(Camera.id == camera_id).with_for_update()).scalar_one_or_none()
@@ -232,7 +226,7 @@ def _work(request):
                 return
             target = frame_path(request.event_id)
             if (event.event_metadata or {}).get("camera_snapshot") is True and target.is_file():
-                if request.archive_job is not None:
+                if request.archive_job is not None or request.indexed:
                     _finish_archive(db, request)
                     db.commit()
                 return
@@ -243,11 +237,15 @@ def _work(request):
                     output.write(image)
                 os.replace(part, target)
                 event.event_metadata = {**(event.event_metadata or {}), "camera_snapshot": True}
+                from app.services.mobile_push import signal_change
+                signal_change(db)
                 _finish_archive(db, request)
                 db.commit()
             finally:
                 part.unlink(missing_ok=True)
         events.notify_change()  # Refresh the existing row, not a new alert or unread item.
+        from app.services.mobile_push import wake_local
+        wake_local()
     except Exception as exc:
         # Evidence is optional; no credential, URL or camera error enters logs
         # or the notification payload from this path.
@@ -262,6 +260,7 @@ def _work(request):
 
 def _start_pending():
     global _archive_active
+    was_full = len(_archive_pending) >= MAX_PENDING
     now = utc_now()
     _pending[:] = [request for request in _pending if request.expires > now]
     _archive_pending[:] = [request for request in _archive_pending if request.expires > now]
@@ -281,6 +280,15 @@ def _start_pending():
                 _active.discard(request.camera_id)
                 if request.archive_job is not None:
                     _archive_active = None
+    if was_full and len(_archive_pending) < MAX_PENDING:
+        from app.services.ai_event_history import wake_frame_jobs
+
+        wake_frame_jobs()
+
+
+def archive_queue_capacity():
+    with _lock:
+        return MAX_PENDING - len(_archive_pending)
 
 
 def queue_frame(camera_id, event_id, revision, occurred, received=None, *, indexed=True):

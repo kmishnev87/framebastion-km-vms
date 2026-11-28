@@ -8,6 +8,7 @@ from sqlalchemy import inspect, text
 from sqlalchemy.orm import Session
 
 from app.core.version import APP_BUILD_VERSION, APP_VERSION
+from app.core.user_sessions import account_session_generation, user_session_generation
 from app.db.session import engine
 from app.models.schema_migration_control import SchemaMigrationAttempt
 from app.models.schema_version import SchemaMigrationHistory
@@ -169,7 +170,9 @@ def main(
                 db,
                 context.request,
                 installed_version=context.installed_version,
+                lock_authority=True,
             )
+            actor_generations = (user_session_generation(create=True), account_session_generation(actor_user_id))
             validate_retry_actor(
                 context.request,
                 actor_subject=actor_subject,
@@ -182,6 +185,7 @@ def main(
                     actor_subject=actor_subject,
                     actor_role=actor_role,
                     generation=generation,
+                    actor_generations=actor_generations,
                 )
                 validate_initial_context_database(db, context=context)
             generation = bootstrap_or_resume_control(
@@ -190,6 +194,7 @@ def main(
                 actor_user_id=actor_user_id,
                 actor_subject=actor_subject,
                 actor_role=actor_role,
+                actor_generations=actor_generations,
             )
             update_control_state(
                 db,

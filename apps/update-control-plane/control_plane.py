@@ -409,6 +409,22 @@ def decode_jwt(token: str) -> dict[str, Any]:
         raise ContractError("bearer_session_unavailable") from exc
     if payload.get("asg") != account_generation:
         raise ContractError("bearer_session_expired")
+    # Same marker as the API even while the database is unavailable.
+    session = payload.get("sid")
+    if session is None:
+        jti = payload.get("jti")
+        material = f"access-jti:{jti}" if isinstance(jti, str) and jti else f"access-token:{token}"
+        session = hashlib.sha256(material.encode("utf-8")).hexdigest()
+    if not isinstance(session, str) or not re.fullmatch(r"[a-f0-9]{64}", session):
+        raise ContractError("bearer_session_expired")
+    try:
+        (MAINTENANCE_CONTROL_ROOT / "user-sessions" / "revoked" / str(expiry // 86400) / session).lstat()
+    except FileNotFoundError:
+        pass
+    except OSError as exc:
+        raise ContractError("bearer_session_unavailable") from exc
+    else:
+        raise ContractError("bearer_session_expired")
     return payload
 
 
@@ -1167,6 +1183,15 @@ def legacy_apply_payload(contract: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def require_retry_authority(auth: dict[str, Any], claims: dict[str, Any]) -> None:
+    binding = read_signed(AUTH_SNAPSHOT.with_name("schema-auth-retry-authority.signed.json"), required=False)
+    if (binding is None or set(binding) != {"auth_sha256", "actor_usg", "actor_asg"}
+            or binding["auth_sha256"] != hashlib.sha256(canonical_bytes(auth)).hexdigest()
+            or binding["actor_usg"] != claims["usg"] or binding["actor_asg"] != claims.get("asg")):
+        # Without a matching grant the full API must reauthorize the request.
+        raise ContractError("retry_authority_unavailable")
+
+
 def active_contract(headers: Any) -> tuple[dict[str, Any], str]:
     contract = read_signed(FAILURE_PLANE)
     assert contract is not None
@@ -1181,6 +1206,7 @@ def active_contract(headers: Any) -> tuple[dict[str, Any], str]:
     subject = claims["sub"]
     if subject != contract["actor_subject"] or str(claims["uid"]) != str(auth.get("actor_user_id")):
         raise ContractError("foreign_actor_forbidden")
+    require_retry_authority(auth, claims)
     return contract, subject
 
 
@@ -1888,10 +1914,10 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(404, {"detail": {"code": "not_found"}})
             return
         try:
-            contract, subject = active_contract(self.headers)
             body = read_body(self)
             with RETRY_LOCK:
                 with maintenance_admission_guard():
+                    contract, subject = active_contract(self.headers)
                     assert_retry_maintenance_idle()
                     result = create_retry(contract, subject, body)
             result["apply_status"] = {
@@ -1906,7 +1932,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(202, result)
         except ContractError as exc:
             code = str(exc)
-            status = 401 if code.startswith(("authorization_", "bearer_")) else 403 if code == "foreign_actor_forbidden" else 409
+            status = 401 if code.startswith(("authorization_", "bearer_")) else 403 if code in {"foreign_actor_forbidden", "retry_authority_unavailable"} else 409
             self.reject(code, status)
 
 

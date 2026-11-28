@@ -36,6 +36,27 @@ def test_catalog_includes_only_retained_archives_and_preserves_snapshot_names(db
     assert [row["id"] for row in live] == [active.id]
 
 
+def test_catalog_uses_latest_eligible_named_segment_even_with_newer_empty_names(db):
+    from datetime import timedelta
+
+    old = add_camera(db, name="Old__deleted_123_2")
+    old.deleted_at = datetime(2026, 11, 14)
+    rows = [add_segment(db, old, name=str(i), days_ago=0)[0] for i in range(5)]
+    earliest = rows[0].started_at
+    for i, row in enumerate(rows):
+        row.started_at = earliest + timedelta(minutes=i)
+    rows[0].camera_name_snapshot = "Historical"
+    rows[1].camera_name_snapshot = "Last valid name"
+    rows[2].camera_name_snapshot = ""
+    rows[3].camera_name_snapshot = "Deleted clip"
+    rows[3].deleted_at = datetime(2026, 11, 14)
+    rows[4].camera_name_snapshot = "Not finalized"
+    rows[4].status = "ready"
+    db.commit()
+    items = chronology.chronology_cameras(db, SimpleNamespace(role="viewer"))
+    assert len(items) == 1 and items[0]["name"] == "Last valid name" and items[0]["deleted"]
+
+
 def test_retained_camera_playback_and_download_keep_the_same_scoped_identity(db):
     camera, first, path, _, _, user, ts = overlap(db)
     camera.deleted_at = datetime(2026, 11, 14)

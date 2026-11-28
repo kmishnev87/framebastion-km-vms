@@ -1,14 +1,14 @@
 {
   "schema_version": 1,
   "product": "KM VMS",
-  "version": "1.0.20",
-  "tag": "v1.0.20",
-  "title": "FrameBastion — KM VMS 1.0.20",
-  "summary": "Restore NAS updates from web and Android and improve the timing of ONVIF event photos.",
+  "version": "1.0.21",
+  "tag": "v1.0.21",
+  "title": "FrameBastion — KM VMS 1.0.21",
+  "summary": "Improve event photo delivery, Chronology responsiveness, and update progress. Signing out now ends the current session on the NAS.",
   "release_channel": "public-github",
   "source_kind": "github-release",
   "source_repo": "kmishnev87/framebastion-km-vms",
-  "source_ref": "v1.0.20",
+  "source_ref": "v1.0.21",
   "evidence_model": "semver_tag_resolves_to_commit",
   "commit_sha": null,
   "published_at": null,
@@ -20,35 +20,43 @@
     "target_version": 18
   },
   "changelog": [
-    "Start normal NAS updates from web or Android without a separate manual backup prerequisite. Managed database checks and rollback remain in place.",
-    "Compensate for measurable camera clock differences when choosing an ONVIF event photo. Recover a photo from the matching recording when the event time is reliable.",
-    "Keep recording, event history, and alerts independent of photo capture. Android 0.8.28 remains the current phone release."
+    "Send the event alert without waiting for a photo. With Android 0.8.29, a photo that becomes ready later can be added quietly to the same notification.",
+    "Keep an archive-photo request when fast capture cannot run, and wake the background photo queue only when work arrives or a retry is due, with a periodic fallback.",
+    "Load the Chronology camera list without scanning recordings for active cameras. Resolve a shared seek for up to 16 cameras in one request.",
+    "Avoid recounting unfiltered event history and scanning retained rows just to test the history limit. The 30-day and 100,000-event limits are unchanged.",
+    "Revoke only the signed-out session and the new media access it issued. The recovery service rechecks authority before it accepts an update retry."
   ],
   "title_i18n": {
-    "en": "FrameBastion — KM VMS 1.0.20",
-    "ru": "FrameBastion — KM VMS 1.0.20",
-    "zh-CN": "FrameBastion — KM VMS 1.0.20"
+    "en": "FrameBastion — KM VMS 1.0.21",
+    "ru": "FrameBastion — KM VMS 1.0.21",
+    "zh-CN": "FrameBastion — KM VMS 1.0.21"
   },
   "summary_i18n": {
-    "en": "Restore NAS updates from web and Android and improve the timing of ONVIF event photos.",
-    "ru": "Вновь доступны обновления NAS из веба и Android; точнее выбирается момент снимка по событию ONVIF.",
-    "zh-CN": "恢复从网页与 Android 更新 NAS，并提高 ONVIF 事件抓拍的时间准确性。"
+    "en": "Improve event photo delivery, Chronology responsiveness, and update progress. Signing out now ends the current session on the NAS.",
+    "ru": "Доработаны снимки в оповещениях, Хронология и контроль обновлений. Выход завершает текущий сеанс на NAS.",
+    "zh-CN": "改进事件照片提醒、时间轴响应速度和更新进度显示。退出登录会结束 NAS 上的当前会话。"
   },
   "changelog_i18n": {
     "en": [
-      "Start normal NAS updates from web or Android without a separate manual backup prerequisite. Managed database checks and rollback remain in place.",
-      "Compensate for measurable camera clock differences when choosing an ONVIF event photo. Recover a photo from the matching recording when the event time is reliable.",
-      "Keep recording, event history, and alerts independent of photo capture. Android 0.8.28 remains the current phone release."
+      "Send the event alert without waiting for a photo. With Android 0.8.29, a photo that becomes ready later can be added quietly to the same notification.",
+      "Keep an archive-photo request when fast capture cannot run, and wake the background photo queue only when work arrives or a retry is due, with a periodic fallback.",
+      "Load the Chronology camera list without scanning recordings for active cameras. Resolve a shared seek for up to 16 cameras in one request.",
+      "Avoid recounting unfiltered event history and scanning retained rows just to test the history limit. The 30-day and 100,000-event limits are unchanged.",
+      "Revoke only the signed-out session and the new media access it issued. The recovery service rechecks authority before it accepts an update retry."
     ],
     "ru": [
-      "Обновление NAS запускается штатно из веба или Android без отдельной ручной копии. Проверки БД и возможность отката сохранены.",
-      "При выборе снимка ONVIF учитывается измеримый сдвиг часов камеры. Если момент события надёжен, недостающий снимок можно получить из соответствующей записи.",
-      "Запись, история и оповещения не ждут снимок. Актуальная версия Android — 0.8.28."
+      "Оповещение не ждёт кадр. С Android 0.8.29 запоздавший снимок может тихо добавиться в то же оповещение.",
+      "Если быстрый снимок не получился, остаётся заявка на кадр из архива. Очередь просыпается по новой задаче или сроку повтора; в простое остаётся страховочная проверка.",
+      "Список активных камер Хронологии загружается без обхода архива. Общая перемотка до 16 камер получает источники одним запросом.",
+      "Лента без фильтров не пересчитывает всю историю при каждом открытии. Проверка лимита не перебирает сохранённые записи. Срок в 30 дней и лимит 100 000 событий не изменились.",
+      "Выход отзывает только текущий сеанс и выданный ему новый доступ к видео. При повторе обновления запасной сервис заново сверяет полномочия."
     ],
     "zh-CN": [
-      "可从网页或 Android 正常启动 NAS 更新，无需另行手动备份。保留数据库检查与回滚。",
-      "选择 ONVIF 事件照片时会补偿可测量的摄像机时钟偏差。事件时间可靠时，可从匹配的录像中补取照片。",
-      "录像、事件历史和提醒无需等待照片。当前 Android 版本仍为 0.8.28。"
+      "发送事件提醒时无需等待照片。使用 Android 0.8.29 时，稍后就绪的照片可静默补入同一条通知。",
+      "快速抓拍无法完成时保留从录像提取照片的任务。后台队列在新任务到达或重试时间到达时唤醒，同时保留定期兜底检查。",
+      "加载时间轴中的活动摄像机列表无需扫描录像，最多 16 台摄像机可用一个请求完成同步定位。",
+      "未筛选的事件历史不再反复计数，检查上限也无需遍历保留记录。30 天和 100000 条事件的限制不变。",
+      "退出登录只撤销当前会话及其新签发的媒体访问许可。恢复服务接受更新重试前会重新核验权限。"
     ]
   }
 }

@@ -27,6 +27,7 @@ import ru.kmvms.mobile.events.EventFrameCache
 import ru.kmvms.mobile.push.EventPreviewWorker
 import ru.kmvms.mobile.push.MobileNotifications
 import ru.kmvms.mobile.push.PushEnvelope
+import ru.kmvms.mobile.push.PushPhotoSignals
 import ru.kmvms.mobile.push.PushStore
 import ru.kmvms.mobile.push.READY_FRAME_GRACE_MS
 import ru.kmvms.mobile.push.showPushWithPreview
@@ -94,6 +95,57 @@ class PushFrameRaceTest {
                 post={ assertSame(picture,it);posted=true;true },deferPhoto={fail("photo already attached")})
             assertTrue(posted)
         } finally { picture.recycle() }
+    }
+
+    @Test fun readySignalsDoNotCreateCardsAndStillWorkWhenDeliveredBeforeText() = runBlocking {
+        allowNotifications()
+        MockWebServer().use { server ->
+            val profile = profile(server)
+            val early = event().copy(previewUpdate = true, occurred = Instant.now().minusSeconds(90))
+            val gone = event().copy(previewUpdate = true)
+            val bytes = jpeg()
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse =
+                    if (request.path == "/api/camera-events/${early.eventId}/snapshot") photoResponse(bytes)
+                    else MockResponse().setResponseCode(404)
+            }
+            vault.save(profile, "fixture-password", "fixture-access")
+            val binding = PushStore(context).begin(profile.id, "fixture-public")
+            fun ready(event: PushEnvelope) {
+                PushPhotoSignals.remember(context, profile.id, binding.instance, event.eventId)
+                EventPreviewWorker.enqueueReady(context, profile.id, binding.instance, event.eventId)
+            }
+            try {
+                ready(early)
+                delay(500)
+                assertNull(card(profile, early))
+                assertEquals(0, server.requestCount)
+                assertTrue(MobileNotifications.show(context, profile, early))
+                await("text card") { card(profile, early) != null }
+                val original = card(profile, early)!!
+                assertTrue(PushPhotoSignals.has(context, profile.id, binding.instance, early.eventId))
+                EventPreviewWorker.enqueueReady(context, profile.id, binding.instance, early.eventId, cardJustPosted = true)
+                await("the ready signal enriches that same card") { hasPicture(card(profile, early)?.notification) }
+                val photo = card(profile, early)!!
+                assertEquals(original.key, photo.key)
+                assertTrue(photo.notification.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
+                assertEquals(2, photo.notification.actions.size)
+
+                assertTrue(MobileNotifications.show(context, profile, gone))
+                await("text card to dismiss") { card(profile, gone) != null }
+                manager.cancel("${profile.id}:${gone.eventId}", 1)
+                await("dismissed card has gone") { card(profile, gone) == null }
+                ready(gone)
+                delay(500)
+                assertNull(card(profile, gone))
+                assertEquals(1, server.requestCount)
+            } finally {
+                MobileNotifications.clear(context, profile.id)
+                PushPhotoSignals.clear(context, profile.id)
+                EventFrameCache.clear(context, profile.id)
+                vault.remove(profile.id)
+            }
+        }
     }
 
     @Test fun fivePendingFramesArriveLaterOnTheSameFiveCards() = runBlocking {

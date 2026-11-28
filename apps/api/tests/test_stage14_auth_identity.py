@@ -110,10 +110,47 @@ def test_control_plane_binds_status_to_user_id_not_recycled_name(monkeypatch):
                 "actor_subject": "identity_original"}
     auth = {**contract, "actor_user_id": "1"}
     monkeypatch.setattr(control, "JWT_SECRET", settings.jwt_secret)
-    monkeypatch.setattr(control, "read_signed", lambda path: contract if path == control.FAILURE_PLANE else auth)
+    token = create_access_token("identity_original", user_id=1)
+    claims = control.decode_jwt(token)
+    binding = {"auth_sha256": control.hashlib.sha256(control.canonical_bytes(auth)).hexdigest(),
+               "actor_usg": claims["usg"], "actor_asg": claims.get("asg")}
+    documents = {control.FAILURE_PLANE: contract, control.AUTH_SNAPSHOT: auth,
+                 control.AUTH_SNAPSHOT.with_name("schema-auth-retry-authority.signed.json"): binding}
+    monkeypatch.setattr(control, "read_signed", lambda path, **_kw: documents.get(path))
     monkeypatch.setattr(control, "validate_failure_contract", lambda payload, **kwargs: payload)
-    headers = {"Authorization": "Bearer " + create_access_token("identity_original", user_id=1)}
+    headers = {"Authorization": "Bearer " + token}
     assert control.active_contract(headers)[0] == contract
     headers = {"Authorization": "Bearer " + create_access_token("identity_original", user_id=2)}
     with pytest.raises(control.ContractError, match="foreign_actor_forbidden"):
         control.active_contract(headers)
+
+
+def test_logout_revokes_grants_for_one_session_in_api_media_and_recovery(identity_db, monkeypatch):
+    import importlib.util
+    from pathlib import Path
+
+    from fastapi import Request
+    from app.routers.auth import logout
+
+    db = identity_db
+    actor = user(db, role="operator")
+    first, second = (create_access_token(actor.username, user_id=actor.id) for _ in range(2))
+    scope = dict(scope="chronology", resource={"segment_id": 7})
+    grants = [create_media_token(user=authenticate(db, token), **scope)[0] for token in (first, second)]
+    path = Path(__file__).resolve().parents[3] / "apps/update-control-plane/control_plane.py"
+    spec = importlib.util.spec_from_file_location("logout_fixture_control", path)
+    control = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(control)
+    monkeypatch.setattr(control, "JWT_SECRET", settings.jwt_secret)
+    monkeypatch.setattr(control, "MAINTENANCE_CONTROL_ROOT", Path(settings.maintenance_control_root))
+
+    assert control.decode_jwt(first)["uid"] == actor.id
+    assert logout(Request({"type": "http", "headers": [(b"authorization", f"Bearer {first}".encode())]})).status_code == 204
+    kwargs = dict(**scope, permission="view_timeline")
+    with pytest.raises(HTTPException) as error:
+        validate_media_token(db, token=grants[0], **kwargs)
+    assert error.value.status_code == 401
+    with pytest.raises(control.ContractError, match="bearer_session_expired"):
+        control.decode_jwt(first)
+    assert validate_media_token(db, token=grants[1], **kwargs).id == actor.id
+    assert control.decode_jwt(second)["uid"] == actor.id

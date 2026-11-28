@@ -85,9 +85,20 @@ for (const name of ["live", "chronology"]) {
       const initializationEnd = source.indexOf("\n  }, [workspaceSession]);", initialization);
       const cleanup = source.slice(initialization, initializationEnd).match(/return \(\) => \{([\s\S]*?)\n    \};/)?.[1];
       assert.ok(cleanup);
+      let stoppedCameraLoad = false, stoppedRangeLoad = false;
       Object.assign(context, {writer:{dispose:noop},clearInterval:noop,timer:null,
-        rangesInFlightRef:{current:null},rangesRequestIdRef:{current:0},rangeRetryTimerRef:{current:null}});
+        cameraLoadRef:{current:{abort:()=>{ stoppedCameraLoad = true; }}},
+        rangesInFlightRef:{current:{controller:{abort:()=>{ stoppedRangeLoad = true; }}}},
+        loadedRangesWindowRef:{current:{}},failedRangesRef:{current:{}},rangeCoverageRef:{current:{}},
+        rangesRequestIdRef:{current:0},rangeRetryTimerRef:{current:null}});
       vm.runInNewContext("(function () {" + cleanup + "\n})();", context);
+      if (name === "live") {
+        assert.equal(stoppedCameraLoad, true, "leaving Live aborts its camera refresh");
+        assert.equal(context.cameraLoadRef.current, null);
+      } else {
+        assert.equal(stoppedRangeLoad, true, "leaving Chronology aborts its range request");
+        assert.equal(context.rangeCoverageRef.current, null);
+      }
     } else if (callback) callback();
     assert.equal(writes.length, ["none", "navigation"].includes(change) ? 1 : 0, `${name}: stale edit must not become another session's write; navigation keeps the last edit`);
     if (writes.length) {

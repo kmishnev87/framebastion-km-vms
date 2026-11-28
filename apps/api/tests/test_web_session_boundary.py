@@ -100,12 +100,30 @@ def test_separate_cookie_sessions_of_the_same_user_get_different_tab_scopes(weba
     origin = "http://web.test:8088"
     with TestClient(webapp, base_url=origin) as first, TestClient(webapp, base_url=origin) as second:
         values = []
+        proofs = []
         for client in (first, second):
             login = client.post("/api/auth/login", json=CREDS, headers={"X-KMVMS-Web-Mode": "cookie", "Origin": origin})
             assert login.status_code == 200
             proof = login.json()["web_session"]
+            proofs.append(proof)
             values.append(client.get("/api/auth/me", headers={"X-KMVMS-Web-Session": proof}).json()["event_watch_scope"])
         assert len(set(values)) == 2
+        assert first.post("/api/auth/logout", headers={"X-KMVMS-Web-Session": proofs[0]}).status_code == 204
+        assert first.get("/api/auth/me", headers={"X-KMVMS-Web-Session": proofs[0]}).status_code == 401
+        assert second.get("/api/auth/me", headers={"X-KMVMS-Web-Session": proofs[1]}).status_code == 200
+
+
+def test_native_logout_revokes_only_the_login_that_called_it(webapp):
+    with TestClient(webapp) as client:
+        one = client.post("/api/auth/login", json=CREDS).json()["access_token"]
+        two = client.post("/api/auth/login", json=CREDS).json()["access_token"]
+        assert one != two
+        first = {"Authorization": f"Bearer {one}"}
+        second = {"Authorization": f"Bearer {two}"}
+        assert client.post("/api/auth/logout", headers=first).status_code == 204
+        assert client.post("/api/auth/logout", headers=first).status_code == 204
+        assert client.get("/api/auth/me", headers=first).status_code == 401
+        assert client.get("/api/auth/me", headers=second).status_code == 200
 
 
 def test_recovery_uses_cookie_and_proof_during_api_outage(webapp, monkeypatch):

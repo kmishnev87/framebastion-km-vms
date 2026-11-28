@@ -8,6 +8,7 @@ from cryptography.fernet import Fernet
 from passlib.context import CryptContext
 
 from app.core.config import settings
+from app.core.session_revocation import access_session_ref, require_live_session
 from app.core.user_sessions import account_session_generation, user_session_generation, validate_user_session_generation
 
 ACCESS_TOKEN_TYPE = "access"
@@ -48,15 +49,14 @@ def create_access_token(subject: str, expires_minutes: int = 60 * 12, expires_at
         "usg": user_session_generation(create=True),
         "iat": int(now.timestamp()),
         "exp": int(expiry.timestamp()),
+        # Separate logins by the same account must be independently revocable.
+        "jti": uuid4().hex,
     }
     account_generation = account_session_generation(user_id)
     if account_generation is not None:
         payload["asg"] = account_generation
     if browser:
         payload["web"] = True
-        # The same account can open independent browser sessions less than
-        # one JWT-clock second apart. Only tabs sharing the cookie share scope.
-        payload["jti"] = uuid4().hex
     return jwt.encode(payload, settings.jwt_secret, algorithm="HS256")
 
 
@@ -70,6 +70,9 @@ def decode_access_token(token: str) -> dict:
         raise jwt.InvalidTokenError("Invalid access token identity")
     try:
         validate_user_session_generation(payload)
+        session, expires = access_session_ref(token, payload)
+        require_live_session(session, expires)
+        payload["sid"] = session
     except (ValueError, OSError) as exc:
         raise jwt.InvalidTokenError("user_session_expired") from exc
     return payload

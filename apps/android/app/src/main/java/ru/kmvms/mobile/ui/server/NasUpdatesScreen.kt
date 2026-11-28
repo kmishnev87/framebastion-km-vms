@@ -93,6 +93,7 @@ import java.time.format.DateTimeFormatter
     Panel {
         Text(stringResource(when {
             success -> R.string.operation_completed
+            state.lastStatusUnconfirmed -> R.string.nas_last_status_unconfirmed
             progress?.operationActive == true -> R.string.operation_running
             progress?.status == "completed" -> R.string.operation_unknown
             progress?.status == "failed_rolled_back" -> R.string.nas_rolled_back
@@ -143,7 +144,7 @@ import java.time.format.DateTimeFormatter
         }
         progress?.elapsed?.let { Text(stringResource(R.string.nas_elapsed, it / 60, it % 60),
             color=Muted, style=MaterialTheme.typography.bodySmall) }
-        if (state.reconnecting || progress?.status == "completed" && !success && !progress.operationActive)
+        if (!state.lastStatusUnconfirmed && (state.reconnecting || progress?.status == "completed" && !success && !progress.operationActive))
             Text(stringResource(R.string.operation_unknown), color=Muted, style=MaterialTheme.typography.bodySmall)
         Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick=checkStatus, enabled=!state.loading&&!state.posting,

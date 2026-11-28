@@ -252,7 +252,7 @@ def test_preferences_cannot_write_unrelated_layout(db):
 
 def test_cleanup_drains_bounded_backlog_instead_of_falling_behind(monkeypatch):
     counts=iter([2000,2000,11,0])
-    monkeypatch.setattr(domain,"_cleanup_batch",lambda _:next(counts))
+    monkeypatch.setattr(domain,"_cleanup_batch",lambda _, **kwargs:next(counts))
     assert domain.cleanup_history(object())==4011
 
 

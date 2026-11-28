@@ -10,7 +10,7 @@ from app.models import AuditEvent, Camera, RecordingSegment
 from app.services import camera_event_frames as frames
 from app.services import ai_event_history as history, camera_events as events
 from app.services.camera_event_clock import frame_moment, reference_clock, reply_clock
-from app.services.camera_event_frame_work import ARCHIVE, FRAME_WORK_CATEGORY
+from app.services.camera_event_frame_work import ARCHIVE, FAST_CAPTURE_SECONDS, FRAME_WORK_CATEGORY, stage_archive_frame
 from app.services.camera_events_worker import camera_receiving_revision
 from test_ai_event_stage9 import api, archive_segment  # noqa: F401
 from test_stage14_history_large_totals_postgres import history_database  # noqa: F401
@@ -151,7 +151,8 @@ def test_ffmpeg_returns_event_pixels_not_segment_start_or_late_scene(tmp_path):
     _green(frames._from_timed_file(*target, frames.utc_now() + timedelta(seconds=4), short_segment=True))
 
 
-def test_failed_fast_capture_later_attaches_exact_archive_frame_and_reuses_event(api, tmp_path, monkeypatch):
+@pytest.mark.parametrize("fast_capture", [False, True])
+def test_exact_archive_frame_is_durable_and_fast_success_consumes_the_job(api, tmp_path, monkeypatch, fast_capture):
     client, factory, _ = api
     clip = tmp_path / "fixture.mkv"
     _movie(clip)
@@ -174,11 +175,24 @@ def test_failed_fast_capture_later_attaches_exact_archive_frame_and_reuses_event
         db.add(AuditEvent(id=identifier, category=events.CATEGORY, event_type="camera.intrusion",
                           created_at=received.replace(tzinfo=None), target_type="camera", target_id="7",
                           severity="info", message_ru="", message_en="", event_metadata={}))
+        stage_archive_frame(db, camera_id=7, event_id=identifier, revision=revision, occurred=target,
+                            received=received, segment_minutes=camera.segment_minutes)
         db.commit()
 
     def run_fast():
         frames._work(frames.PendingFrame(7, identifier, revision, target, received, received+timedelta(seconds=4)))
 
+    if fast_capture:
+        monkeypatch.setattr(frames, "capture",
+            lambda *_a, **_kw: frames._from_timed_file(clip, 2.5, received + timedelta(seconds=4)))
+        run_fast()
+        response = client.get(f"/camera-events/{identifier}/snapshot")
+        assert response.status_code == 200
+        _green(response.content)
+        with factory() as db:
+            assert db.query(AuditEvent).filter_by(event_type=ARCHIVE).count() == 0
+            assert events.event_query(db).count() == 1
+        return
     run_fast()
     assert client.get(f"/camera-events/{identifier}/snapshot").status_code == 404
     with factory() as db:
@@ -187,7 +201,11 @@ def test_failed_fast_capture_later_attaches_exact_archive_frame_and_reuses_event
     run_fast()
     ready = []
     monkeypatch.setattr(frames, "queue_archive_frames", ready.extend)
-    poll = received.replace(tzinfo=None)
+    early = received.replace(tzinfo=None)
+    with factory() as db:
+        history._process_frame_jobs(db, now=early)
+    assert not ready  # Do not compete for a worker during the fast window.
+    poll = early + timedelta(seconds=FAST_CAPTURE_SECONDS)
     with factory() as db:
         history._process_frame_jobs(db, now=poll)
     assert len(ready) == 1

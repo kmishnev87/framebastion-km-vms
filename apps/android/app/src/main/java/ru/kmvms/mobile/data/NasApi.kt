@@ -101,7 +101,9 @@ class NasApi(val address: ServerAddress, internal val profileId: String? = null)
     }
     suspend fun logout() {
         disableSessionRenewal()
-        try { request("api/auth/logout", "POST", JSONObject(), authenticated = false) }
+        try {
+            if (access != null) request("api/auth/logout", "POST", JSONObject(), mayRenew = false)
+        }
         finally { mediaAuthority = null; access = null; cookies.clear() }
     }
     suspend fun json(path: String, method: String = "GET", body: JSONObject? = null): Any? = request(path, method, body)

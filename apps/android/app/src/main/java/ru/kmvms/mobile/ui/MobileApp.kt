@@ -105,10 +105,19 @@ enum class Section(val label: Int, val image: Int?, val permission: String?) {
     val snackbars = remember { SnackbarHostState() }
     val uiScope = rememberCoroutineScope()
     val screenState = rememberSaveableStateHolder()
+    val routeRequest = videoRequest?.forSection(section)
+    fun navigate(target: Section, request: MobileVideoRequest? = null) {
+        val next = request?.forSection(target)
+        if (routeRequest != null && routeRequest.key != next?.key) {
+            screenState.removeState(videoScreenStateKey(state.active?.id, section, routeRequest))
+        }
+        videoRequest = next
+        section = target
+    }
+    fun openVideo(request: MobileVideoRequest) = navigate(request.destination, request)
     LaunchedEffect(section, state.active?.id) {
-        if (section !in setOf(Section.LIVE, Section.CHRONOLOGY)) videoRequest = null
         // A viewing session ends on navigation away, not on rotation/fullscreen.
-        if (section != Section.LIVE) screenState.removeState("${state.active?.id ?: "connection"}:${Section.LIVE.name}")
+        if (section != Section.LIVE) screenState.removeState(videoScreenStateKey(state.active?.id, Section.LIVE))
     }
     val configuration=LocalConfiguration.current
     val compactNavigation=configuration.screenWidthDp>configuration.screenHeightDp&&configuration.screenHeightDp<500
@@ -141,8 +150,7 @@ enum class Section(val label: Int, val image: Int?, val permission: String?) {
         if (state.active?.id != pending.profileId || state.user == null || state.showConnection) return@LaunchedEffect
         if (pending.eventId == null) {
             if (state.user?.can("view_live") == true) {
-                videoRequest = null
-                section = if (pending.action == EventAction.LIVE) Section.LIVE else Section.EVENTS
+                navigate(if (pending.action == EventAction.LIVE) Section.LIVE else Section.EVENTS)
             }
             NotificationNavigation.consume(pending.key)
             return@LaunchedEffect
@@ -155,13 +163,12 @@ enum class Section(val label: Int, val image: Int?, val permission: String?) {
             val result = EventVideoNavigation(api).open(event, action, zone, fromPush = true)
             val request = result.request
             if (request != null) {
-                videoRequest = request
-                section = if (request.archiveTime == null) Section.LIVE else Section.CHRONOLOGY
+                openVideo(request)
                 if (state.user?.can("acknowledge_camera_events") == true)
                     runCatching { service.read(setOf(event.id)) }.onFailure { if (it is CancellationException) throw it }
                 if (result.liveFallback) snackbars.showSnackbar(eventFallback)
             } else {
-                section = Section.EVENTS
+                navigate(Section.EVENTS)
                 if (event.ai != null) focusedEvent = event to zone else snackbars.showSnackbar(when(result.archiveState) {
                     EventArchiveState.DELETED -> eventRecordingDeleted
                     EventArchiveState.PENDING -> eventRecordingPending
@@ -170,16 +177,16 @@ enum class Section(val label: Int, val image: Int?, val permission: String?) {
                 })
             }
         } catch (cancelled: CancellationException) { throw cancelled }
-        catch (_: Exception) { section = Section.EVENTS; snackbars.showSnackbar(eventUnavailable) }
+        catch (_: Exception) { navigate(Section.EVENTS); snackbars.showSnackbar(eventUnavailable) }
         finally { NotificationNavigation.consume(pending.key) }
     }
     LaunchedEffect(problemText) { if (problemText != null) { snackbars.showSnackbar(problemText); model.clearProblem() } }
     // The foundation build only exposes complete screens. Further stages add destinations here.
     val implemented = setOf(Section.HOME, Section.LIVE, Section.RECORDINGS, Section.CHRONOLOGY, Section.EVENTS, Section.CAMERAS, Section.STORAGE, Section.RECORDING_CENTER, Section.SYSTEM, Section.SETTINGS, Section.SERVER_SETTINGS)
     val allowed = Section.entries.filter { it in implemented && (it.permission == null || state.user?.can(it.permission) == true) }
-    LaunchedEffect(allowed, state.user?.id) { if (state.user != null && section !in allowed) section=Section.HOME }
+    LaunchedEffect(allowed, state.user?.id) { if (state.user != null && section !in allowed) navigate(Section.HOME) }
     BackHandler(enabled = state.showConnection && state.profiles.isNotEmpty()) { model.cancelConnection() }
-    BackHandler(enabled = !state.showConnection && section != Section.HOME) { section = parentSection(section) }
+    BackHandler(enabled = !state.showConnection && section != Section.HOME) { navigate(parentSection(section)) }
     KMVMSTheme {
         Scaffold(modifier = Modifier.semantics { testTagsAsResourceId = true }, containerColor = PageBackground,
             snackbarHost = { SnackbarHost(snackbars) }, bottomBar = {
@@ -187,7 +194,7 @@ enum class Section(val label: Int, val image: Int?, val permission: String?) {
                     Row(Modifier.fillMaxWidth().height(56.dp)){
                         primaryNavigation.filter{it in allowed}.forEach{target->
                             Column(Modifier.weight(1f).fillMaxHeight().background(if(section==target)SoftAccent else Color.White)
-                                .testTag("nav-${target.name}").clickable{section=target}.semantics(mergeDescendants=true){role=Role.Tab;selected=section==target},
+                                .testTag("nav-${target.name}").clickable{navigate(target)}.semantics(mergeDescendants=true){role=Role.Tab;selected=section==target},
                                 horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
                                 SectionIcon(target,Modifier.size(24.dp), navigation = true)
                                 Text(stringResource(target.label),fontSize=10.sp,maxLines=1)
@@ -197,7 +204,7 @@ enum class Section(val label: Int, val image: Int?, val permission: String?) {
                 }
                 else if (navigationVisible) NavigationBar(containerColor = Color.White, tonalElevation = 0.dp) {
                     primaryNavigation.filter { it in allowed }.forEach { target ->
-                        NavigationBarItem(selected = section == target, onClick = { section = target },
+                        NavigationBarItem(selected = section == target, onClick = { navigate(target) },
                             modifier = Modifier.testTag("nav-${target.name}"),
                             icon = { SectionIcon(target, Modifier.size(28.dp), navigation = true) }, label = { Text(stringResource(target.label), fontSize = 11.sp, maxLines = 1) },
                             colors = NavigationBarItemDefaults.colors(indicatorColor = SoftAccent))
@@ -205,7 +212,7 @@ enum class Section(val label: Int, val image: Int?, val permission: String?) {
                 }
             }, contentWindowInsets = if (immersive) WindowInsets(0, 0, 0, 0) else ScaffoldDefaults.contentWindowInsets) { padding ->
             Box(Modifier.fillMaxSize().padding(padding)) {
-                screenState.SaveableStateProvider("${state.active?.id ?: "connection"}:${section.name}") {
+                screenState.SaveableStateProvider(videoScreenStateKey(state.active?.id, section, routeRequest)) {
                 when {
                     state.showConnection -> ConnectionScreen(state, model::connect, model::cancelConnection)
                     state.user == null -> Column(Modifier.fillMaxSize()) {
@@ -218,22 +225,21 @@ enum class Section(val label: Int, val image: Int?, val permission: String?) {
                             }
                         }
                     }
-                    section == Section.HOME -> HomeScreen(allowed.filter { it != Section.HOME }, { section = it },state,model::select,model::openConnection)
+                    section == Section.HOME -> HomeScreen(allowed.filter { it != Section.HOME }, { navigate(it) },state,model::select,model::openConnection)
                     section == Section.LIVE -> model.api()?.let { api ->
-                        key(state.active?.id, videoRequest?.key) { LiveScreen(api, state.cameras, state.ptz,
-                            onMessage = { text -> uiScope.launch { snackbars.showSnackbar(text) } }, onImmersive = { immersive = it }, initial = videoRequest,
+                        key(state.active?.id, routeRequest?.key) { LiveScreen(api, state.cameras, state.ptz,
+                            onMessage = { text -> uiScope.launch { snackbars.showSnackbar(text) } }, onImmersive = { immersive = it }, initial = routeRequest,
                             profileId = state.active!!.id, mayTalk = state.user?.can("talk_cameras") == true, onExit = {
-                                val destination = if (videoRequest?.returnToEvents == true) Section.EVENTS else Section.CAMERAS
-                                videoRequest = null; section = destination
+                                navigate(if (routeRequest?.returnToEvents == true) Section.EVENTS else Section.CAMERAS)
                             }) }
                     }
                     section == Section.RECORDINGS -> model.api()?.let { api -> RecordingsScreen(api,
                         state.user?.can("export_recordings") == true, state.user?.can("delete_recordings") == true, { immersive=it },
                         { text -> uiScope.launch { snackbars.showSnackbar(text) } }) }
                     section == Section.CHRONOLOGY -> model.api()?.let { api -> ChronologyScreen(api, state.cameras, { immersive = it },
-                        { text -> uiScope.launch { snackbars.showSnackbar(text) } }, initial = videoRequest) }
+                        { text -> uiScope.launch { snackbars.showSnackbar(text) } }, initial = routeRequest) }
                     section == Section.EVENTS -> model.api()?.let { api -> EventsScreen(api, state.user?.can("manage_cameras") == true,
-                        state.user?.can("view_timeline") == true, { request -> videoRequest = request; section = if (request.archiveTime == null) Section.LIVE else Section.CHRONOLOGY },
+                        state.user?.can("view_timeline") == true, ::openVideo,
                         { text -> uiScope.launch { snackbars.showSnackbar(text) } }, profileId = state.active?.id,
                         canClip = state.user?.can("export_recordings") == true,
                         canAcknowledge = state.user?.can("acknowledge_camera_events") == true,
@@ -241,7 +247,7 @@ enum class Section(val label: Int, val image: Int?, val permission: String?) {
                     section == Section.CAMERAS && Section.CAMERAS in allowed -> model.api()?.let { api -> CameraManagementScreen(api,state,model,
                         { text -> uiScope.launch { snackbars.showSnackbar(text) } },
                         openLive = if (Section.LIVE in allowed) { camera ->
-                            videoRequest = MobileVideoRequest(camera.id, camera.name, singleCamera = true); section = Section.LIVE
+                            openVideo(MobileVideoRequest(camera.id, camera.name, singleCamera = true))
                         } else null) }
                     section == Section.STORAGE -> model.api()?.let{api->StorageScreen(api,state.active!!.id,state.user?.can("run_diagnostics")==true){text->uiScope.launch{snackbars.showSnackbar(text)}}}
                     section == Section.RECORDING_CENTER && Section.RECORDING_CENTER in allowed -> model.api()?.let { api ->
@@ -254,12 +260,12 @@ enum class Section(val label: Int, val image: Int?, val permission: String?) {
                     section == Section.SYSTEM -> model.api()?.let{api->SystemScreen(api){text->uiScope.launch{snackbars.showSnackbar(text)}}}
                     section == Section.SERVER_SETTINGS -> model.api()?.let{api->state.user?.let{actor->
                         key(api,actor.id) { ServerSettingsScreen(api,state.active!!.id,actor,
-                            {if(model.api()===api)model.signOut()},{section=Section.SETTINGS}){text->uiScope.launch{snackbars.showSnackbar(text)}} }
+                            {if(model.api()===api)model.signOut()},{navigate(Section.SETTINGS)}){text->uiScope.launch{snackbars.showSnackbar(text)}} }
                     }}
                     section == Section.SETTINGS -> SettingsScreen(state, model::openConnection,
                         { model.select(it) }, { removeConfirmation = it }, { signOutConfirmation = true },
-                        { section = Section.SERVER_SETTINGS },
-                        systemStatus = if (Section.SYSTEM in allowed) ({ section = Section.SYSTEM }) else null,
+                        { navigate(Section.SERVER_SETTINGS) },
+                        systemStatus = if (Section.SYSTEM in allowed) ({ navigate(Section.SYSTEM) }) else null,
                         updates = updates)
                     else -> Unit
                 }

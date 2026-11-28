@@ -348,6 +348,7 @@
     <string name="nas_update">Обновить</string>
     <string name="nas_update_confirmation">Обновить NAS до %1$s? Онлайн и запись временно прервутся. Будет использован тот же защищённый обновлятор, что и в браузере.</string>
     <string name="nas_reconnecting">Восстанавливаем соединение с NAS…</string>
+    <string name="nas_last_status_unconfirmed">Текущий статус не подтверждён. Показан последний ответ NAS.</string>
     <string name="nas_elapsed">Прошло: %1$d:%2$02d</string>
     <string name="archive_maintenance">Обслуживание архива</string>
     <string name="archive_scan">Проверить архив</string>

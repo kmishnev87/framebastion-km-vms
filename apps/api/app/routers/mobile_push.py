@@ -25,11 +25,13 @@ class Registration(BaseModel):
     enabled: StrictBool
     subscription: dict | None = None
     badge_enabled: StrictBool = False
+    preview_updates: StrictBool = False
 
 
 @router.get("/config")
 def configuration(badge: bool = False, db: Session = Depends(get_db), user: User = Depends(require_permission("view_live"))):
-    value = {"protocol": 1, "vapid_public_key": vapid_public_key(), "registration_days": push.REGISTRATION_DAYS, "widget_badge_v1": True}
+    value = {"protocol": 1, "vapid_public_key": vapid_public_key(), "registration_days": push.REGISTRATION_DAYS,
+             "widget_badge_v1": True, "preview_updates_v1": True}
     if badge:
         from app.services.mobile_badges import snapshot
         value["unread_badge"] = snapshot(db, user.id)
@@ -42,7 +44,7 @@ def device_status(device_id: UUID, db: Session = Depends(get_db), user: User = D
     row = store.by_user(db, user.id, str(device_id))
     if row is None:
         raise HTTPException(404, detail={"code": "mobile_push_device_not_found"})
-    return push.status(row)
+    return push.status(row, preview_updates=push.previews.get(db, row) is not None)
 
 
 @router.post("/devices/{device_id}/test")
@@ -71,7 +73,7 @@ def notification_event(event_id: UUID, db: Session = Depends(get_db), user: User
 def registration(device_id: UUID, payload: Registration, db: Session = Depends(get_db), user: User = Depends(require_permission("view_live"))):
     try:
         return push.register_device(db, user.id, str(device_id), payload.revision, payload.label,
-            payload.enabled, payload.subscription, badge_enabled=payload.badge_enabled)
+            payload.enabled, payload.subscription, badge_enabled=payload.badge_enabled, preview_updates=payload.preview_updates)
     except PushEndpointUnavailable as exc:
         db.rollback()
         raise HTTPException(503, detail={"code": str(exc)}) from None

@@ -19,6 +19,7 @@ from zeep.transports import Transport
 from requests import Response
 
 from app.models.camera import Camera
+from app.models.audit_event import AuditEvent
 from app.models.system_settings import SystemSettings
 from app.models.user import User
 from app.routers import cameras as camera_routes
@@ -28,6 +29,7 @@ from app.services import camera_events_worker as worker
 from app.services import ai_camera_view, camera_events as history, camera_event_frames
 from app.services import onvif_events as ov
 from app.services.camera_event_clock import ReplyClock
+from app.services.camera_event_frame_work import ARCHIVE, FAST_CAPTURE_SECONDS, archive_frame_id
 from app.services.schema_migrations import _stage172_event_receiving_apply, STAGE172_EVENT_RECEIVING_MIGRATION
 from test_camera_events_stage172 import notification
 from test_stage11_retention_automation import db
@@ -121,6 +123,13 @@ def test_receipt_and_raw_history_are_unchanged_by_the_frame_clock(db, monkeypatc
     row = history.event_query(db).one()
     assert row.event_metadata["occurred_at"] == raw.isoformat()
     assert row.created_at == received.replace(tzinfo=None)
+    # The fast queue callback didn't run capture at all; the same transaction
+    # already persisted the exact archive target and the receiver revision.
+    job = db.query(AuditEvent).filter_by(event_type=ARCHIVE).one()
+    assert job.id == archive_frame_id(identifier) and job.target_id == identifier
+    assert job.created_at == row.created_at + timedelta(seconds=FAST_CAPTURE_SECONDS)
+    assert job.event_metadata["occurred"] == queued.isoformat()
+    assert job.event_metadata["revision"] == lane["revision"]
 
 
 def test_empty_pull_bounded_messages_and_initialization_are_not_fake_alarms():
