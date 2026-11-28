@@ -24,7 +24,7 @@ The timeline distinguishes events from video coverage. When there is a gap the c
 
 Keep a critical view recording continuously, record on selected days and hours, or start recording from camera events or local AI. Link another camera to an incident to keep both the wide shot and a second angle.
 
-Choose **Scheduled** in **AI & Recording**, then set weekly intervals with the gear button. Overnight intervals are supported. Choose whether camera or AI alerts can arrive at any time or only during the same schedule. The schedule starts recording; detections do not.
+Choose **Scheduled** in **AI & Recording**, then use the calendar button to set weekly intervals, including overnight windows. The gear still opens AI rules when AI is selected. Choose whether camera or AI alerts can arrive at any time or only during the same schedule. The schedule starts recording; detections do not.
 
 Choose an event recording profile based on the lead-up you want to keep and how much bandwidth you want to use:
 
@@ -90,13 +90,13 @@ Open **System Health** from Android settings. Beside the installed or available 
 
 ## Quick start
 
-Use a compatible NAS or Linux host with Docker Engine **25.0+**, Docker Compose **2.20.2+** (or compatible `healthcheck.start_interval` support), and the [required host utilities and permissions](https://github.com/kmishnev87/framebastion-km-vms/blob/v1.0.21/docs/INSTALL.md#before-you-start). You do not need Node.js, npm, or Git on the host for a normal installation.
+Use a compatible NAS or Linux host with Docker Engine **25.0+**, Docker Compose **2.20.2+** (or compatible `healthcheck.start_interval` support), and the [required host utilities and permissions](https://github.com/kmishnev87/framebastion-km-vms/blob/v1.0.22/docs/INSTALL.md#before-you-start). You do not need Node.js, npm, or Git on the host for a normal installation.
 
-1. **Install release `v1.0.21`** on the server:
+1. **Install release `v1.0.22`** on the server:
 
    ```sh
-   curl -fsSL https://raw.githubusercontent.com/kmishnev87/framebastion-km-vms/v1.0.21/scripts/install.sh -o km-vms-install.sh
-   sh km-vms-install.sh --branch v1.0.21
+   curl -fsSL https://raw.githubusercontent.com/kmishnev87/framebastion-km-vms/v1.0.22/scripts/install.sh -o km-vms-install.sh
+   sh km-vms-install.sh --branch v1.0.22
    ```
 
 2. **Open `http://<NAS-IP>:8088/setup`** on a trusted network. Choose where to keep the archive and create your owner account. There is no default administrator password.
@@ -104,7 +104,7 @@ Use a compatible NAS or Linux host with Docker Engine **25.0+**, Docker Compose 
 
 **Already installed?** Use **Settings → Maintenance** to update. Do not run the new installation command over your existing directory.
 
-[Installation and maintenance guide](https://github.com/kmishnev87/framebastion-km-vms/blob/v1.0.21/docs/INSTALL.md) · [All releases](https://github.com/kmishnev87/framebastion-km-vms/releases)
+[Installation and maintenance guide](https://github.com/kmishnev87/framebastion-km-vms/blob/v1.0.22/docs/INSTALL.md) · [All releases](https://github.com/kmishnev87/framebastion-km-vms/releases)
 
 ## Compatibility
 
@@ -113,12 +113,12 @@ Use a compatible NAS or Linux host with Docker Engine **25.0+**, Docker Compose 
 - **Network.** Use HTTP on a trusted local network. For remote access, use a VPN or HTTPS through a secured reverse proxy. Android accepts a local `IP:port` address, warns before connecting over unencrypted HTTP, and verifies HTTPS certificates. The installer doesn't open your NAS to the internet or issue a certificate.
 - **Languages.** The web and Android interfaces are available in English, Russian, and Simplified Chinese.
 
-[Camera setup and compatibility notes](https://github.com/kmishnev87/framebastion-km-vms/blob/v1.0.21/docs/INSTALL.md#4-add-cameras-and-choose-your-language)
+[Camera setup and compatibility notes](https://github.com/kmishnev87/framebastion-km-vms/blob/v1.0.22/docs/INSTALL.md#4-add-cameras-and-choose-your-language)
 
 ## Documentation and support
 
-- [Install, update, and troubleshoot](https://github.com/kmishnev87/framebastion-km-vms/blob/v1.0.21/docs/INSTALL.md)
-- [Set up recording profiles and local AI rules](https://github.com/kmishnev87/framebastion-km-vms/blob/v1.0.21/docs/AI-RECORDING.md)
+- [Install, update, and troubleshoot](https://github.com/kmishnev87/framebastion-km-vms/blob/v1.0.22/docs/INSTALL.md)
+- [Set up recording profiles and local AI rules](https://github.com/kmishnev87/framebastion-km-vms/blob/v1.0.22/docs/AI-RECORDING.md)
 - [Report a bug or suggest an improvement](https://github.com/kmishnev87/framebastion-km-vms/issues)
 
 Diagnostic reports are sent only at your request. Server reports don't contain video recordings; the Android app sends its own diagnostics separately. Keep credentials and private diagnostic archives out of public issues.
@@ -478,7 +478,7 @@ The current NAS and Android source tree: 624 entries in 21 tables. Each row desc
 | 26 | Let a matching camera or NAS AI event start or extend a common window for enabled event-based and linked cameras; continuous and scheduled recording keep their own policies. |
 | 27 | Set the shared pre-event and post-event durations and apply them together with the mode using the save checkmark. |
 | 28 | Choose Scheduled mode for continuous recording on selected days and at selected times, without waiting for a detection. |
-| 29 | Open the camera's gear button to edit multiple weekly recording intervals, including all-day and overnight windows in the NAS time zone. |
+| 29 | Open the camera's calendar button to edit weekly recording intervals, including all-day and overnight windows in the NAS time zone. The gear opens AI rules independently. |
 | 30 | In Scheduled mode, select camera events or local AI only as an alert source, not as a trigger to start recording. |
 | 31 | With a scheduled camera's alert source set, choose whether detections can notify at any time or only inside its recording schedule. |
 | 32 | Roll to the next segment at the configured limit even when new activity keeps extending the same episode. |

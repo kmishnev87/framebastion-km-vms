@@ -86,7 +86,7 @@ export function RecordingPolicyRow({ row, rows, entry, problem, busy, saving, ch
   const runtime = row.runtime || {};
   const profile = draft.profile;
   const scheduled = draft.mode === "scheduled";
-  const settingsKey = scheduled ? "schedule_title" : "rule_edit";
+  const editorDisabled = busy || invalid === "row_changed";
   const modes = row.schedule_supported ? ["continuous","scheduled","events","linked"] : ["continuous","events","linked"];
   const label = (key) => r(key) + " — " + row.name;
   const eventDisabled = !canUseCameraEvents(row) && !canUseAI(row) && !events;
@@ -129,10 +129,7 @@ export function RecordingPolicyRow({ row, rows, entry, problem, busy, saving, ch
       change={n=>change({...draft,[alertProfile ? "alert_quiet_minutes" : "postrecord_minutes"]:n})} />
       : <Blank hint={linkReady ? r("inherit_duration") : undefined} />)}
     {cell("conditions", r("row_conditions"), cameraConditions ? <ConditionMenu row={row} draft={draft} disabled={busy}
-      change={change} t={t} r={r} /> : aiEditor && scheduled ? <button type="button" className="recCellChoice recScheduleRules"
-        aria-label={label("rule_edit")} title={r("rule_edit")} disabled={busy || invalid==="row_changed"} onClick={openRules}>
-        {draft.ai_rules ? r("rule_count", {n:aiRuleCount(draft.ai_rules)}) : r("row_full_frame")}
-      </button> : aiEditor ? <span className="recAiSummary" title={r("rule_edit")}>
+      change={change} t={t} r={r} /> : aiEditor ? <span className="recAiSummary" title={r("rule_edit")}>
         {draft.ai_rules ? r("rule_count", {n:aiRuleCount(draft.ai_rules)}) : r("row_full_frame")}
       </span> : <Blank />)}
     <div className={"recCell-state recordingCenterState recordingCenterState-" + state.tone} title={showState}>
@@ -140,12 +137,15 @@ export function RecordingPolicyRow({ row, rows, entry, problem, busy, saving, ch
     </div>
     <div className="recRowActions">
       <div className="recActionSlots">
+        {scheduled ? <button className="recIconButton recRowSchedule" type="button" disabled={editorDisabled}
+          aria-label={label("schedule_title")} title={r("schedule_title")} onClick={openSchedule}><RecordingUiIcon name="calendar" /></button>
+          : <span aria-hidden="true" />}
         <button className="recIconButton recRowReset" type="button" disabled={!entry || busy}
           aria-label={label("row_reset")} title={r("row_reset")} onClick={reset}><RecordingUiIcon name="cancel" /></button>
         <button className="recIconButton recRowCommit" type="button" disabled={!entry || busy || Boolean(invalid)}
           aria-label={label("row_save")} title={feedback ? r(feedback) : r("row_save")} aria-busy={saving} onClick={save}><CheckIcon /></button>
-        <button className="recIconButton" type="button" disabled={(!scheduled && !aiEditor) || busy || invalid==="row_changed"}
-          aria-label={label(settingsKey)} title={r(settingsKey)} onClick={scheduled ? openSchedule : openRules}><RecordingUiIcon name="gear" /></button>
+        <button className="recIconButton" type="button" disabled={!aiEditor || editorDisabled}
+          aria-label={label("rule_edit")} title={r("rule_edit")} onClick={openRules}><RecordingUiIcon name="gear" /></button>
       </div>
       <span className="recRowFeedback" role={feedback ? "status" : undefined} title={feedback ? r(feedback) : undefined}
         data-error={Boolean(feedback)}>{saving ? r("row_saving") : feedback ? r("row_review") : entry ? r("row_pending") : ""}</span>

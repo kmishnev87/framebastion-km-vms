@@ -1,14 +1,14 @@
 {
   "schema_version": 1,
   "product": "KM VMS",
-  "version": "1.0.21",
-  "tag": "v1.0.21",
-  "title": "FrameBastion — KM VMS 1.0.21",
-  "summary": "Improve event photo delivery, Chronology responsiveness, and update progress. Signing out now ends the current session on the NAS.",
+  "version": "1.0.22",
+  "tag": "v1.0.22",
+  "title": "FrameBastion — KM VMS 1.0.22",
+  "summary": "Open weekly recording schedules from a calendar button and keep AI settings on the gear. The web schedule editor stays in place as you add intervals.",
   "release_channel": "public-github",
   "source_kind": "github-release",
   "source_repo": "kmishnev87/framebastion-km-vms",
-  "source_ref": "v1.0.21",
+  "source_ref": "v1.0.22",
   "evidence_model": "semver_tag_resolves_to_commit",
   "commit_sha": null,
   "published_at": null,
@@ -20,43 +20,35 @@
     "target_version": 18
   },
   "changelog": [
-    "Send the event alert without waiting for a photo. With Android 0.8.29, a photo that becomes ready later can be added quietly to the same notification.",
-    "Keep an archive-photo request when fast capture cannot run, and wake the background photo queue only when work arrives or a retry is due, with a periodic fallback.",
-    "Load the Chronology camera list without scanning recordings for active cameras. Resolve a shared seek for up to 16 cameras in one request.",
-    "Avoid recounting unfiltered event history and scanning retained rows just to test the history limit. The 30-day and 100,000-event limits are unchanged.",
-    "Revoke only the signed-out session and the new media access it issued. The recovery service rechecks authority before it accepts an update retry."
+    "In web AI & Recording, use the calendar button to edit a weekly schedule and the gear to edit AI rules, including in Scheduled mode.",
+    "Choose alert hours above the schedule. Add intervals below the chart; the editor reserves room for three intervals and scrolls the list when needed.",
+    "Recording and alert timing are unchanged. Android remains at 0.8.29. No database migration is needed."
   ],
   "title_i18n": {
-    "en": "FrameBastion — KM VMS 1.0.21",
-    "ru": "FrameBastion — KM VMS 1.0.21",
-    "zh-CN": "FrameBastion — KM VMS 1.0.21"
+    "en": "FrameBastion — KM VMS 1.0.22",
+    "ru": "FrameBastion — KM VMS 1.0.22",
+    "zh-CN": "FrameBastion — KM VMS 1.0.22"
   },
   "summary_i18n": {
-    "en": "Improve event photo delivery, Chronology responsiveness, and update progress. Signing out now ends the current session on the NAS.",
-    "ru": "Доработаны снимки в оповещениях, Хронология и контроль обновлений. Выход завершает текущий сеанс на NAS.",
-    "zh-CN": "改进事件照片提醒、时间轴响应速度和更新进度显示。退出登录会结束 NAS 上的当前会话。"
+    "en": "Open weekly recording schedules from a calendar button and keep AI settings on the gear. The web schedule editor stays in place as you add intervals.",
+    "ru": "Расписание записи открывается по календарю, настройки AI — по шестерёнке. В вебе окно расписания не меняет высоту при добавлении интервалов.",
+    "zh-CN": "通过日历按钮设置每周录像计划，通过齿轮按钮设置 AI 规则。添加时段时，网页编辑窗口保持稳定。"
   },
   "changelog_i18n": {
     "en": [
-      "Send the event alert without waiting for a photo. With Android 0.8.29, a photo that becomes ready later can be added quietly to the same notification.",
-      "Keep an archive-photo request when fast capture cannot run, and wake the background photo queue only when work arrives or a retry is due, with a periodic fallback.",
-      "Load the Chronology camera list without scanning recordings for active cameras. Resolve a shared seek for up to 16 cameras in one request.",
-      "Avoid recounting unfiltered event history and scanning retained rows just to test the history limit. The 30-day and 100,000-event limits are unchanged.",
-      "Revoke only the signed-out session and the new media access it issued. The recovery service rechecks authority before it accepts an update retry."
+      "In web AI & Recording, use the calendar button to edit a weekly schedule and the gear to edit AI rules, including in Scheduled mode.",
+      "Choose alert hours above the schedule. Add intervals below the chart; the editor reserves room for three intervals and scrolls the list when needed.",
+      "Recording and alert timing are unchanged. Android remains at 0.8.29. No database migration is needed."
     ],
     "ru": [
-      "Оповещение не ждёт кадр. С Android 0.8.29 запоздавший снимок может тихо добавиться в то же оповещение.",
-      "Если быстрый снимок не получился, остаётся заявка на кадр из архива. Очередь просыпается по новой задаче или сроку повтора; в простое остаётся страховочная проверка.",
-      "Список активных камер Хронологии загружается без обхода архива. Общая перемотка до 16 камер получает источники одним запросом.",
-      "Лента без фильтров не пересчитывает всю историю при каждом открытии. Проверка лимита не перебирает сохранённые записи. Срок в 30 дней и лимит 100 000 событий не изменились.",
-      "Выход отзывает только текущий сеанс и выданный ему новый доступ к видео. При повторе обновления запасной сервис заново сверяет полномочия."
+      "В веб-разделе «AI и запись» расписание открывается по календарю, а правила AI — по шестерёнке, в том числе в режиме «По расписанию».",
+      "Режим оповещений перенесён над графиком, кнопка добавления интервала — под него. Окно сразу вмещает три интервала; при необходимости прокручивается список.",
+      "Логика записи и время тишины не изменились. Android остаётся на версии 0.8.29. Миграция базы не нужна."
     ],
     "zh-CN": [
-      "发送事件提醒时无需等待照片。使用 Android 0.8.29 时，稍后就绪的照片可静默补入同一条通知。",
-      "快速抓拍无法完成时保留从录像提取照片的任务。后台队列在新任务到达或重试时间到达时唤醒，同时保留定期兜底检查。",
-      "加载时间轴中的活动摄像机列表无需扫描录像，最多 16 台摄像机可用一个请求完成同步定位。",
-      "未筛选的事件历史不再反复计数，检查上限也无需遍历保留记录。30 天和 100000 条事件的限制不变。",
-      "退出登录只撤销当前会话及其新签发的媒体访问许可。恢复服务接受更新重试前会重新核验权限。"
+      "在网页的 AI 与录像页面中，日历按钮用于编辑每周录像计划，齿轮按钮用于编辑 AI 规则；按计划录像时也可使用齿轮按钮。",
+      "提醒选项位于图表上方，添加按钮位于下方。编辑器预留三个时段的位置，必要时只滚动列表。",
+      "录像和提醒的计时规则不变。Android 版本仍为 0.8.29，无需迁移数据库。"
     ]
   }
 }

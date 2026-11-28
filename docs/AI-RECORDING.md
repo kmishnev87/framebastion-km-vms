@@ -17,7 +17,7 @@ In **AI & Recording**, choose a mode, then its source and profile. For an event 
 
 With **Continuous** plus camera events or NAS AI, the **Alerts** profile offers only **After** (1–5 minutes, default 1). This is the quiet gap before another episode can start, not a recording duration. Continuous recording has no prebuffer choice.
 
-With **Scheduled**, the gear button opens the weekly schedule. Choose days, editing the start and end for each interval in the NAS time zone. An interval can go past midnight or cover the entire day. If a camera or AI alert source is selected, choose alerts at any time or only within the recording schedule. These detections do not start or extend the scheduled video; personal delivery preferences still apply separately.
+With **Scheduled**, the calendar button opens the weekly schedule; the gear still opens AI rules when AI is selected. Add time windows below the week chart. Set the days, start and end in the NAS time zone. A window can go past midnight or cover the entire day. If a camera or AI alert source is selected, use the options above the chart to allow alerts at any time or only within the recording schedule. **After** still sets the quiet interval for opening a new alert episode, as it does in Continuous mode. Detections do not start or extend scheduled video; personal delivery preferences still apply separately.
 
 Only the Economical profile can wait without holding video for that recording policy. Timing, keyframes, network availability and available RAM can reduce the actual prebuffer. Balanced can keep parts in preview and recording quality rather than forcing different formats into a single raw stream.
 

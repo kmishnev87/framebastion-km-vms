@@ -41,7 +41,7 @@
 .recordingCenterColumnNames, .recordingCenterRow, .recordingGroupControl {
   display: grid; min-width: 0; align-items: center; column-gap: 9px; padding-inline: 11px;
   grid-template-columns: minmax(103px,1.23fr) minmax(105px,1.15fr) minmax(95px,1.14fr) minmax(91px,1.02fr)
-    58px 77px minmax(69px,.85fr) minmax(95px,1.08fr) 94px;
+    58px 77px minmax(69px,.85fr) minmax(95px,1.08fr) 124px;
 }
 .recordingCenterColumnNames {
   min-height: 34px; background: var(--rec-paper); border-radius: 8px 8px 0 0;
@@ -84,6 +84,7 @@
 .recordingCenterState-alert { color: #a03844; }.recordingCenterState-alert i { background: #b7545e; }
 .recRowActions { position: relative; display: flex; justify-content: flex-end; align-items: center; min-height: 52px; }
 .recActionSlots { display: grid; grid-template-columns: repeat(3, 28px); gap: 4px; }
+.recRowActions .recActionSlots { grid-template-columns: repeat(4, 28px); }
 .recIconButton {
   display: inline-grid; place-items: center; padding: 0; height: 29px;
   border: 1px solid #cedce9; border-radius: 6px; color: #315982; background: #f2f6fb; cursor: pointer;
@@ -131,13 +132,19 @@
 
 .operationFeedbackDialog.recordingCenterDialog { width: min(560px,calc(100vw - 24px)); }
 .operationFeedbackDialog.recScheduleDialog {
-  width: min(590px,calc(100vw - 24px));
+  width: min(590px,100%); max-height: min(800px,calc(100dvh - 40px));
   --rec-ink: #142842; --rec-muted: #536880; --rec-line: #d8e3ef; --rec-paper: #f0f5fa; --rec-blue: #2c6097;
 }
-.recScheduleForm { display: grid; gap: 11px; color: var(--rec-ink); min-width: 0; }
+.recScheduleDialog .operationFeedbackBody { display: flex; flex-direction: column; overflow: hidden; scrollbar-gutter: auto; }
+.recScheduleForm {
+  --rec-schedule-window: 6.25rem; --rec-schedule-gap: 8px;
+  display: flex; flex-direction: column; gap: 9px; min-width: 0; min-height: 0; color: var(--rec-ink);
+}
+.recScheduleForm > :not(.recScheduleWindows) { flex-shrink: 0; }
+.recScheduleGuide { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 5px 10px; min-height: 22px; }
 .recScheduleForm .recScheduleCaption, .recScheduleForm .recScheduleError { margin: 0; color: var(--rec-muted); font-size: 12px; }
 .recScheduleForm .recScheduleError { color: #a03844; }
-.recScheduleWeek { display: grid; gap: 5px; padding: 8px 9px 10px; border: 1px solid var(--rec-line); border-radius: 8px; }
+.recScheduleWeek { display: grid; gap: 4px; padding: 8px 9px 10px; border: 1px solid var(--rec-line); border-radius: 8px; line-height: 1.25; }
 .recScheduleTicks { margin-inline-start: 36px; display: flex; justify-content: space-between; color: var(--rec-muted); font: inherit; font-size: 11px; }
 .recScheduleDay { display: grid; grid-template-columns: 32px minmax(0, 1fr); align-items: center; gap: 4px; min-width: 0; font-size: 12px; }
 .recScheduleTrack {
@@ -145,25 +152,47 @@
   background: repeating-linear-gradient(to right, var(--rec-paper) 0, var(--rec-paper) calc(25% - 1px), var(--rec-line) calc(25% - 1px), var(--rec-line) 25%);
 }
 .recScheduleTrack i { position: absolute; inset-block: 0; border-radius: 2px; background: var(--rec-blue); }
-.recScheduleWindow, .recScheduleAlerts { min-width: 0; margin: 0; padding: 7px 9px 9px; border: 1px solid var(--rec-line); border-radius: 7px; }
+.recScheduleWindows {
+  display: grid; align-content: start; grid-auto-rows: var(--rec-schedule-window); gap: var(--rec-schedule-gap);
+  block-size: calc(3 * var(--rec-schedule-window) + 2 * var(--rec-schedule-gap) + 6px);
+  min-block-size: 0; padding: 3px; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable;
+}
+.recScheduleWindow { min-width: 0; margin: 0; padding: 7px 9px 9px; border: 1px solid var(--rec-line); border-radius: 7px; }
 .recScheduleForm legend { padding-inline: 4px; font-size: 12px; color: var(--rec-muted); font-weight: 600; }
 .recScheduleWindowHead, .recScheduleTimes { display: flex; align-items: center; gap: 8px; }
 .recScheduleWindowHead { justify-content: space-between; margin-bottom: 7px; }
 .recScheduleDays, .recScheduleTimes, .recScheduleAlerts { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 7px; }
+.recScheduleAlerts > span { color: var(--rec-muted); font-size: 12px; font-weight: 600; }
+.recScheduleAlerts input, .recScheduleAllDay input { margin: 0; }
 .recScheduleDays button {
   padding: 0 5px; min-width: 27px; min-height: 31px; border-radius: 5px; border: 1px solid var(--rec-line);
   background: white; color: var(--rec-ink); font: inherit; font-size: 12px; cursor: pointer;
 }
 .recScheduleDays button[aria-pressed="true"] { color: var(--rec-blue); background: #e1edf8; border-color: #8aa9c7; font-weight: 600; }
-.recScheduleRemove { display: grid; place-items: center; align-self: flex-start; }
+.recScheduleRemove { display: grid; place-items: center; align-self: flex-start; flex: 0 0 28px; }
 .recScheduleTimes label, .recScheduleAlerts label { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; }
 .recScheduleTimes input[type="time"] {
   color: var(--rec-ink); padding: 3px; border: 1px solid var(--rec-line); border-radius: 5px; font: inherit; font-variant-numeric: tabular-nums;
 }
 .recScheduleTimes small { color: var(--rec-muted); font-size: 11px; }
 .recScheduleForm input { accent-color: var(--rec-blue); }
-.recScheduleForm .recScheduleAdd { justify-self: start; }
-.recScheduleRules { cursor: pointer; }
+.recScheduleForm .recScheduleAdd { align-self: flex-start; width: auto; }
+@media (max-width: 520px) {
+  .recScheduleForm { --rec-schedule-window: 7.75rem; }
+  .recScheduleDays { gap: 4px; }
+  .recScheduleDays button { min-width: 24px; padding-inline: 2px; }
+}
+@media (max-width: 640px) {
+  .operationFeedbackDialog.recScheduleDialog { max-height: calc(100dvh - 20px); }
+  .recScheduleDialog .operationFeedbackBody { padding: 12px; }
+  .recScheduleDialog :is(.operationFeedbackHead,.operationFeedbackFooter) { padding-block: 10px; }
+  .recScheduleDialog .operationFeedbackFooter .button { width: auto; }
+  .recScheduleForm { gap: 8px; }
+}
+@media (max-height: 520px) {
+  .recScheduleDialog .operationFeedbackBody { overflow-y: auto; }
+  .recScheduleWindows { min-block-size: min(var(--rec-schedule-window),25dvh); }
+}
 .recordingCenterFacts { display: grid; gap: 8px; font-size: 14px; line-height: 1.5; }
 .recordingCenterFacts p { margin: 0; }
 :is(.recordingCenter,.recordingCenterDialog,.aiWorkspace) :is(button,input,select,summary,[tabindex]):focus-visible {
