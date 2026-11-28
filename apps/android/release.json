@@ -2,35 +2,35 @@
   "format": 1,
   "published": true,
   "package_name": "ru.kmvms.mobile",
-  "version_name": "0.8.27",
-  "version_code": 827,
-  "release_tag": "v1.0.19",
+  "version_name": "0.8.28",
+  "version_code": 828,
+  "release_tag": "android-v0.8.28",
   "size_bytes": 8179969,
-  "sha256": "461b78c71064258fc69030f5adfdd1cc0ddd051b31a9bbf9ef22dd490d848961",
+  "sha256": "2d0be997d1c6dd0930d9da2da7c3b87961b2493eb91bc6a8832ec7d4c8bd60dc",
   "certificate_sha256": "2d3a85fdd3b2573be0eceb33aebb05b9cac8cd1f4fb07bc72416899feca1fbff",
   "min_android_sdk": 26,
-  "summary": "Cleaner AI & Recording cards and quieter notifications while you watch Live.",
+  "summary": "Fix the NAS update screen when Android still has a receipt from an older update.",
   "changelog": [
-    "Remove the blue information icons from AI & Recording cards. Tap the status to see the same diagnostics where available.",
-    "Keep events from the camera you are viewing in history without a foreground push, even while using PTZ or waiting for live video. Critical alerts continue to appear."
+    "Check for NAS updates automatically on opening the screen when the NAS has no active update, even if the phone kept an old receipt.",
+    "Let the NAS authorize the next update. A retry of an unresolved submission keeps the same identifier."
   ],
   "summary_i18n": {
-    "en": "Cleaner AI & Recording cards and quieter notifications while you watch Live.",
-    "ru": "Карточки «AI и запись» без лишних значков и без всплывающих пушей от камеры, которую вы смотрите.",
-    "zh-CN": "简化 AI 与录像卡片，观看实时画面时减少不必要的推送。"
+    "en": "Fix the NAS update screen when Android still has a receipt from an older update.",
+    "ru": "Исправлено обновление NAS из Android, если на телефоне остался статус старой попытки.",
+    "zh-CN": "修复 Android 保留旧更新记录时无法更新 NAS 的问题。"
   },
   "changelog_i18n": {
     "en": [
-      "Remove the blue information icons from AI & Recording cards. Tap the status to see the same diagnostics where available.",
-      "Keep events from the camera you are viewing in history without a foreground push, even while using PTZ or waiting for live video. Critical alerts continue to appear."
+      "Check for NAS updates automatically on opening the screen when the NAS has no active update, even if the phone kept an old receipt.",
+      "Let the NAS authorize the next update. A retry of an unresolved submission keeps the same identifier."
     ],
     "ru": [
-      "В карточках «AI и запись» убраны синие значки. Чтобы открыть диагностику, нажмите на статус камеры.",
-      "События камеры, которую вы смотрите в «Онлайне», сохраняются без всплывающего пуша, в том числе при управлении PTZ и подгрузке видео. Критические тревоги продолжают показываться."
+      "При открытии экрана APK автоматически проверяет обновления, если NAS не обновляется. Старый статус на телефоне этому не мешает.",
+      "Возможность запустить новое обновление определяет NAS. При повторе незавершённого запроса сохраняется его идентификатор."
     ],
     "zh-CN": [
-      "移除 AI 与录像卡片的蓝色信息图标。可点击摄像机状态查看诊断详情。",
-      "观看摄像机实时画面时，普通事件仍保存到历史记录，不再弹出推送；PTZ 控制和缓冲期间同样有效。紧急警报不受影响。"
+      "打开页面时，若 NAS 没有正在进行的更新，应用会自动检查新版本，不受手机上旧记录影响。",
+      "由 NAS 决定是否可以开始下一次更新。重试未确认的请求时保留相同的标识符。"
     ]
   }
 }

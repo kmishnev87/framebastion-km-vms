@@ -36,6 +36,14 @@ describes how to build against a locally modified copy of the library.
 The separate APK and NAS third-party inventories must also be ready before
 publication.
 
+For an Android-only release, leave the NAS version and existing releases
+unchanged. Use a new `android-vX.Y.Z` tag and publish it as a stable GitHub
+release without setting it as the latest repository release. Verify the
+public APK and its companion materials before advancing
+`apps/android/release.json` on `main`. Keep the source web snapshot aligned;
+it will ship with the next NAS release. The in-app Android updater reads
+the live metadata on `main` and accepts only its named APK.
+
 ## Preparing and binding ready images
 
 1. In the official repository dispatch **Prepare KM VMS release images** at the accepted tip of `main` with its full commit SHA and `publish_images=true`. The manually authorized [workflow](../.github/workflows/release-images.yml) uses only that commit's build contexts and prepares separate Linux `amd64` and `arm64` image sets for API, Recorder, web, update helper and update control. Schema, discovery, restore and auxiliary update services share those images. For a non-publishing rehearsal on a Linux release host with Python 3.12+, use `python3 scripts/km-vms-prepare-release-images.py --commit FULL_SHA --build-only`.

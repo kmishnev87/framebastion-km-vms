@@ -4,7 +4,7 @@
 
 Bring cameras from different manufacturers into one system on your NAS or Linux server. Watch live in the browser or the native Android app, and use a shared timeline to see what happened from more than one angle. Your footage stays on the storage you choose. Local recording, viewing, and AI don't require a camera manufacturer's cloud service.
 
-[Install on your NAS](#quick-start) · [Download the Android APK](https://github.com/kmishnev87/framebastion-km-vms/releases/download/v1.0.19/km-vms-android-0.8.27.apk) · [Product overview](docs/OVERVIEW.md) · [Why KM VMS](#why-km-vms) · [Compatibility](#compatibility) · [Complete feature map](#complete-feature-map)
+[Install on your NAS](#quick-start) · [Download the Android APK](https://github.com/kmishnev87/framebastion-km-vms/releases/download/android-v0.8.28/km-vms-android-0.8.28.apk) · [Product overview](docs/OVERVIEW.md) · [Why KM VMS](#why-km-vms) · [Compatibility](#compatibility) · [Complete feature map](#complete-feature-map)
 
 ![KM VMS web dashboard with Cameras, Recordings, Chronology, Live, and AI & Recording](./docs/images/dashboard-en.png)
 
@@ -76,7 +76,7 @@ KM VMS can recover usable unfinished recordings. It checks retention as recordin
 
 ## Native Android app
 
-[**Download the signed APK**](https://github.com/kmishnev87/framebastion-km-vms/releases/download/v1.0.19/km-vms-android-0.8.27.apk) for **Android 8.0 or later**, or get it on your NAS under **Settings → Download APK**. Save more than one NAS connection and switch between them. Choose which cameras to watch, swipe between them in fullscreen, or pinch to zoom. In Chronology, changing the fullscreen camera doesn't pause shared playback. Save an original recording straight to Android Downloads without making a clip first. Manage supported NAS settings within your account's permissions.
+[**Download the signed APK**](https://github.com/kmishnev87/framebastion-km-vms/releases/download/android-v0.8.28/km-vms-android-0.8.28.apk) for **Android 8.0 or later**, or get it on your NAS under **Settings → Download APK**. Save more than one NAS connection and switch between them. Choose which cameras to watch, swipe between them in fullscreen, or pinch to zoom. In Chronology, changing the fullscreen camera doesn't pause shared playback. Save an original recording straight to Android Downloads without making a clip first. Manage supported NAS settings within your account's permissions.
 
 In **Recordings** and fullscreen **Chronology**, double-tap the left or right side to jump 10 seconds. Drag the playhead to see the target time. In fullscreen Chronology, play/pause, next recording, and speed sit in the timeline row; a reset button appears only when the picture is zoomed. Playback controls hide while you watch and return with a tap. In **Cameras → Video**, refresh a saved camera's thumbnail without changing its settings.
 

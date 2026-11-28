@@ -11,8 +11,13 @@ import ru.kmvms.mobile.data.NasException
 import ru.kmvms.mobile.update.ReleaseNotes
 import java.util.UUID
 
+private val commitPattern = Regex("[a-fA-F0-9]{40}")
+private val stableVersionPattern = Regex("[0-9]{1,5}\\.[0-9]{1,5}\\.[0-9]{1,5}")
+private fun versionOrder(version: String?) = version?.takeIf(stableVersionPattern::matches)
+    ?.split('.')?.fold(0L) { order, part -> order * 100_000 + part.toInt() }
+
 data class NasUpdateCandidate(val version: String, val commit: String) {
-    init { require(version.matches(Regex("[A-Za-z0-9][A-Za-z0-9._+-]{0,79}")) && commit.matches(Regex("[a-fA-F0-9]{40}"))) }
+    init { require(version.matches(Regex("[A-Za-z0-9][A-Za-z0-9._+-]{0,79}")) && commit.matches(commitPattern)) }
 }
 data class NasUpdateAttempt(val id: String, val candidate: NasUpdateCandidate) {
     fun json() = JSONObject().put("submission_id", id).put("expected_manifest_version", candidate.version)
@@ -26,7 +31,18 @@ data class NasUpdateAttempt(val id: String, val candidate: NasUpdateCandidate) {
     }
 }
 data class NasUpdateCheck(val installed: String?, val status: String, val candidate: NasUpdateCandidate?,
-    val installedNotes: ReleaseNotes? = null, val candidateNotes: ReleaseNotes? = null) {
+    val installedNotes: ReleaseNotes? = null, val candidateNotes: ReleaseNotes? = null,
+    private val verifiedInstalledCommit: String? = null) {
+    fun installedAfter(version: String?): Boolean {
+        if (verifiedInstalledCommit == null) return false
+        val current = versionOrder(installed) ?: return false
+        val target = versionOrder(version) ?: return false
+        return current > target
+    }
+
+    fun resolves(attempt: NasUpdateAttempt) = installedAfter(attempt.candidate.version) ||
+        installed == attempt.candidate.version && verifiedInstalledCommit.equals(attempt.candidate.commit, true)
+
     companion object {
         fun from(body: JSONObject): NasUpdateCheck {
             val trusted = body.optJSONObject("trusted_apply_candidate")
@@ -36,10 +52,17 @@ data class NasUpdateCheck(val installed: String?, val status: String, val candid
                 NasUpdateCandidate(latest.getString("version"), latest.getString("commit"))
             }.getOrNull() else null
             val installed = body.optJSONObject("installed_release")
+            val identity = installed?.text("identity_validity")
+            val metadata = installed?.text("metadata_status")
+            val trustedIdentity = identity == "valid" || identity == "inventory_bound" ||
+                identity == null && metadata == "complete"
+            val verifiedCommit = installed?.text("commit_sha")?.takeIf {
+                trustedIdentity && metadata in setOf(null, "complete", "valid", "inventory_bound") && it.matches(commitPattern)
+            }
             val offered = source.optJSONObject("available_release")?.takeIf { candidate != null &&
                 it.text("version") == candidate.version && it.text("commit_sha").equals(candidate.commit, ignoreCase = true) }
             return NasUpdateCheck(installed?.text("version"), body.text("status") ?: "unknown", candidate,
-                ReleaseNotes.read(installed), if (candidate != null) ReleaseNotes.read(offered ?: latest) else null)
+                ReleaseNotes.read(installed), if (candidate != null) ReleaseNotes.read(offered ?: latest) else null, verifiedCommit)
         }
     }
 }
@@ -48,10 +71,15 @@ data class NasUpdateStep(val name: String, val status: String)
 data class NasUpdateProgress(val submission: String?, val status: String, val percent: Int?, val elapsed: Long?,
     val step: String?, val verified: Boolean, val installedCommit: String?, val canCancel: Boolean,
     val phase: String? = null, val current: Long? = null, val total: Long? = null, val unit: String? = null,
-    val steps: List<NasUpdateStep> = emptyList(), val targetVersion: String? = null) {
+    val steps: List<NasUpdateStep> = emptyList(), val targetVersion: String? = null,
+    private val admissionAuthority: String? = null, private val admissionActive: Boolean = false) {
     val terminal get() = status in setOf("completed", "failed", "failed_rolled_back", "cancelled", "blocked")
-    val visible get() = status !in setOf("idle", "unknown", "not_configured")
-    fun completed(attempt: NasUpdateAttempt?) = status == "completed" && verified &&
+    private val idle get() = status in setOf("idle", "not_configured")
+    val operationActive get() = admissionActive || admissionAuthority == "active" || !terminal && !idle && status != "unknown"
+    val operationIdle get() = !operationActive && (terminal || idle) && admissionAuthority in setOf(null, "inactive")
+    val visible get() = operationActive || terminal
+    fun completed(attempt: NasUpdateAttempt?) = operationIdle && status == "completed" && verified &&
+        installedCommit?.matches(commitPattern) == true &&
         (attempt == null || installedCommit.equals(attempt.candidate.commit, true))
     companion object {
         fun from(value: JSONObject): NasUpdateProgress {
@@ -71,12 +99,14 @@ data class NasUpdateProgress(val submission: String?, val status: String, val pe
                     NasUpdateStep(name, state).takeIf { name in nasUpdateStepOrder && state in setOf("pending", "running", "completed", "failed") }
                 }.distinctBy { it.name }
             }.orEmpty()
-            return NasUpdateProgress(body.text("submission_id"), status,
+            val admission = body.optJSONObject("admission")
+            return NasUpdateProgress(body.text("submission_id") ?: admission?.text("submission_id"), status,
                 percent,
                 body.number("elapsed_seconds"), body.text("current_step"), body.optBoolean("commit_verified"),
                 body.text("installed_commit"), body.optBoolean("can_cancel") && status == "queued",
                 body.text("phase"), current.takeIf { percent != null }, total.takeIf { percent != null }, unit.takeIf { percent != null },
-                steps, body.text("target_version"))
+                steps, body.text("target_version") ?: admission?.text("target_version"),
+                admission?.let { it.text("authority") ?: "unknown" }, admission?.optBoolean("active") == true)
         }
         private fun measuredCount(body: JSONObject, key: String): Long? = when (val value = body.opt(key)) {
             is Int -> value.toLong()
@@ -94,7 +124,18 @@ private class SavedNasUpdateAttempts(context: Context, private val namespace: St
 data class NasUpdatesState(val check: NasUpdateCheck? = null, val progress: NasUpdateProgress? = null,
     val pending: NasUpdateAttempt? = null, val loading: Boolean = false, val checking: Boolean = false,
     val posting: Boolean = false, val watching: Boolean = false, val reconnecting: Boolean = false, val failures: Int = 0,
-    val statusRequested: Boolean = false, val statusCheckedAt: Long? = null, val statusCheckFailed: Boolean = false)
+    val statusRequested: Boolean = false, val statusCheckedAt: Long? = null, val statusCheckFailed: Boolean = false,
+    val statusFresh: Boolean = false) {
+    val canCheck get() = !loading && !posting && (progress?.operationActive != true || !statusFresh)
+    val canApply get() = canCheck && statusFresh && progress?.operationIdle == true && check?.candidate != null
+    val canRetry get() = !loading && !posting && !watching && statusFresh && progress?.operationIdle == true &&
+        pending != null && !(progress.terminal && progress.submission == pending.id)
+    val canCancel get() = !loading && !posting && statusFresh && progress?.canCancel == true && progress.operationActive
+    val operationProgress get() = progress?.takeUnless {
+        !it.operationActive && (pending != null && it.submission != pending.id ||
+            it.terminal && check?.installedAfter(it.targetVersion) == true)
+    }
+}
 
 class NasUpdatesApi(private val api: NasApi) {
     suspend fun check(manual: Boolean) = NasUpdateCheck.from(api.json("api/system/update/${if (manual) "check" else "status"}", if (manual) "POST" else "GET") as JSONObject)
@@ -111,57 +152,79 @@ class NasUpdatesController(private val api: NasUpdatesApi, private val store: Na
     val state = mutable.asStateFlow()
     private var active = false
     private var watch: Job? = null
-    // A new screen checks the official release once. A saved in-flight receipt takes precedence.
-    init { refresh(manual = mutable.value.pending == null) }
+    // The NAS decides whether an operation is active; a local receipt only identifies a retry.
+    init { refresh(manual = true) }
     fun foreground(value: Boolean) {
         active = value
-        if (value) { refresh(); startWatching() } else { watch?.cancel(); watch = null; mutable.update { it.copy(watching=false) } }
+        if (value) refresh() else stopWatching()
     }
     fun refresh(manual: Boolean = false) = reload(manual, false)
     fun refreshStatus() = reload(false, true)
     private fun reload(manual: Boolean, statusOnly: Boolean) {
         if (mutable.value.loading || mutable.value.posting) return
+        stopWatching()
         mutable.update { it.copy(loading=true, checking=manual, statusRequested=statusOnly, statusCheckFailed=false) }
         scope.launch {
             try {
-                accept(api.progress())
-                if (statusOnly) mutable.update { it.copy(statusCheckedAt=System.currentTimeMillis()) }
-                else {
-                    val progress = mutable.value.progress
-                    val running = progress?.let { it.visible && !it.terminal } == true || mutable.value.pending != null
-                    val check = api.check(manual && !running)
-                    mutable.update { it.copy(check=check) }
+                val progress = api.progress()
+                accept(progress)
+                if (statusOnly) {
+                    mutable.update { it.copy(statusCheckedAt=System.currentTimeMillis()) }
+                    if (progress.operationIdle && mutable.value.pending != null) readCheck(false)
+                } else {
+                    readCheck(manual && !progress.operationActive)
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { mutable.update { it.copy(failures=it.failures+1, statusCheckFailed=statusOnly) } }
+            catch (_: Exception) {
+                mutable.update { it.copy(statusFresh=false, failures=it.failures+1, statusCheckFailed=statusOnly) }
+            }
             finally { mutable.update { it.copy(loading=false, checking=false, statusRequested=false) }; startWatching() }
         }
     }
+    private suspend fun readCheck(manual: Boolean) {
+        val result = api.check(manual)
+        val value = mutable.value
+        val alreadyInstalled = value.progress?.takeIf { it.completed(null) }?.installedCommit
+        val check = if (alreadyInstalled != null && alreadyInstalled.equals(result.candidate?.commit, true))
+            result.copy(candidate=null, candidateNotes=null) else result
+        val obsolete = value.statusFresh && value.progress?.operationIdle == true && value.pending?.let(check::resolves) == true
+        if (obsolete) store.save(null)
+        mutable.update { it.copy(check=check, pending=if (obsolete) null else it.pending, reconnecting=!obsolete && it.reconnecting) }
+    }
     fun start(candidate: NasUpdateCandidate) {
-        if (mutable.value.pending != null || mutable.value.posting || candidate != mutable.value.check?.candidate) return
-        val attempt = NasUpdateAttempt(UUID.randomUUID().toString(), candidate)
+        val value = mutable.value
+        if (!value.canApply || candidate != value.check?.candidate) return
+        val attempt = value.pending?.takeIf {
+            it.candidate == candidate && !(value.progress?.terminal == true && value.progress.submission == it.id)
+        } ?: NasUpdateAttempt(UUID.randomUUID().toString(), candidate)
         store.save(attempt); mutable.update { it.copy(pending=attempt, progress=null, statusCheckedAt=null, statusCheckFailed=false) }
         submit(attempt)
     }
-    fun retry() { mutable.value.pending?.let(::submit) }
+    fun retry() { mutable.value.takeIf { it.canRetry }?.pending?.let(::submit) }
     private fun submit(attempt: NasUpdateAttempt) {
         if (mutable.value.posting) return
-        watch?.cancel(); watch=null
+        stopWatching()
         mutable.update { it.copy(posting=true) }
         scope.launch {
             var rejected=false
-            try { accept(api.apply(attempt)) }
-            catch (cancelled: CancellationException) { throw cancelled }
-            catch (error: Exception) {
-                if ((error as? NasException)?.httpStatus in setOf(400,401,403,404,409,422)) {
-                    rejected=true
-                    store.save(null); mutable.update { it.copy(pending=null, failures=it.failures+1) }
-                } else mutable.update { it.copy(reconnecting=true) } // Keep the receipt on a lost reply.
+            try {
+                val progress = try { api.apply(attempt) }
+                catch (cancelled: CancellationException) { throw cancelled }
+                catch (error: Exception) {
+                    if ((error as? NasException)?.httpStatus in setOf(400,401,403,404,409,422)) {
+                        rejected=true
+                        store.save(null); mutable.update { it.copy(pending=null, failures=it.failures+1) }
+                    } else mutable.update { it.copy(statusFresh=false, reconnecting=true) } // Keep the receipt on a lost reply.
+                    return@launch
+                }
+                accept(progress)
+                if (progress.operationIdle) refreshAfterOperation()
             } finally { mutable.update { it.copy(posting=false) }; if(rejected)refresh() else startWatching() }
         }
     }
     fun cancel() {
-        if (mutable.value.posting || mutable.value.progress?.canCancel != true) return
+        if (!mutable.value.canCancel) return
+        stopWatching()
         mutable.update { it.copy(posting=true) }
         scope.launch {
             try { accept(api.cancel()) }
@@ -172,36 +235,59 @@ class NasUpdatesController(private val api: NasUpdatesApi, private val store: Na
     }
     private fun accept(progress: NasUpdateProgress) {
         val pending = mutable.value.pending
-        if (pending != null && progress.submission != pending.id) {
-            mutable.update { it.copy(reconnecting=true) }; return
-        }
-        mutable.update { it.copy(progress=progress, reconnecting=false) }
-        if (pending != null && progress.terminal) {
-            // Terminal failure is not success. Completion additionally needs the installed commit proof.
-            if (progress.status != "completed" || progress.completed(pending)) {
-                store.save(null); mutable.update { it.copy(pending=null) }
-                scope.launch { try { val check=api.check(false); mutable.update { it.copy(check=check) } } catch (_: Exception) { } }
-            }
+        val matches = pending != null && progress.submission == pending.id
+        val resolved = matches && progress.operationIdle && progress.terminal &&
+            (progress.status != "completed" || progress.completed(pending))
+        if (resolved) store.save(null)
+        mutable.update {
+            it.copy(progress=progress, statusFresh=true, pending=if (resolved) null else pending,
+                check=if (resolved || progress.operationActive) it.check?.copy(candidate=null, candidateNotes=null) else it.check,
+                reconnecting=pending != null && !matches && !progress.operationActive)
         }
     }
     private fun startWatching() {
         val value=mutable.value
-        val running=value.pending!=null || value.progress?.let { !it.terminal && it.status !in setOf("idle","not_configured","unknown") }==true
-        if (!active || !running || value.posting || watch?.isActive==true) return
+        val running=value.progress?.operationActive == true || value.pending!=null && !value.statusFresh
+        if (!active || !running || value.loading || value.posting || watch?.isActive==true) return
         watch=scope.launch {
             mutable.update { it.copy(watching=true) }
             val deadline=System.nanoTime()+15L*60*1_000_000_000
             var failures=0
             try { while (isActive && active && System.nanoTime()<deadline) {
                 delay(if(failures==0)2500L else (2500L shl failures.coerceAtMost(3)))
-                try { accept(api.progress()); failures=0 }
+                try {
+                    val progress = api.progress()
+                    accept(progress)
+                    if (!progress.operationActive) {
+                        refreshAfterOperation()
+                        break
+                    }
+                    failures=0
+                }
                 catch(cancelled:CancellationException){throw cancelled}
-                catch(_:Exception){failures++;mutable.update{it.copy(reconnecting=true)};if(failures>=10)break}
-                val current=mutable.value
-                if(current.pending==null&&current.progress?.terminal==true)break
-                if(current.progress?.status=="completed")break // Unverified terminal must remain visible, not spin forever.
-            } } finally { mutable.update{it.copy(watching=false)} }
+                catch(_:Exception){
+                    failures++
+                    mutable.update{it.copy(statusFresh=false,reconnecting=true)}
+                    if(failures>=10)break
+                }
+            } } finally {
+                if (watch === coroutineContext[Job]) {
+                    watch = null
+                    mutable.update{it.copy(watching=false)}
+                }
+            }
         }
+    }
+    private suspend fun refreshAfterOperation() {
+        try { readCheck(false) }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { /* Keep the actual outcome when release details cannot be refreshed. */ }
+    }
+    private fun stopWatching() {
+        val previous = watch
+        watch = null
+        previous?.cancel()
+        mutable.update { it.copy(watching=false) }
     }
     fun close(){scope.cancel()}
     internal suspend fun awaitClosed() { scope.coroutineContext[Job]?.join() }

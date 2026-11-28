@@ -18,6 +18,13 @@ class NasUpdatesTest {
     private val commit="a".repeat(40)
     private val candidate get()=NasUpdateCandidate("0.9.16",commit)
     private val available get()="""{"status":"update_available","can_apply_from_ui":true,"installed_release":{"version":"0.9.15"},"latest":{"version":"0.9.16","commit":"$commit"}}"""
+    private val stale = NasUpdateAttempt("e228ba7c-4a11-4367-a0bf-6ed44a3946fe", NasUpdateCandidate("1.0.14","e".repeat(40)))
+    private val nas19 = NasUpdateCandidate("1.0.19", "4a6d1a71fe6933966ca9b1fd523006f2beca97cd")
+    private fun nas18(identity: String = "valid") = """{"version":"1.0.18","commit_sha":"${"b".repeat(40)}","metadata_status":"complete","identity_validity":"$identity"}"""
+    private fun offer19(installed: String = nas18()) =
+        """{"status":"update_available","can_apply_from_ui":true,"installed_release":$installed,"latest":{"version":"${nas19.version}","commit":"${nas19.commit}"}}"""
+    private fun oldStatus(authority: String = "inactive", receipt: String = stale.id) =
+        """{"status":"completed","target_version":"1.0.14","submission_id":"$receipt","commit_verified":false,"admission":{"authority":"$authority","active":${authority=="active"}}}"""
     private class MemoryStore(var value:NasUpdateAttempt?=null):NasUpdateAttempts {
         override fun load()=value
         override fun save(value:NasUpdateAttempt?){this.value=value}
@@ -144,6 +151,88 @@ class NasUpdatesTest {
                 assertEquals("verifying_images",controller.state.value.progress?.phase)
             } finally { controller.closeForTest() }
         }} finally { Dispatchers.resetMain() }
+    }
+
+    @Test fun anOldUnconfirmedReceiptCannotBlockDiscoveryOrTheNewServerOffer()=runBlocking {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        try { MockWebServer().use { server ->
+            val checked=CopyOnWriteArrayList<String>()
+            val posted=CopyOnWriteArrayList<JSONObject>()
+            server.dispatcher=object:Dispatcher(){override fun dispatch(request:RecordedRequest):MockResponse {
+                checked.add("${request.method} ${request.path}")
+                return when (request.path) {
+                    "/api/system/update/apply/status" -> MockResponse().setBody(oldStatus())
+                    "/api/system/update/check", "/api/system/update/status" -> MockResponse().setBody(offer19())
+                    "/api/system/update/apply" -> {
+                        val body=JSONObject(request.body.readUtf8())
+                        posted.add(body)
+                        MockResponse().setBody(JSONObject().put("status","completed").put("target_version","1.0.19")
+                            .put("submission_id",body.getString("submission_id")).put("commit_verified",true)
+                            .put("installed_commit",nas19.commit).toString())
+                    }
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }}
+            val store=MemoryStore(stale)
+            val controller=NasUpdatesController(api(server),store)
+            try {
+                val ready=withTimeout(15000){controller.state.first{!it.loading}}
+                assertEquals("1.0.18",ready.check?.installed)
+                assertEquals(nas19,ready.check?.candidate)
+                assertTrue(ready.canCheck);assertTrue(ready.canApply)
+                assertNull(ready.operationProgress);assertNull(ready.pending);assertNull(store.value)
+                assertEquals(1,checked.count{it=="POST /api/system/update/check"})
+                assertTrue(posted.isEmpty())
+                controller.start(nas19)
+                val completed=withTimeout(15000){controller.state.first{!it.posting && it.progress?.completed(null)==true}}
+                assertEquals("1.0.19",posted.single().getString("expected_manifest_version"))
+                assertEquals(nas19.commit,posted.single().getString("expected_manifest_commit"))
+                assertNotEquals(stale.id,posted.single().getString("submission_id"))
+                assertFalse(completed.canApply);assertNull(store.value)
+            } finally { controller.closeForTest() }
+        }} finally { Dispatchers.resetMain() }
+    }
+
+    @Test fun statusAuthorityBeatsALocalReceiptAndAnOutdatedCompletedLabel()=runBlocking {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        try { MockWebServer().use { server ->
+            val other = "c228ba7c-4a11-4367-a0bf-6ed44a3946fe"
+            val mode = java.util.concurrent.atomic.AtomicReference("active")
+            val paths=CopyOnWriteArrayList<String>()
+            server.dispatcher=object:Dispatcher(){override fun dispatch(request:RecordedRequest):MockResponse {
+                paths.add("${request.method} ${request.path}")
+                return if(request.path=="/api/system/update/apply/status") MockResponse().setBody(oldStatus(mode.get(), other))
+                else MockResponse().setBody(offer19())
+            }}
+            val store=MemoryStore(stale)
+            val controller=NasUpdatesController(api(server),store)
+            try {
+                val active=withTimeout(15000){controller.state.first{!it.loading}}
+                assertEquals(other,active.operationProgress?.submission)
+                assertTrue(active.operationProgress!!.operationActive)
+                assertFalse(active.operationProgress!!.completed(null))
+                assertFalse(active.canCheck);assertFalse(active.canApply);assertFalse(active.canRetry)
+                assertEquals(stale,store.value)
+                controller.start(nas19);controller.retry()
+                assertTrue(paths.none{it.startsWith("POST ")})
+                mode.set("unknown");controller.refresh(true)
+                val unknown=withTimeout(15000){controller.state.first{!it.loading}}
+                assertTrue(unknown.canCheck);assertFalse(unknown.canApply);assertFalse(unknown.canRetry)
+                assertEquals(stale,store.value)
+                mode.set("inactive");controller.refresh(true)
+                val idle=withTimeout(15000){controller.state.first{!it.loading}}
+                assertTrue(idle.canApply);assertNull(store.value)
+            } finally { controller.closeForTest() }
+        }} finally { Dispatchers.resetMain() }
+    }
+
+    @Test fun onlyTrustedInstalledIdentityRetiresAnUnconfirmedReceipt() {
+        assertTrue(NasUpdateCheck.from(JSONObject(offer19())).resolves(stale))
+        assertFalse(NasUpdateCheck.from(JSONObject(offer19(nas18("drift")))).resolves(stale))
+        assertFalse(NasUpdateCheck.from(JSONObject(offer19(nas18().replace("complete","partial")))).resolves(stale))
+        assertFalse(NasUpdateCheck.from(JSONObject(offer19(nas18().replace("1.0.18","1.0.14")))).resolves(stale))
+        assertTrue(NasUpdateCheck.from(JSONObject(offer19(nas18().replace("1.0.18","1.0.14")
+            .replace("b".repeat(40),stale.candidate.commit)))).resolves(stale))
     }
 
     @Test fun detailedPhasesAndMeasuredBytesAreNotAnInventedOverallPercentage() {

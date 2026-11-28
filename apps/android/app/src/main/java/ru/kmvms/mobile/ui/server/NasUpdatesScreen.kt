@@ -71,28 +71,29 @@ import java.time.format.DateTimeFormatter
                     }
                 } }
                 Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                    OutlinedButton(onClick={controller.refresh(true)},enabled=!state.loading&&!state.posting&&state.pending==null,modifier=Modifier.weight(1f).testTag("nas-update-check")){Text(stringResource(R.string.mobile_update_check))}
-                    Button(onClick={confirm=state.check?.candidate},enabled=state.check?.candidate!=null&&state.pending==null&&!state.posting&&!state.loading,modifier=Modifier.weight(1f).testTag("nas-update-apply")){Text(stringResource(R.string.nas_update))}
+                    OutlinedButton(onClick={controller.refresh(true)},enabled=state.canCheck,modifier=Modifier.weight(1f).testTag("nas-update-check")){Text(stringResource(R.string.mobile_update_check))}
+                    Button(onClick={confirm=state.check?.candidate},enabled=state.canApply,modifier=Modifier.weight(1f).testTag("nas-update-apply")){Text(stringResource(R.string.nas_update))}
                 }
             }
-            if(state.progress?.visible==true||state.pending!=null)
+            if(state.operationProgress?.visible==true||state.pending!=null)
                 NasUpdateOperation(state,controller::refreshStatus,controller::retry,controller::cancel)
         }
     }
     confirm?.let{candidate->AlertDialog(onDismissRequest={confirm=null},title={Text(stringResource(R.string.nas_updates))},
         text={Text(stringResource(R.string.nas_update_confirmation,candidate.version))},
-        confirmButton={TextButton(onClick={confirm=null;controller.start(candidate)},modifier=Modifier.testTag("confirm-nas-update")){Text(stringResource(R.string.nas_update))}},
+        confirmButton={TextButton(onClick={confirm=null;controller.start(candidate)},enabled=state.canApply && state.check?.candidate==candidate,modifier=Modifier.testTag("confirm-nas-update")){Text(stringResource(R.string.nas_update))}},
         dismissButton={TextButton(onClick={confirm=null}){Text(stringResource(R.string.cancel))}})}
 }
 
 @Composable internal fun NasUpdateOperation(state: NasUpdatesState, checkStatus: () -> Unit, retry: () -> Unit, cancel: () -> Unit) {
-    val progress = state.progress
-    val success = progress?.completed(state.pending) == true
-    val failed = progress?.terminal == true && progress.status != "completed"
+    val progress = state.operationProgress
+    val success = progress?.completed(state.pending?.takeIf { it.id == progress.submission }) == true
+    val failed = progress?.operationIdle == true && progress.terminal && progress.status != "completed"
     val completeColor = Color(0xFF15803D)
     Panel {
         Text(stringResource(when {
             success -> R.string.operation_completed
+            progress?.operationActive == true -> R.string.operation_running
             progress?.status == "completed" -> R.string.operation_unknown
             progress?.status == "failed_rolled_back" -> R.string.nas_rolled_back
             failed -> R.string.operation_failed
@@ -142,16 +143,16 @@ import java.time.format.DateTimeFormatter
         }
         progress?.elapsed?.let { Text(stringResource(R.string.nas_elapsed, it / 60, it % 60),
             color=Muted, style=MaterialTheme.typography.bodySmall) }
-        if (state.reconnecting || progress?.status == "completed" && !success)
+        if (state.reconnecting || progress?.status == "completed" && !success && !progress.operationActive)
             Text(stringResource(R.string.operation_unknown), color=Muted, style=MaterialTheme.typography.bodySmall)
         Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick=checkStatus, enabled=!state.loading&&!state.posting,
                 modifier=Modifier.weight(1f).testTag("nas-update-status-check")) {
                 Text(stringResource(if(state.statusRequested) R.string.nas_status_checking else R.string.check_status))
             }
-            if(state.pending!=null&&!state.watching) OutlinedButton(onClick=retry, enabled=!state.posting,
+            if(state.canRetry) OutlinedButton(onClick=retry,
                 modifier=Modifier.weight(1f)) { Text(stringResource(R.string.retry)) }
-            if(progress?.canCancel==true) OutlinedButton(onClick=cancel, enabled=!state.posting,
+            if(progress?.canCancel==true) OutlinedButton(onClick=cancel, enabled=state.canCancel,
                 modifier=Modifier.weight(1f)) { Text(stringResource(R.string.cancel)) }
         }
         Box(Modifier.fillMaxWidth().heightIn(min=40.dp)) {

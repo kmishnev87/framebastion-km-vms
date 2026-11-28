@@ -188,7 +188,7 @@ Calls temporarily use the low-latency video path and preserve the saved sound/PT
 
 KM VMS verifies a new call password before saving it. Rejected sign-ins allow another attempt; network failures do not erase credentials. Calls temporarily enable listening, respect manual speaker mute and restore the previous listening preference on hang-up.
 
-1. Open **Settings → Download APK** in the NAS web interface or download **km-vms-android-0.8.27.apk** from the [signed Android 0.8.27 asset](https://github.com/kmishnev87/framebastion-km-vms/releases/download/v1.0.19/km-vms-android-0.8.27.apk).
+1. Download **km-vms-android-0.8.28.apk** from the [signed Android 0.8.28 asset](https://github.com/kmishnev87/framebastion-km-vms/releases/download/android-v0.8.28/km-vms-android-0.8.28.apk), or open **Settings → Download APK** in the NAS web interface. The web interface lists the APK bundled with that NAS release; the standalone Android release may be newer.
 2. Install it on Android **8.0 or later**, allowing installation from the selected source when Android asks.
 3. Add the NAS address (a local **IP:port** is sufficient) and sign in with its existing account. Saved server profiles and sessions are separate; no new NAS administrator or camera account is created.
 4. Both HTTP and HTTPS work. HTTP requires confirmation of its unencrypted connection; HTTPS retains normal certificate and hostname verification. Installing the APK does not obtain a certificate, change the NAS site or configure remote access.

@@ -12,16 +12,26 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import ru.kmvms.mobile.R
+import ru.kmvms.mobile.core.ServerAddress
+import ru.kmvms.mobile.data.NasApi
 import ru.kmvms.mobile.server.*
 import ru.kmvms.mobile.ui.server.NasUpdateOperation
+import ru.kmvms.mobile.ui.server.NasUpdatesScreen
 import ru.kmvms.mobile.update.*
 import java.io.File
+import java.util.UUID
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicBoolean
 
 @RunWith(AndroidJUnit4::class)
 class UpdateProgressUiTest {
@@ -114,6 +124,51 @@ class UpdateProgressUiTest {
         compose.onNodeWithTag("nas-update-detail").assertTextEquals(context.getString(R.string.nas_step_preflight))
         compose.runOnIdle { state=state.copy(progress=null,posting=true) }
         compose.onNodeWithTag("nas-update-detail").assertTextEquals(context.getString(R.string.nas_step_request))
+    }
+
+    @Test fun aSavedOldNasUpdateDoesNotLeaveTheUpdatedScreenLocked() {
+        val namespace = UUID.randomUUID().toString()
+        val stale = NasUpdateAttempt(UUID.randomUUID().toString(), NasUpdateCandidate("1.0.14", "e".repeat(40)))
+        val installedCommit = "a".repeat(40)
+        val nextCommit = "b".repeat(40)
+        val posted = CopyOnWriteArrayList<JSONObject>()
+        val checked = AtomicBoolean(false)
+        val preferences=context.getSharedPreferences("nas_update_receipts",0)
+        assertTrue(preferences.edit().putString(namespace,stale.json().toString()).commit())
+        try { MockWebServer().use { server ->
+            server.dispatcher=object:Dispatcher(){override fun dispatch(request:RecordedRequest):MockResponse {
+                val payload=when(request.path) {
+                    "/api/system/update/apply/status" ->
+                        """{"status":"completed","target_version":"1.0.14","submission_id":"${stale.id}","commit_verified":false,"admission":{"authority":"inactive","active":false}}"""
+                    "/api/system/update/check", "/api/system/update/status" -> {
+                        if (request.method=="POST") checked.set(true)
+                        """{"status":"update_available","can_apply_from_ui":true,"installed_release":{"version":"1.0.18","commit_sha":"$installedCommit","identity_validity":"valid","metadata_status":"complete"},"latest":{"version":"1.0.19","commit":"$nextCommit"}}"""
+                    }
+                    "/api/system/update/apply" -> {
+                        val body=JSONObject(request.body.readUtf8())
+                        posted.add(body)
+                        """{"status":"queued","submission_id":"${body.getString("submission_id")}","target_version":"1.0.19","admission":{"authority":"active","active":true}}"""
+                    }
+                    else -> return MockResponse().setResponseCode(404)
+                }
+                return MockResponse().setBody(payload)
+            }}
+            val api=NasApi(ServerAddress.parse(server.url("/").toString())).apply{useSession("fixture")}
+            compose.setContent { KMVMSTheme { NasUpdatesScreen(api,namespace,{}, {}) } }
+            compose.waitUntil(10_000){checked.get() && !preferences.contains(namespace)}
+            compose.onNodeWithTag("nas-update-check").assertIsEnabled()
+            compose.onNodeWithTag("nas-update-apply").assertIsEnabled()
+            compose.onNodeWithTag("nas-update-result").assertDoesNotExist()
+            compose.onNodeWithText("1.0.19").assertIsDisplayed()
+            assertTrue(posted.isEmpty())
+            compose.onNodeWithTag("nas-update-apply").performClick()
+            assertTrue(posted.isEmpty())
+            compose.onNodeWithTag("confirm-nas-update").performClick()
+            compose.waitUntil(10_000){posted.isNotEmpty()}
+            assertEquals(nextCommit,posted.single().getString("expected_manifest_commit"))
+            assertEquals("1.0.19",posted.single().getString("expected_manifest_version"))
+            assertNotEquals(stale.id,posted.single().getString("submission_id"))
+        }} finally { preferences.edit().remove(namespace).apply() }
     }
 
     private fun progress(status:String,phase:String,verified:Boolean=false):NasUpdateProgress {
