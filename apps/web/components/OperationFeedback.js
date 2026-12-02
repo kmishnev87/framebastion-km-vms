@@ -120,7 +120,7 @@ export function OperationDialog({ dialog, onClose, backgrounded = false }) {
       >
         <div className="operationFeedbackHead">
           <h2 id={titleId}>{dialog.title}</h2>
-          {(
+          {dialog.showHeaderClose !== false && (
             <button
               ref={closeRef}
               className="operationFeedbackClose"

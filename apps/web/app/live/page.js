@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { savedFrameRatio } from "../../lib/frameAspectRatio";
 import { createSidebarCameraDrag, disposeSidebarCameraDrag, sidebarDropParts } from "../../lib/sidebarCameraDrag";
 import { makeFrameRequest } from "../../lib/frameLayoutClient";
-import { frameWorkspaceBounds, useWorkspaceFrameLayout } from "../../lib/useWorkspaceFrameLayout";
-import { MAX_WORKSPACE_CAMERAS, normalizeWorkspaceLayoutMode, readWorkspaceLayoutMode, saveWorkspaceLayoutMode } from "../../lib/workspaceEqualGrid";
+import { frameWorkspaceBounds, useWorkspaceColumnScroll, useWorkspaceFrameLayout } from "../../lib/useWorkspaceFrameLayout";
+import { MAX_WORKSPACE_CAMERAS, isWorkspaceGridMode, normalizeWorkspaceLayoutMode, readWorkspaceLayoutMode, saveWorkspaceLayoutMode, workspaceGridColumns } from "../../lib/workspaceEqualGrid";
 import { createSerializedLayoutWriter } from "../../lib/serializedLayoutWriter";
 import { useAuthSession } from "../../lib/useAuthSession";
 import useCameraEventHandoff from "../../lib/useCameraEventHandoff";
@@ -16,6 +16,7 @@ import { mergeLiveCameraStatuses } from "../../lib/liveCameraCatalog";
 import Layout from "../../components/Layout";
 import FramePriorityButton from "../../components/FramePriorityButton";
 import WorkspaceGridChoice, { workspaceLayoutNotice } from "../../components/WorkspaceGridChoice";
+import WorkspaceColumnButtons from "../../components/WorkspaceColumnButtons";
 import OperatorProblemBanners from "../../components/OperatorProblemBanners";
 import { OperationToast } from "../../components/OperationFeedback";
 import TilePlayer from "../../components/TilePlayer";
@@ -235,7 +236,7 @@ export default function LivePage() {
   const lastTileTapRef = useRef(null);
   const tileFullscreenReturnStateRef = useRef(null);
   const [cameras, setCameras] = useState([]);
-  const ptzCapabilities = usePtzCapabilities(cameras);
+  const ptzCapabilities = usePtzCapabilities(cameras, { reuseVerified: true });
   const [ptzCameraId, setPtzCameraId] = useState(null);
   const [ptzPointCameraId, setPtzPointCameraId] = useState(null);
   const [ptzAreaCameraId, setPtzAreaCameraId] = useState(null);
@@ -246,6 +247,7 @@ export default function LivePage() {
   const [tiles, setTiles] = useState([]);
   const [layoutMode, setLayoutMode] = useState("manual");
   const frameLayoutActive = layoutMode === "frames";
+  const columnGrid = workspaceGridColumns(layoutMode);
   const [framePriorityCameraId, setFramePriorityCameraId] = useState(null);
   const [sidebarCameraOrder, setSidebarCameraOrder] = useState([]);
   const [lastPersistedSidebarCameraOrder, setLastPersistedSidebarCameraOrder] = useState([]);
@@ -264,6 +266,9 @@ export default function LivePage() {
   const [isSystemFullscreen, setIsSystemFullscreen] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [fullscreenTileId, setFullscreenTileId] = useState(null);
+  const rememberColumnScroll = useWorkspaceColumnScroll(workspaceRef, columnGrid, fullscreenTileId);
+  const sidebarHidden = isSystemFullscreen && isSidebarCollapsed;
+  const ptzInSidebar = !fullscreenTileId && !sidebarHidden;
   const [aiVisible, setAiVisible] = useState({});
   const [aiStatuses, setAiStatuses] = useState({});
   const [activeAudioTileId, setActiveAudioTileId] = useState("");
@@ -749,6 +754,7 @@ export default function LivePage() {
   }
 
   async function enterTileFullscreen(tileId) {
+    rememberColumnScroll();
     const returnState = { isSystemFullscreen, isSidebarCollapsed };
     tileFullscreenReturnStateRef.current = returnState;
     if (!returnState.isSystemFullscreen) setIsSystemFullscreen(false);
@@ -806,7 +812,7 @@ export default function LivePage() {
   }
 
   function startMove(event, tile) {
-    if (fullscreenTileId) return;
+    if (fullscreenTileId || columnGrid) return;
     if (event.button !== 0) return;
     if (event.target?.closest?.("[data-live-tile-video-id], button, select, input, textarea, a")) return;
     const bounds = workspaceBounds();
@@ -829,7 +835,7 @@ export default function LivePage() {
   }
 
   function startResize(event, tile, corner = "bottom-right") {
-    if (fullscreenTileId) return;
+    if (fullscreenTileId || columnGrid) return;
     if (event.button !== 0) return;
     const bounds = workspaceBounds();
     if (!bounds) return;
@@ -862,6 +868,7 @@ export default function LivePage() {
   useEffect(() => {
     function handleFullscreenChange() {
       if (document.fullscreenElement === shellRef.current) {
+        tileFullscreenReturnStateRef.current = null;
         setIsSystemFullscreen(true);
         setFullscreenTileId(null);
         return;
@@ -1005,9 +1012,11 @@ export default function LivePage() {
             {sidebarDragPreview.meta ? <div className="liveWorkspaceSidebarDragGhostMeta">{sidebarDragPreview.meta}</div> : null}
           </div>
         ) : null}
-        <aside className="liveWorkspaceCameraPanel" data-sidebar-camera-panel aria-hidden={isSystemFullscreen && isSidebarCollapsed}>
-          <div className="liveWorkspacePanelHeader">
+        <aside className="liveWorkspaceCameraPanel" data-sidebar-camera-panel aria-hidden={sidebarHidden}>
+          <div className="liveWorkspacePanelHeader workspaceGridHeader">
             <div className="liveWorkspacePanelTitle">{TEXT.cameras}</div>
+            <WorkspaceColumnButtons mode={layoutMode} onSelect={workspaceLayout.grid}
+              buttonClass="liveWorkspaceAlignButton" disabled={!workspaceLayoutReady || !visibleTiles.length} />
           </div>
           <div className="liveWorkspacePanelActions">
               <button
@@ -1040,7 +1049,7 @@ export default function LivePage() {
                 title={t("liveWorkspace.alignTiles")}
                 aria-label={t("liveWorkspace.alignTiles")}
                 data-workspace-align-button="grid-2x2"
-                aria-pressed={layoutMode === "grid"}
+                aria-pressed={isWorkspaceGridMode(layoutMode)}
               >
                 <AlignGridIcon />
               </button>
@@ -1093,9 +1102,9 @@ export default function LivePage() {
                 >
                   <div className="liveWorkspaceCameraIdentity">
                     <div className="liveWorkspaceCameraName">{camera.name}</div>
-                    <CameraPtzBadge camera={camera} capability={ptzCapabilities[camera.id]}
+                    {ptzInSidebar ? <CameraPtzBadge camera={camera} capability={ptzCapabilities[camera.id]}
                       expanded={ptzCameraId === camera.id} controls={`live-ptz-${camera.id}`}
-                      onClick={() => togglePtz(camera.id)} />
+                      onClick={() => togglePtz(camera.id)} /> : null}
                   </div>
                   <button type="button" className="workspaceSidebarDragHandle" data-sidebar-drag-handle="true" title="Перетащить камеру" aria-label={`Перетащить камеру: ${camera.name}`} onKeyDown={(event) => sidebarCameraHandleKeyDown(event, camera.id)}>⠿</button>
                   <div className="liveWorkspaceCameraMeta">
@@ -1106,7 +1115,7 @@ export default function LivePage() {
                       <span className={`liveWorkspaceStreamText ${camera.rtsp_sub_url ? "" : "empty"}`}>Sub</span>
                     </span>
                   </div>
-                  {ptzCameraId === camera.id && !fullscreenTileId && !(isSystemFullscreen && isSidebarCollapsed)
+                  {ptzCameraId === camera.id && ptzInSidebar
                     && ptzCapabilities[camera.id]?.supported ? <div className="liveSidebarPtz" id={`live-ptz-${camera.id}`}>
                       <CameraPtzControls camera={camera} capability={ptzCapabilities[camera.id]}
                         speed={ptzPreferences[camera.id]?.speed} onSpeedChange={speed => ptzPreference(camera.id, { speed })}
@@ -1125,6 +1134,7 @@ export default function LivePage() {
         <section
           ref={workspaceRef}
           className={`liveWorkspaceCanvas ${dragState || resizeState ? "isEditing" : ""}`}
+          data-workspace-scroll-columns={columnGrid || undefined}
           onDragOver={(event) => {
             event.preventDefault();
             event.dataTransfer.dropEffect = event.dataTransfer.types.includes(LIVE_CAMERA_DROP_MIME) ? "copy" : "none";
@@ -1140,6 +1150,10 @@ export default function LivePage() {
 
           {visibleTiles.map((tile) => {
             const camera = cameraMap.get(String(tile.cameraId));
+            const tileFullscreen = fullscreenTileId === tile.id;
+            const ptzOpen = camera?.id === ptzCameraId;
+            // Hiding the camera list moves the opened panel, not its tile-header button.
+            const ptzPanelOverVideo = ptzOpen && (tileFullscreen || (!fullscreenTileId && sidebarHidden));
             const streams = detectStreams(camera);
             const stream = displayedStream(tile, camera, streams);
             const audioState = audioButtonState(tile.id);
@@ -1158,8 +1172,9 @@ export default function LivePage() {
               }}>AI</button> : null;
 
             return (
+              <Fragment key={tile.id}>
+              {columnGrid && tileFullscreen ? <div className="workspaceColumnGridSpacer" aria-hidden="true" /> : null}
               <div
-                key={tile.id}
                 ref={(node) => {
                   if (node) tileRefs.current.set(tile.id, node);
                   else tileRefs.current.delete(tile.id);
@@ -1171,12 +1186,9 @@ export default function LivePage() {
                 data-audio-available={audioState.fact.audioAvailable ? "true" : "false"}
                 data-audio-disabled-by-config={audioState.fact.audioDisabledByConfig ? "true" : "false"}
                 data-audio-reason={audioState.fact.audioReason || "unknown"}
-                style={{
-                  left: fullscreenTileId === tile.id ? undefined : `${tile.xPct * 100}%`,
-                  top: fullscreenTileId === tile.id ? undefined : `${tile.yPct * 100}%`,
-                  width: fullscreenTileId === tile.id ? undefined : `${tile.wPct * 100}%`,
-                  height: fullscreenTileId === tile.id ? undefined : `${tile.hPct * 100}%`,
-                  zIndex: fullscreenTileId === tile.id ? 4000 : tile.z || 2,
+                style={tileFullscreen ? { zIndex: 4000 } : columnGrid ? undefined : {
+                  left: `${tile.xPct * 100}%`, top: `${tile.yPct * 100}%`,
+                  width: `${tile.wPct * 100}%`, height: `${tile.hPct * 100}%`, zIndex: tile.z || 2,
                 }}
                 onPointerDown={(event) => startMove(event, tile)}
                 onPointerUpCapture={(event) => handleTileSurfacePointerUp(event, tile.id)}
@@ -1201,9 +1213,10 @@ export default function LivePage() {
                       title={onlineCopy.fallback} role="status">{onlineCopy.fallback}</span> : null}
                   </div>
                   <div className="liveWorkspaceTileActions">
-                    {camera ? <CameraPtzBadge camera={camera} capability={ptzCapabilities[camera.id]}
-                      expanded={ptzCameraId === camera.id}
-                      onClick={() => { setIsSidebarCollapsed(false); togglePtz(camera.id); }} /> : null}
+                    {camera && !fullscreenTileId ? <CameraPtzBadge camera={camera} capability={ptzCapabilities[camera.id]}
+                      expanded={ptzOpen}
+                      controls={ptzOpen ? `live-ptz-${camera.id}` : undefined}
+                      onClick={() => togglePtz(camera.id)} /> : null}
                     {aiButton}
                     <button
                       type="button"
@@ -1325,10 +1338,10 @@ export default function LivePage() {
                       )) : null}
                     </div>
                   ) : null}
-                  {camera && ptzCapabilities[camera.id]?.supported
-                    && (fullscreenTileId === tile.id || (isSystemFullscreen && isSidebarCollapsed)) ? (
+                  {camera && (tileFullscreen || ptzPanelOverVideo) && ptzCapabilities[camera.id]?.supported ? (
                     <FloatingCameraPtz camera={camera} capability={ptzCapabilities[camera.id]}
-                      expanded={ptzCameraId === camera.id} onToggle={() => togglePtz(camera.id)} onClose={closePtz}
+                      tileFullscreen={tileFullscreen} controlsId={`live-ptz-${camera.id}`}
+                      expanded={ptzPanelOverVideo} onToggle={() => togglePtz(camera.id)} onClose={closePtz}
                       position={ptzPositions[tile.id]}
                       onPositionChange={position => setPtzPositions(previous => ({ ...previous, [tile.id]: position }))}
                       speed={ptzPreferences[camera.id]?.speed} onSpeedChange={speed => ptzPreference(camera.id, { speed })}
@@ -1337,7 +1350,7 @@ export default function LivePage() {
                   ) : null}
                 </div>
 
-                {["top-left", "top-right", "bottom-left", "bottom-right"].map((corner) => (
+                {!columnGrid && ["top-left", "top-right", "bottom-left", "bottom-right"].map((corner) => (
                   <button
                     key={corner}
                     type="button"
@@ -1348,6 +1361,7 @@ export default function LivePage() {
                   />
                 ))}
               </div>
+              </Fragment>
             );
           })}
         </section>

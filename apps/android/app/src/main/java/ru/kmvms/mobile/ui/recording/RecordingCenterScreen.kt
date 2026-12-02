@@ -5,12 +5,14 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -22,14 +24,17 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -364,28 +369,45 @@ private data class GroupRecordingDraft(
                         fontSize=12.sp,minLines=2,color=if(problem==null) Muted else MaterialTheme.colorScheme.error)
                 }
             }
-            Row(Modifier.padding(start=12.dp).fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp),
+            Row(Modifier.padding(start=12.dp).fillMaxWidth().testTag("recording-group-fields"),horizontalArrangement=Arrangement.spacedBy(8.dp),
                 verticalAlignment=Alignment.Bottom) {
                 val shape=RoundedCornerShape(8.dp)
-                val fieldHeight=54.dp
+                val fieldHeight=48.dp
+                val outlineInset=4.dp
                 val beforeLabel=stringResource(R.string.rec_group_before)
                 val afterLabel=stringResource(R.string.rec_group_after)
                 Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
                     Text(beforeLabel,style=MaterialTheme.typography.labelMedium,color=Muted)
-                    OutlinedTextField(fields?.before.orEmpty(),{ raw ->
+                    val before = fields?.before.orEmpty()
+                    val invalidMessage = stringResource(R.string.rec_group_before_invalid)
+                    val interactions = remember { MutableInteractionSource() }
+                    val color = MaterialTheme.colorScheme.onSurface
+                    BasicTextField(before, { raw ->
                         fields?.let { edit(it.copy(before=raw.filter { digit -> digit in '0'..'9' }.take(3))) }
-                    },keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),singleLine=true,shape=shape,
-                        textStyle=LocalTextStyle.current.copy(textAlign=TextAlign.Center),
-                        enabled=editable,isError=invalid,modifier=Modifier.fillMaxWidth().heightIn(min=fieldHeight)
-                            .testTag("recording-group-before").semantics { contentDescription=beforeLabel })
+                    }, keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number), singleLine=true,
+                        textStyle=LocalTextStyle.current.copy(textAlign=TextAlign.Center, color=if (editable) color else color.copy(alpha=.38f)),
+                        cursorBrush=SolidColor(if (invalid) MaterialTheme.colorScheme.error else Accent),
+                        enabled=editable, interactionSource=interactions,
+                        modifier=Modifier.fillMaxWidth().height(fieldHeight)
+                            .testTag("recording-group-before").semantics {
+                                contentDescription=beforeLabel
+                                if (invalid) this.error(invalidMessage)
+                            }.padding(vertical=outlineInset),
+                        decorationBox={ input ->
+                            OutlinedTextFieldDefaults.DecorationBox(value=before, innerTextField=input,
+                                enabled=editable, singleLine=true, visualTransformation=VisualTransformation.None,
+                                isError=invalid, interactionSource=interactions,
+                                contentPadding=PaddingValues(horizontal=8.dp, vertical=4.dp),
+                                container={ OutlinedTextFieldDefaults.Container(editable, invalid, interactions, shape=shape) })
+                        })
                 }
                 Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
                     Text(afterLabel,style=MaterialTheme.typography.labelMedium,color=Muted)
                     var open by remember { mutableStateOf(false) }
                     Box(Modifier.fillMaxWidth()) {
                         OutlinedButton(onClick={open=true},enabled=editable,shape=shape,
-                            contentPadding=PaddingValues(horizontal=5.dp),modifier=Modifier.fillMaxWidth().heightIn(min=fieldHeight)
-                                .testTag("recording-group-after").semantics { contentDescription=afterLabel }) {
+                            contentPadding=PaddingValues(horizontal=5.dp),modifier=Modifier.fillMaxWidth().height(fieldHeight)
+                                .testTag("recording-group-after").semantics { contentDescription=afterLabel }.padding(vertical=outlineInset)) {
                             Box(Modifier.fillMaxWidth()) {
                                 Text((fields?.after ?: 1).toString(),modifier=Modifier.align(Alignment.Center))
                                 Icon(Icons.Default.ArrowDropDown,null,Modifier.align(Alignment.CenterEnd).size(18.dp))

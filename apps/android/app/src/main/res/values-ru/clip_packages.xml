@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="clip_all_cameras">Все камеры</string>
+    <string name="clip_choose_cameras">Выберите камеры</string>
+    <string name="clip_camera_done">Готово</string>
+    <string name="clip_end_latest">Можно выбрать до %1$s включительно</string>
+    <string name="clip_end_clamped">Подставлен максимум: %1$s</string>
+    <string name="clip_package_camera_limit">Выберите до %1$d камер за один экспорт.</string>
+    <string name="timeline_camera_limit">До %1$d камер одновременно</string>
+    <string name="timeline_first_cameras">Первые %1$d</string>
+    <string name="clip_workspace_cameras_needed">Добавьте камеру на рабочую область</string>
+    <string name="clip_selected_cameras">Выбрано: %1$d</string>
+    <string name="clip_package_title">Пакет клипов (камер: %1$d)</string>
+    <string name="clip_package_results">%1$d из %2$d камер</string>
+    <string name="clip_camera_no_recordings">Нет записей</string>
+    <string name="clip_package_no_footage">В выбранном интервале нет записей ни у одной из отмеченных камер.</string>
+    <string name="clip_package_skips">Пустые участки и камеры без записей не попадут в пакет.</string>
+    <string name="clip_package_download">Скачать ZIP</string>
+    <string name="clip_package_ready">Пакет готов к скачиванию</string>
+    <string name="clip_package_open">Открыть пакет</string>
+    <string name="clip_package_delete">Удалить ZIP и его паспорт? Исходные записи камер останутся в архиве.</string>
+</resources>

@@ -1,116 +1,173 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import test from "node:test";
 import vm from "node:vm";
-import { createRuntimeStatusCache } from "../lib/runtimeStatusCache.js";
+import {
+  buildDashboardStatusSummary, runtimeStatusUserIdentity, shouldStopRuntimeStatusPolling,
+  systemHealthIndicatorModel, userCanReadRuntimeStatus,
+} from "../lib/operatorWarnings.js";
+import { createRuntimeHealthStore, RUNTIME_STATUS_FRESHNESS_MS } from "../lib/runtimeStatusCache.js";
 
-let now = 1000;
-const cache = createRuntimeStatusCache(() => now);
 const user = { id: 7, role: "owner", permissions: ["run_diagnostics"] };
 const key = JSON.stringify(["7", "owner", ["run_diagnostics"]]);
-const healthy = { domains: Object.fromEntries(["storage", "cameras", "live", "recorder", "retention", "reconciliation"].map(name => [name, { severity: "ok" }])) };
-cache.write(key, "session-a", healthy);
-assert.equal(cache.read(key, "session-a").runtimeStatus, healthy);
-assert.equal(cache.read("other-user", "session-a"), null);
-assert.equal(cache.read(key, "session-b"), null);
-now += 90001;
-assert.equal(cache.read(key, "session-a"), null, "old snapshots are not kept indefinitely");
-cache.write(key, "session-a", healthy, { denied: true });
-assert.equal(cache.read(key, "session-a").runtimeStatus, null);
-assert.equal(cache.read(key, "session-b"), null);
-
-const read = (path) => fs.readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
-const helpers = {};
-vm.runInNewContext(read("lib/operatorWarnings.js").replaceAll("export const ", "const ").replaceAll("export function ", "function ")
-  + "\nthis.h = { buildDashboardStatusSummary, runtimeStatusUserIdentity, shouldStopRuntimeStatusPolling, systemHealthIndicatorModel, userCanReadRuntimeStatus };", helpers);
+const fixture = (second, severity = "ok") => ({
+  generated_at_utc: `2026-12-02T08:00:${String(second).padStart(2, "0")}Z`,
+  system_timezone: "Asia/Yekaterinburg",
+  domains: Object.fromEntries(["storage", "cameras", "live", "recorder", "retention", "reconciliation"]
+    .map(name => [name, { severity: name === "storage" ? severity : "ok" }])),
+});
+const read = path => fs.readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 const source = read("components/SystemHealthIndicator.js");
 const hook = source.slice(source.indexOf("export function useSystemHealthStatus("), source.indexOf("\nexport default function")).replace("export function ", "function ");
-const shared = createRuntimeStatusCache(() => now);
 const settle = async () => { for (let tick = 0; tick < 25; tick += 1) await Promise.resolve(); };
 
-function mount() {
-  const states = [], requests = [], intervals = new Map(), timers = new Map(), listeners = new Map();
-  let cursor = 0, effect = null, cleanup = null, lastDeps = null, nextTimer = 0, session = "session-a";
-  const context = {
-    ...helpers.h, REFRESH_MS: 30000, runtimeStatusCache: shared,
-    getAuthToken: () => session,
-    useState(initial) {
-      const index = cursor++;
-      if (!(index in states)) states[index] = typeof initial === "function" ? initial() : initial;
-      return [states[index], (value) => { states[index] = typeof value === "function" ? value(states[index]) : value; }];
-    },
-    useEffect(fn, deps) {
-      if (!lastDeps || deps.some((dep, i) => dep !== lastDeps[i])) {
-        effect = fn; lastDeps = deps;
-      }
-    },
-    useMemo: (fn) => fn(),
-    getSystemRuntimeStatus: () => new Promise((resolve, reject) => requests.push({ path: '/system/runtime/status', resolve, reject })),
-    setInterval(fn, ms) { const id = ++nextTimer; intervals.set(id, { fn, ms }); return id; },
-    clearInterval(id) { intervals.delete(id); },
-    setTimeout(fn, ms) { const id = ++nextTimer; timers.set(id, { fn, ms }); return id; },
-    clearTimeout(id) { timers.delete(id); },
-    window: {
-      addEventListener(name, fn) { if (!listeners.has(name)) listeners.set(name, new Set()); listeners.get(name).add(fn); },
-      removeEventListener(name, fn) { listeners.get(name)?.delete(fn); },
-    },
-  };
-  vm.runInNewContext(`${hook}\nthis.useStatus = useSystemHealthStatus;`, context);
+function harness() {
+  let now = 1000, session = "session-a";
+  const store = createRuntimeHealthStore(() => now);
   return {
-    requests, intervals, timers,
-    render(currentUser = user) { cursor = 0; return context.useStatus(currentUser); },
-    effects() { if (effect) { cleanup?.(); cleanup = effect(); effect = null; } },
-    unmount() { cleanup?.(); },
+    store,
+    advance(ms) { now += ms; },
     session(value) { session = value; },
+    mount(options = {}) {
+      const state = [], effects = [], requests = [], intervals = new Map(), timers = new Map(), listeners = new Map();
+      let cursor = 0, nextTimer = 0;
+      const events = {
+        addEventListener(name, fn) { if (!listeners.has(name)) listeners.set(name, new Set()); listeners.get(name).add(fn); },
+        removeEventListener(name, fn) { listeners.get(name)?.delete(fn); },
+      };
+      const context = {
+        buildDashboardStatusSummary, runtimeStatusUserIdentity, shouldStopRuntimeStatusPolling,
+        systemHealthIndicatorModel, userCanReadRuntimeStatus, RUNTIME_STATUS_FRESHNESS_MS,
+        runtimeHealthStore: store, REFRESH_MS: 30000, RUNTIME_EVENTS: ["kmvms:camera-runtime-changed", "kmvms:live-runtime-changed"],
+        Date: { now: () => now, parse: Date.parse }, emptySnapshot: () => null,
+        useAuthSession: () => session,
+        captureAuthSession() { const owner = session; return () => Boolean(session && owner === session); },
+        useSyncExternalStore: (_subscribe, getSnapshot) => getSnapshot(),
+        useState(initial) {
+          const index = cursor++;
+          if (!(index in state)) state[index] = typeof initial === "function" ? initial() : initial;
+          return [state[index], value => { state[index] = typeof value === "function" ? value(state[index]) : value; }];
+        },
+        useEffect(fn, deps) {
+          const index = cursor++;
+          const previous = effects[index];
+          if (!previous || deps.some((dep, i) => dep !== previous.deps[i])) effects[index] = { fn, deps, cleanup: previous?.cleanup };
+        },
+        getSystemRuntimeStatus: options => new Promise((resolve, reject) => requests.push({ ...options, resolve, reject })),
+        setInterval(fn, ms) { const id = ++nextTimer; intervals.set(id, { fn, ms }); return id; },
+        clearInterval(id) { intervals.delete(id); },
+        setTimeout(fn, ms) { const id = ++nextTimer; timers.set(id, { fn, ms }); return id; },
+        clearTimeout(id) { timers.delete(id); },
+        window: events,
+      };
+      vm.runInNewContext(`${hook}\nthis.useStatus = useSystemHealthStatus;`, context);
+      return {
+        requests, intervals, timers,
+        render(currentUser = user) { cursor = 0; return context.useStatus(currentUser, options); },
+        effects() { for (const effect of effects.filter(Boolean)) if (effect.fn) {
+          effect.cleanup?.(); effect.cleanup = effect.fn(); effect.fn = null;
+        } },
+        pulse() { for (const { fn } of intervals.values()) fn(); },
+        dispatch(name) { for (const handler of listeners.get(name) || []) handler(); },
+        flushRefresh() { for (const [id, timer] of timers) if (timer.ms === 200) { timers.delete(id); timer.fn(); } },
+        unmount() { for (const effect of effects.filter(Boolean)) effect.cleanup?.(); },
+      };
+    },
   };
 }
 
-const first = mount();
-assert.equal(first.render().state, "unknown", "a cold load must not invent health before the first response");
-first.effects();
-first.requests[0].resolve(healthy); await settle();
-assert.equal(first.render().state, "healthy");
-assert.equal([...first.intervals.values()][0].ms, 30000);
-first.unmount();
-const second = mount();
-assert.equal(second.render().state, "healthy", "the first frame after route remount reuses the known status");
-second.effects();
-assert.equal(second.render().state, "healthy", "starting the refresh must not make the icon grey");
-assert.equal(second.render({ ...user }).state, "healthy", "an equivalent new user object must not reset health");
-second.effects();
-assert.equal(second.requests.length, 1);
-second.requests[0].reject({ status: 503 }); await settle();
-assert.equal(second.render().state, "unknown", "a real transport failure is not falsely shown as healthy");
-second.unmount();
+test("full and light reports share the latest confirmed summary without prolonging cached samples", () => {
+  const h = harness();
+  const store = h.store;
+  let notifications = 0;
+  const stop = store.subscribe(() => notifications++);
+  store.select(key, "session-a");
+  const { scope } = store.read(key, "session-a");
+  const update = (second, overview, severity) => {
+    const data = fixture(second, severity);
+    store.accept(scope, data, buildDashboardStatusSummary(data), overview);
+  };
+  update(2, true);
+  const confirmedAt = store.read(key, "session-a").report.confirmedAt;
+  h.advance(400);
+  update(2, false);
+  assert.ok(store.read(key, "session-a").report.full);
+  assert.equal(store.read(key, "session-a").report.confirmedAt, confirmedAt);
+  update(1, true, "error");
+  update(2, true, "error");
+  assert.equal(store.read(key, "session-a").report.summary.severity, "ok");
+  assert.equal(notifications, 3);
+  update(3, false, "error");
+  assert.equal(store.read(key, "session-a").report.summary.severity, "error");
+  assert.equal(store.read(key, "session-b"), null);
+  store.deny(scope);
+  update(4, false);
+  assert.equal(store.read(key, "session-a").report, null);
+  assert.equal(store.read(key, "session-a").denied, true);
+  stop();
+});
 
-shared.write(key, "session-a", healthy);
-const denial = mount();
-assert.equal(denial.render().state, "healthy"); denial.effects();
-denial.requests[0].reject({ status: 403 }); await settle();
-assert.equal(denial.render().visible, false);
-assert.equal(denial.intervals.size, 0);
-denial.unmount();
-const deniedRemount = mount();
-assert.equal(deniedRemount.render().visible, false, "a navigation cannot expose the denied cached snapshot");
-deniedRemount.effects();
-assert.equal(deniedRemount.requests.length, 0);
-deniedRemount.unmount();
+test("the header remains available on cold load and read-only on the full report route", async () => {
+  const h = harness();
+  const first = h.mount(), header = h.mount({ enabled: false }), full = h.mount({ overview: false });
+  assert.equal(first.render().state, "unknown");
+  assert.equal(first.render().visible, true);
+  first.effects();
+  first.requests[0].resolve(fixture(1)); await settle();
+  assert.equal(first.render().state, "healthy");
+  first.unmount();
+  assert.equal(header.render().state, "healthy");
+  header.effects(); full.render(); full.effects();
+  assert.equal(header.requests.length, 0);
+  assert.equal(full.requests[0].overview, false);
+  full.requests[0].resolve(fixture(2, "warning")); await settle();
+  assert.equal(header.render().state, "problem");
+  assert.equal(header.render().checkedAt, full.render().checkedAt);
+  assert.ok(full.render().runtimeStatus);
+  assert.equal([...full.intervals.values()][0].ms, 30000);
+  full.pulse(); full.requests[1].reject({ status: 503 }); await settle();
+  assert.equal(header.render().state, "problem");
+  assert.equal(full.render().stale, false);
+  h.advance(RUNTIME_STATUS_FRESHNESS_MS);
+  assert.equal(header.render().state, "stale");
+  assert.equal(header.render().hasProblems, true);
+  assert.equal(full.render().checkedAt, fixture(2).generated_at_utc);
+  full.pulse(); full.requests[2].resolve(fixture(3, "unknown")); await settle();
+  assert.equal(full.render().state, "unknown");
+  assert.equal(header.render().state, "unknown", "a successful but partial report isn't proof of health");
+  header.unmount(); full.unmount();
+});
 
-shared.write(key, "session-a", healthy);
-const different = mount();
-assert.equal(different.render({ ...user, id: 8 }).runtimeStatus, null);
-assert.equal(different.render({ ...user, permissions: [] }).visible, false);
-assert.equal(different.render().runtimeStatus, null, "changing back does not expose a different state owner before its effect");
-different.effects(); different.unmount();
-const sessionChange = mount();
-assert.equal(sessionChange.render().state, "healthy"); sessionChange.effects();
-sessionChange.session("session-b");
-assert.equal(sessionChange.render().runtimeStatus, null, "a new sign-in is isolated even for the same account");
-sessionChange.effects();
-sessionChange.requests[0].resolve({ privateOldSession: true }); await settle();
-assert.equal(sessionChange.render().runtimeStatus, null, "a late old-session response is ignored");
-sessionChange.requests[1].resolve(healthy); await settle();
-assert.equal(sessionChange.render().state, "healthy");
-sessionChange.unmount();
+test("runtime changes coalesce; real denial and account changes clear the shared snapshot", async () => {
+  const h = harness();
+  const reader = h.mount();
+  reader.render(); reader.effects();
+  reader.dispatch("kmvms:camera-runtime-changed"); reader.dispatch("kmvms:live-runtime-changed"); reader.flushRefresh();
+  assert.equal(reader.requests.length, 1);
+  reader.requests[0].resolve(fixture(1)); await settle();
+  reader.flushRefresh();
+  assert.equal(reader.requests[1].force, true);
+  reader.requests[1].reject({ status: 403 }); await settle();
+  assert.equal(reader.render().visible, false);
+  assert.equal(reader.intervals.size, 0);
+  assert.equal(reader.render().summary, null);
+  reader.effects();
+  reader.dispatch("kmvms:camera-runtime-changed"); reader.flushRefresh();
+  assert.equal(reader.requests.length, 2);
+  h.session("session-b");
+  assert.equal(reader.render().summary, null);
+  reader.effects(); reader.requests[2].resolve(fixture(2)); await settle();
+  assert.equal(reader.render().state, "healthy");
+  reader.pulse();
+  h.session("session-c");
+  reader.render(); reader.effects();
+  reader.requests[3].resolve(fixture(3)); await settle();
+  assert.equal(reader.render().summary, null);
+  assert.equal(reader.render({ ...user, permissions: [] }).visible, false);
+  reader.effects();
+  assert.equal(h.store.read(key, "session-b"), null);
+  reader.unmount();
+});
+
 assert.doesNotMatch(read("lib/runtimeStatusCache.js"), /localStorage|sessionStorage|indexedDB/);
-assert.match(read("app/system-status/page.js"), /useState\(\(\) => Boolean\(currentUser\) && !loading\)/, "a known authorized route must not blank the shared header for one commit");
-console.log("System health first-frame navigation, polling, expiry, denial and session separation PASS");
+assert.match(read("app/system-status/page.js"), /useState\(\(\) => Boolean\(currentUser\) && !loading\)/);

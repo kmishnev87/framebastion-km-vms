@@ -36,7 +36,7 @@ const settle = async () => { for (let tick = 0; tick < 25; tick += 1) await Prom
 function effectHarness(path, canRead = true) {
   const source = read(path);
   const from = source.indexOf("  useEffect(() => {");
-  const end = source.indexOf(path.includes("OperatorProblem") ? "\n  const warnings" : "\n  const ownsStatus", from);
+  const end = source.indexOf("\n  const warnings", from);
   assert(from >= 0 && end > from);
   const listeners = new Map(), timers = new Map(), intervals = new Map(), requests = [];
   let next = 0, cleanup, runtime = null, accessDenied = false, loading = false, stale = false;
@@ -69,7 +69,8 @@ function effectHarness(path, canRead = true) {
   };
 }
 
-for (const component of ["components/OperatorProblemBanners.js", "components/SystemHealthIndicator.js"]) {
+// System Health has a shared overview/report lifecycle, covered separately in systemHealthNavigationDofix.
+for (const component of ["components/OperatorProblemBanners.js"]) {
   const effect = effectHarness(component);
   assert.equal(effect.requests.length, 1);
   effect.dispatch("kmvms:camera-runtime-changed"); effect.dispatch("kmvms:live-runtime-changed"); effect.flush();

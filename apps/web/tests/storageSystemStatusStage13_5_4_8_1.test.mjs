@@ -71,8 +71,8 @@ const navCss = read("app/styles/00-base-layout-nav.css");
 assert.doesNotMatch(indicator, /setAccessDenied\(!userCanReadRuntimeStatus/);
 assert.match(indicator, /systemHealthIndicatorModel/);
 assert.match(indicator, /data-health-state=\{status\.state\}/);
-assert.match(indicator, /aria-busy=\{status\.loading \|\| undefined\}/);
-assert.match(navCss, /\.systemHealthNavItem-unknown/);
+assert.doesNotMatch(indicator, /aria-disabled|aria-busy/, "the link remains available before a report arrives");
+assert.doesNotMatch(navCss, /\.systemHealthNavItem-unknown|systemHealthPulse/);
 assert.equal(layout.indexOf("<SystemHealthIndicator") < layout.indexOf('href="/storage"'), true);
 assert.equal(layout.indexOf('href="/storage"') < layout.indexOf('href="/settings"'), true);
 

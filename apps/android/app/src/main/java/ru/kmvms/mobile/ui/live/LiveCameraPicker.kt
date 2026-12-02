@@ -47,10 +47,11 @@ import ru.kmvms.mobile.ui.SoftAccent
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable internal fun OrderedCameraPicker(cameras: List<Camera>, selected: List<Long>, dismiss: () -> Unit,
-    includeRetained: Boolean = false, tagPrefix: String = "live", apply: (List<Long>) -> Unit) {
+    includeRetained: Boolean = false, tagPrefix: String = "live", maximum: Int? = null, apply: (List<Long>) -> Unit) {
     var draft by rememberSaveable { mutableStateOf(selected) }
     val available = cameras.map { it.id }
-    val ordered = LiveCameraOrder.resolve(draft, available)
+    val ordered = LiveCameraOrder.resolve(draft, available).let { ids -> maximum?.let(ids::take) ?: ids }
+    val all = if (includeRetained) cameras.filterNot { it.deleted }.map { it.id } else available
     val remaining = cameras.filterNot { it.id in ordered }.sortedBy { it.deleted }
     val rows = ordered.mapNotNull { id -> cameras.find { it.id == id } } + remaining
     val list = rememberLazyListState()
@@ -72,11 +73,16 @@ import ru.kmvms.mobile.ui.SoftAccent
                     Icon(Icons.Default.Close, stringResource(R.string.close))
                 }
             }
+            if (maximum != null && cameras.size > maximum)
+                Text(stringResource(R.string.timeline_camera_limit, maximum), color = Muted,
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.padding(start=20.dp, end=12.dp, bottom=8.dp).testTag("$tagPrefix-picker-limit"))
             LazyColumn(state = list, modifier = Modifier.weight(1f, fill = false).testTag("$tagPrefix-picker-list"),
                 contentPadding = PaddingValues(horizontal = 12.dp)) {
                 items(rows, key = { it.id }) { camera ->
                     val index = ordered.indexOf(camera.id)
                     val chosen = index >= 0
+                    val canToggle = chosen || maximum == null || ordered.size < maximum
                     val dragged = dragging == camera.id
                     val currentItem = list.layoutInfo.visibleItemsInfo.find { it.key == camera.id }
                     if (includeRetained && camera == remaining.firstOrNull { it.deleted }) {
@@ -91,9 +97,10 @@ import ru.kmvms.mobile.ui.SoftAccent
                         .background(if (dragged) SoftAccent else MaterialTheme.colorScheme.surface),
                         verticalAlignment = Alignment.CenterVertically) {
                         Row(Modifier.weight(1f).fillMaxHeight().testTag("$tagPrefix-picker-camera-${camera.id}")
-                            .toggleable(chosen, role = Role.Checkbox, onValueChange = { draft = LiveCameraOrder.toggle(currentOrder, camera.id) }),
+                            .toggleable(chosen, enabled = canToggle, role = Role.Checkbox,
+                                onValueChange = { draft = LiveCameraOrder.toggle(currentOrder, camera.id) }),
                             verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(chosen, onCheckedChange = null, modifier = Modifier.padding(horizontal = 8.dp))
+                            Checkbox(chosen, onCheckedChange = null, enabled = canToggle, modifier = Modifier.padding(horizontal = 8.dp))
                             Box(Modifier.size(26.dp).background(if (chosen) SoftAccent else MaterialTheme.colorScheme.surface, CircleShape)
                                 .testTag("$tagPrefix-picker-order-${camera.id}"), contentAlignment = Alignment.Center) {
                                 if (chosen) Text("${index + 1}", color = Accent, style = MaterialTheme.typography.labelMedium,
@@ -140,7 +147,10 @@ import ru.kmvms.mobile.ui.SoftAccent
             HorizontalDivider(color = MaterialTheme.colorScheme.outline)
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = { draft = if (includeRetained) cameras.filterNot { it.deleted }.map { it.id } else available }, modifier = Modifier.testTag("$tagPrefix-picker-all")) { Text(stringResource(R.string.all_cameras)) }
+                TextButton(onClick = { draft = maximum?.let(all::take) ?: all }, modifier = Modifier.testTag("$tagPrefix-picker-all")) {
+                    Text(if (maximum != null && all.size > maximum) stringResource(R.string.timeline_first_cameras, maximum)
+                        else stringResource(R.string.all_cameras))
+                }
                 TextButton(onClick = { draft = emptyList() }, modifier = Modifier.testTag("$tagPrefix-picker-clear")) { Text(stringResource(R.string.live_clear_selection)) }
                 Spacer(Modifier.weight(1f))
                 FilledTonalButton(onClick = { apply(ordered) }, modifier = Modifier.testTag("$tagPrefix-picker-apply")) {

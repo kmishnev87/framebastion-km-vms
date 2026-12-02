@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { fitWorkspaceGrid, layoutWorkspaceGrid, workspaceGridSlots, MAX_WORKSPACE_CAMERAS } from "../lib/workspaceEqualGrid.js";
+import { fitWorkspaceGrid, isWorkspaceGridMode, layoutWorkspaceGrid, normalizeWorkspaceLayoutMode, workspaceGridColumns, workspaceGridSlots, MAX_WORKSPACE_CAMERAS } from "../lib/workspaceEqualGrid.js";
 import { createWorkspaceFrameAttempt, createWorkspaceLayoutController } from "../lib/workspaceLayoutController.js";
 import { makeFrameRequest, mergeFrameGeometry } from "../lib/frameLayoutClient.js";
 
@@ -82,6 +82,32 @@ test("bulk add respects the sixteen-view boundary while the rest of the camera c
   assert.equal(h.read().tiles.at(-1).cameraId, "17");
   assert.equal(h.read().mode, "grid");
   assert.equal(h.requests(), 0);
+});
+
+test("fixed columns preserve order, selection and mode on add, remove and resize without a frame search", () => {
+  for (const columns of [2, 3]) {
+    const mode = `grid-${columns}`;
+    assert.equal(normalizeWorkspaceLayoutMode(mode), mode);
+    assert.equal(isWorkspaceGridMode(mode), true);
+    assert.equal(workspaceGridColumns(mode), columns);
+    const h = fixture("grid", 6);
+    const before = h.read().tiles;
+    h.controller.grid(mode);
+    h.resize(square);
+    assert.deepEqual(h.read().tiles, before);
+    h.controller.add(tiles(21), { all: true });
+    assert.equal(h.read().tiles.length, 16);
+    h.remove();
+    assert.equal(h.read().mode, mode);
+    assert.deepEqual(h.read().tiles.map(t => t.cameraId), tiles(15).map(t => t.cameraId));
+    assert.equal(h.requests(), 0);
+    h.controller.frames();
+    h.reply().done(null, "timeout");
+    assert.equal(h.read().mode, mode);
+    h.controller.grid();
+    assert.equal(h.read().mode, "grid");
+    assert.notDeepEqual(h.read().tiles.slice(0, 6), before);
+  }
 });
 
 test("seventh camera is provisional until frame success or explicit confirmation", () => {

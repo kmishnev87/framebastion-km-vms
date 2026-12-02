@@ -170,6 +170,7 @@ async def safe_request_validation_error(
 
 @app.on_event("startup")
 def startup():
+    from app.services.archive_export_queue import start_archive_export_worker
     storage_root()
     Path(settings.storage_previews).mkdir(parents=True, exist_ok=True)
     Path(settings.storage_exports).mkdir(parents=True, exist_ok=True)
@@ -200,10 +201,13 @@ def startup():
     ai_camera_view.start()
     ai_event_history.start()
     start_mobile_push_worker()
+    start_archive_export_worker()
 
 
 @app.on_event("shutdown")
 def shutdown():
+    from app.services.archive_export_queue import stop_archive_export_worker
+    stop_archive_export_worker()
     stop_mobile_push_worker()
     ai_event_history.stop()
     ai_camera_view.stop()

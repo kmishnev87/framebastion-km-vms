@@ -15,6 +15,8 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZoneOffset
 
+internal const val ChronologyWorkspaceLimit = 16
+
 data class ChronologyState(
     val position: Long,
     val selected: List<Long> = emptyList(),
@@ -80,7 +82,7 @@ class ChronologyController(private val context: Context, private val api: Chrono
     fun track(id: Long) = tracks[id]
 
     fun select(ids: List<Long>) {
-        val selected = ids.distinct().filter { it > 0 }
+        val selected = ids.distinct().filter { it > 0 }.take(ChronologyWorkspaceLimit)
         if (selected == mutable.value.selected) return
         eventStart = null
         selectAt(selected, clock.positionMillis)

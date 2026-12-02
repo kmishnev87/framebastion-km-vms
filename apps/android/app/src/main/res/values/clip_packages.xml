@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="clip_all_cameras">All cameras</string>
+    <string name="clip_choose_cameras">Choose cameras</string>
+    <string name="clip_camera_done">Done</string>
+    <string name="clip_end_latest">Latest end: %1$s</string>
+    <string name="clip_end_clamped">Set to the latest allowed time: %1$s</string>
+    <string name="clip_package_camera_limit">Select up to %1$d cameras in one export.</string>
+    <string name="timeline_camera_limit">Up to %1$d cameras at a time</string>
+    <string name="timeline_first_cameras">First %1$d</string>
+    <string name="clip_workspace_cameras_needed">Add a camera to the workspace</string>
+    <string name="clip_selected_cameras">Selected: %1$d</string>
+    <string name="clip_package_title">Clip package (%1$d cameras)</string>
+    <string name="clip_package_results">%1$d of %2$d cameras</string>
+    <string name="clip_camera_no_recordings">No recordings</string>
+    <string name="clip_package_no_footage">None of the selected cameras have recordings in this range.</string>
+    <string name="clip_package_skips">Gaps and cameras with no recordings are left out.</string>
+    <string name="clip_package_download">Download ZIP</string>
+    <string name="clip_package_ready">Package ready to download</string>
+    <string name="clip_package_open">Open package</string>
+    <string name="clip_package_delete">Delete this ZIP and its passport? Original camera recordings will stay in the archive.</string>
+</resources>

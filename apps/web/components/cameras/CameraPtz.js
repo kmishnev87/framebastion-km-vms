@@ -46,7 +46,7 @@ function PtzToast({ toast, onClose }) {
   return host ? createPortal(<OperationToast toast={toast} onClose={onClose} />, host) : null;
 }
 
-export function CameraPtzControls({ camera, capability, overlay = false, onClose,
+export function CameraPtzControls({ id, camera, capability, overlay = false, onClose,
   speed: selectedSpeed, onSpeedChange, pointActive = false, onPointModeChange,
   areaZoomActive = false, onAreaZoomModeChange }) {
   const { t } = useI18n();
@@ -133,7 +133,7 @@ export function CameraPtzControls({ camera, capability, overlay = false, onClose
     setSelected("");
   }
   const showPresets = capability?.can_presets !== false || saved.length > 0;
-  return <section className={`cameraPtzControls ${overlay ? "cameraPtzControlsOverlay" : ""}`}
+  return <section id={id} className={`cameraPtzControls ${overlay ? "cameraPtzControlsOverlay" : ""}`}
     data-ptz-controls={camera.id} aria-label={`${t("ptz.title")}: ${camera.name}`}
     onPointerDown={event => event.stopPropagation()} onPointerUp={event => event.stopPropagation()}
     onWheel={event => event.stopPropagation()}

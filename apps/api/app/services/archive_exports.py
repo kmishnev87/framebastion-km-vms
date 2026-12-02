@@ -10,14 +10,17 @@ import signal
 import stat
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import uuid
 from collections import OrderedDict
 from contextlib import ExitStack, contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from fractions import Fraction
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, BinaryIO
 
@@ -49,6 +52,11 @@ RECORDER_SOURCE = "recorder"
 SEGMENT_STATUS_FINALIZED = "finalized"
 EXPORT_STATUS_QUEUED = "queued"
 EXPORT_STATUS_RUNNING = "running"
+EXPORT_STATUS_RENDERING = "rendering"
+EXPORT_STATUS_SCHEDULED = "scheduled"
+EXPORT_STATUS_CANCELLING = "cancelling"
+EXPORT_STATUS_CANCELLED = "cancelled"
+EXPORT_STATUS_INTERRUPTED = "interrupted"
 EXPORT_STATUS_DONE = "done"
 EXPORT_STATUS_FAILED = "failed"
 EXPORT_STATUS_EXPIRED = "expired"
@@ -57,6 +65,9 @@ EXPORT_STATUSES = frozenset(
     {
         EXPORT_STATUS_QUEUED,
         EXPORT_STATUS_RUNNING,
+        EXPORT_STATUS_CANCELLING,
+        EXPORT_STATUS_CANCELLED,
+        EXPORT_STATUS_INTERRUPTED,
         EXPORT_STATUS_DONE,
         EXPORT_STATUS_FAILED,
         EXPORT_STATUS_EXPIRED,
@@ -64,10 +75,11 @@ EXPORT_STATUSES = frozenset(
     }
 )
 
-MAX_EXPORT_DURATION_SECONDS = 3 * 60 * 60
-# Even one-second recorder files can cover the whole supported three hours.
-# This is a query bound, not the old 120-file product restriction.
-MAX_SOURCE_SEGMENTS = MAX_EXPORT_DURATION_SECONDS + 2
+MAX_EXPORT_DURATION_SECONDS = 24 * 60 * 60
+# Separate abuse/resource bound; admits a full day of one-second segments.
+MAX_SOURCE_SEGMENTS = 100_000
+EXPORT_SOURCE_BATCH = 512
+EXPORT_PREVIEW_DISPLAY_LIMIT = 256
 MAX_ESTIMATED_SOURCE_BYTES = None
 MAX_ACTIVE_JOBS_PER_USER = 3
 MAX_NOTE_LENGTH = 500
@@ -77,6 +89,8 @@ FUTURE_RANGE_TOLERANCE = timedelta(hours=24)
 GAP_TOLERANCE_SECONDS = 2
 ALLOWED_FORMAT_HINTS = frozenset({"mkv", "mp4"})
 GENERATION_TIMEOUT_SECONDS = 120
+EXPORT_PROGRESS_TIMEOUT_SECONDS = 180
+EXPORT_RENDER_BATCH = 128
 EXPORT_FREE_SPACE_RESERVE_BYTES = 256 * 1024 * 1024
 # ffmpeg -fs stops on a muxed packet, not an exact byte boundary.
 EXPORT_MUX_HEADROOM_BYTES = 256 * 1024
@@ -85,9 +99,9 @@ EXPORT_OUTPUT_DIR = "stage11_stage2_clips"
 EXPORT_TEMP_DIR = "stage11_stage2_tmp"
 EXPORT_MANIFEST_DIR = "stage11_stage3_manifests"
 LEGACY_RENDER_RECEIPT_VERSION = 2
-RENDER_RECEIPT_VERSION = 3
-# Up to 10,802 source rows, including bounded UTF-8 metadata.
-RENDER_RECEIPT_MAX_BYTES = 24 * 1024 * 1024
+SOURCE_SNAPSHOT_RECEIPT_VERSION = 3
+RENDER_RECEIPT_VERSION = 4
+RENDER_RECEIPT_MAX_BYTES = 128 * 1024 * 1024
 MIXED_VIDEO_ENCODE_RATE = 8_000_000
 MANIFEST_SCHEMA_VERSION = "1.0"
 MANIFEST_TYPE = "evidence_export_manifest"
@@ -152,6 +166,7 @@ _DIRECT_PROBE_TIMEOUT_SECONDS = 4
 _DIRECT_TAIL_PACKET_LIMIT = 4096
 _DIRECT_TAIL_TOLERANCE = 0.002  # Matroska millisecond presentation clock.
 _SINGLE_PASS_TRIM_MAX_SOURCES = 128
+_RENDER_CONTROL = ContextVar("archive_render_control", default=None)
 
 
 @dataclass(frozen=True)
@@ -159,6 +174,9 @@ class ExportPreflight:
     segments: list[RecordingSegment]
     estimated_source_bytes: int
     gap_warnings: list[dict[str, Any]]
+    recorded_seconds: float
+    episodes: list[dict[str, Any]]
+    gaps: list[dict[str, Any]]
 
 
 @dataclass(frozen=True)
@@ -196,7 +214,7 @@ class ExportRenderPlan:
 
     @property
     def duration_tolerance(self):
-        return max(OUTPUT_DURATION_TOLERANCE_SECONDS, 0.08 * len(self.parts))
+        return max(OUTPUT_DURATION_TOLERANCE_SECONDS, min(5.0, 0.08 * len(self.parts)))
 
 
 @dataclass(frozen=True)
@@ -272,11 +290,14 @@ def archive_export_generation_active(db: Session, export_id: str) -> bool:
 def _safe_public_message(error_code: str) -> str:
     messages = {
         "source_missing": "Source recording is unavailable",
-        "source_gap_detected": "Requested range is not fully covered by source recordings",
+        "source_gap_detected": "No exportable source segments found",
         "incompatible_segments": "Source segments are not compatible for safe generation",
         "generation_timeout": "Clip generation timed out",
         "generation_failed": "Clip generation failed",
+        "invalid_source_recording": "Source recording is damaged or could not be decoded",
+        "export_permission_revoked": "Export permission is no longer available",
         "insufficient_export_space": "Not enough free space to prepare the clip",
+        "package_no_output": "No camera clips could be prepared for this package",
         "output_validation_failed": "Generated clip validation failed",
         "expired_job": "Export job is expired",
         "invalid_job_status": "Export job status does not allow generation",
@@ -376,11 +397,66 @@ def _path_from_internal(internal_path: str | None) -> Path | None:
 
 def _run_media_tool(args: list[str], *, timeout: int = GENERATION_TIMEOUT_SECONDS, read_paths=(), output_file=None,
                     output_budget: int | None = None) -> subprocess.CompletedProcess:
+    monitor = _RENDER_CONTROL.get()
+    if monitor:
+        monitor.check()
+    render = args[0] == "ffmpeg" and output_file is not None
+    if render:
+        args = [args[0], "-nostdin", "-nostats", *args[1:]]
     argv, options = media_process(args, read_paths=read_paths, output_file=output_file)
     if output_budget is not None and sys.platform == "linux":
         # FFmpeg may write buffered packets past -fs. The kernel limits the
         # output inode independently of FFmpeg without affecting the API.
         argv = ["prlimit", f"--fsize={output_budget}:{output_budget}", "--core=0:0", "--", *argv]
+    if render and sys.platform == "linux":
+        argv = ["nice", "-n", "10", *argv]
+    if monitor or render:
+        # A long healthy copy/encode may exceed both the selected duration
+        # and a wall-clock timeout. Only a stalled writer is timed out.
+        with tempfile.TemporaryFile() as logs:
+            if sys.platform != "win32":
+                options = {**options, "start_new_session": True}
+            with subprocess.Popen(argv, **options, stdout=subprocess.PIPE if not render else subprocess.DEVNULL,
+                                  stderr=logs, stdin=subprocess.DEVNULL, text=True, errors="replace") as process:
+                try:
+                    last_size = 0
+                    last_progress = time.monotonic()
+                    next_disk_check = last_progress + 1
+                    while True:
+                        try:
+                            stdout, _ = process.communicate(timeout=0.5)
+                            break
+                        except subprocess.TimeoutExpired:
+                            if monitor:
+                                monitor.check()
+                            if render:
+                                now = time.monotonic()
+                                if output_budget is not None and now >= next_disk_check:
+                                    next_disk_check = now + 1
+                                    if shutil.disk_usage(output_file.parent).free < EXPORT_FREE_SPACE_RESERVE_BYTES:
+                                        raise RuntimeError("insufficient_export_space")
+                                size = output_file.stat().st_size if output_file.exists() else 0
+                                if size > last_size:
+                                    last_size, last_progress = size, time.monotonic()
+                            if time.monotonic() - last_progress >= (EXPORT_PROGRESS_TIMEOUT_SECONDS if render else timeout):
+                                raise subprocess.TimeoutExpired(args[0], timeout)
+                except BaseException:
+                    if process.poll() is None:
+                        try:
+                            if sys.platform == "win32":
+                                process.kill()
+                            else:
+                                os.killpg(process.pid, signal.SIGKILL)
+                        except ProcessLookupError:
+                            pass
+                    process.wait()
+                    raise
+            logs.seek(0, os.SEEK_END)
+            if logs.tell() > 64 * 1024:
+                logs.seek(-64 * 1024, os.SEEK_END)
+            else:
+                logs.seek(0)
+            return subprocess.CompletedProcess(args, process.returncode, stdout or "", logs.read().decode("utf-8", "replace"))
     return subprocess.run(
         argv, **options,
         check=False,
@@ -419,6 +495,7 @@ def _sha256_handle(handle: BinaryIO) -> str:
     digest = hashlib.sha256()
     handle.seek(0)
     for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+        _render_checkpoint()
         digest.update(chunk)
     handle.seek(0)
     return digest.hexdigest()
@@ -549,30 +626,21 @@ def clean_optional_text(value: str | None, *, max_length: int, field_name: str) 
     return text or None
 
 
-def finalized_export_segments_query(db: Session):
+def _finalized_inventory(db: Session):
     return db.query(RecordingSegment).filter(
         RecordingSegment.ownership == OWNERSHIP_KM_VMS,
         RecordingSegment.source == RECORDER_SOURCE,
         RecordingSegment.status == SEGMENT_STATUS_FINALIZED,
-        RecordingSegment.relative_path.isnot(None),
         RecordingSegment.deleted_at.is_(None),
-        or_(
-            RecordingSegment.integrity_status.is_(None),
-            ~RecordingSegment.integrity_status.in_(PROBLEM_INTEGRITY_STATUSES),
-        ),
     )
 
 
-def _gap_warnings(intervals: list[tuple[datetime, datetime]]) -> list[dict[str, Any]]:
-    warnings: list[dict[str, Any]] = []
-    previous_end: datetime | None = None
-    for start_dt, end_dt in sorted(intervals, key=lambda item: item[0]):
-        if previous_end is not None:
-            gap = int((start_dt - previous_end).total_seconds())
-            if gap > GAP_TOLERANCE_SECONDS:
-                warnings.append({"type": "source_gap", "gap_seconds": gap})
-        previous_end = max(previous_end or end_dt, end_dt)
-    return warnings[:20]
+def finalized_export_segments_query(db: Session):
+    return _finalized_inventory(db).filter(
+        RecordingSegment.relative_path.isnot(None),
+        or_(RecordingSegment.integrity_status.is_(None),
+            ~RecordingSegment.integrity_status.in_(PROBLEM_INTEGRITY_STATUSES)),
+    )
 
 
 def _coverage_plan(start: datetime, end: datetime, intervals: list[tuple[datetime, datetime]]) -> list[tuple[int, datetime, datetime]]:
@@ -593,13 +661,6 @@ def _checked_coverage_plan(job, intervals):
     parts = _coverage_plan(job.start_ts, job.end_ts, intervals)
     if not parts:
         raise ValueError("source_gap_detected")
-    tolerance = timedelta(seconds=GAP_TOLERANCE_SECONDS)
-    if parts[0][1] > job.start_ts + tolerance:
-        raise ValueError("source_gap_detected")
-    if parts[-1][2] < job.end_ts - tolerance:
-        raise ValueError("source_gap_detected")
-    if _gap_warnings([(start, end) for _, start, end in parts]):
-        raise ValueError("source_gap_detected")
     return parts
 
 
@@ -608,78 +669,122 @@ def _validate_full_coverage(job: ArchiveExportJob, intervals: list[tuple[datetim
     return []
 
 
-def preflight_source_segments(
-    db: Session,
-    *,
-    camera_id: int,
-    start_ts: datetime,
-    end_ts: datetime,
-) -> ExportPreflight:
+def _coverage_details(start, end, intervals, *, ctx=None):
+    """Intervals are disjoint, clipped to the request and in chronological order."""
+    episodes, gaps = [], []
+    cursor, offset = start, 0.0
+    def describe(left, right):
+        result = {"start_utc": _iso(left), "end_utc": _iso(right), "seconds": (right - left).total_seconds()}
+        if ctx is not None:
+            result.update(start_local=storage_utc_to_system(left, ctx).isoformat(),
+                          end_local=storage_utc_to_system(right, ctx).isoformat())
+        return result
+
+    for left, right in intervals:
+        if left > cursor:
+            gaps.append(describe(cursor, left))
+        length = (right - left).total_seconds()
+        if episodes and left == cursor:
+            episodes[-1].update(end_utc=_iso(right), seconds=offset + length - episodes[-1]["output_start_seconds"],
+                                output_end_seconds=offset + length)
+            if ctx is not None:
+                episodes[-1]["end_local"] = storage_utc_to_system(right, ctx).isoformat()
+        else:
+            episodes.append({**describe(left, right), "output_start_seconds": offset,
+                             "output_end_seconds": offset + length})
+        cursor, offset = right, offset + length
+    if cursor < end:
+        gaps.append(describe(cursor, end))
+    return offset, episodes, gaps
+
+
+def _source_id_batches(query, ids):
+    ordered = sorted(set(ids))
+    for index in range(0, len(ordered), EXPORT_SOURCE_BATCH):
+        yield from query.filter(RecordingSegment.id.in_(ordered[index:index + EXPORT_SOURCE_BATCH])).all()
+
+
+def _export_source_overlap(db: Session, start_ts: datetime, end_ts: datetime):
     overlap = indexed_segment_overlap(db, start_ts, end_ts)
     if overlap is None:
         segment_end = segment_end_sql(db)
         overlaps_start = (func.julianday(segment_end) > func.julianday(start_ts)
                           if db.get_bind().dialect.name == "sqlite" else segment_end > start_ts)
         overlap = and_(RecordingSegment.started_at < end_ts, overlaps_start)
+    return overlap
+
+
+def preflight_source_segments(
+    db: Session,
+    *,
+    camera_id: int,
+    start_ts: datetime,
+    end_ts: datetime,
+    check_files: bool = True,
+) -> ExportPreflight:
     candidates = (
-        finalized_export_segments_query(db)
-        .filter(RecordingSegment.camera_id == camera_id, overlap)
+        _finalized_inventory(db)
+        .filter(RecordingSegment.camera_id == camera_id, _export_source_overlap(db, start_ts, end_ts))
         .order_by(RecordingSegment.started_at.asc(), RecordingSegment.id.asc())
         .limit(MAX_SOURCE_SEGMENTS + 1)
-        .all()
+        .yield_per(EXPORT_SOURCE_BATCH)
     )
+    return _plan_export_segments(db, candidates, start_ts, end_ts, check_files=check_files)
 
+
+def _plan_export_segments(db, candidates, start_ts, end_ts, *, check_files):
     selected: list[RecordingSegment] = []
     intervals: list[tuple[datetime, datetime]] = []
-    for segment in candidates:
+    for count, segment in enumerate(candidates, 1):
+        if count > MAX_SOURCE_SEGMENTS:
+            raise _safe_error(413, "Too many source segments for export")
         interval = _segment_interval(segment)
         if not interval:
             continue
         segment_start, segment_end = interval
         if segment_end <= start_ts or segment_start >= end_ts:
             continue
+        if not segment.relative_path or segment.integrity_status in PROBLEM_INTEGRITY_STATUSES:
+            raise _safe_error(409, "Source recording file unavailable")
         selected.append(segment)
-        intervals.append((max(segment_start, start_ts), min(segment_end, end_ts)))
+        intervals.append((segment_start, segment_end))
 
     if not selected:
         raise _safe_error(404, "No exportable source segments found")
-    if len(selected) > MAX_SOURCE_SEGMENTS:
-        raise _safe_error(413, "Too many source segments for export")
     plan = _coverage_plan(start_ts, end_ts, intervals)
-    selected = [selected[index] for index, _, _ in plan]
-    intervals = [(start, end) for _, start, end in plan]
-
     estimated_bytes = 0
-    for segment in selected:
-        try:
-            file_path = resolve_segment_file_path(db, segment, require_exists=True)
-        except (FileNotFoundError, ValueError):
-            raise _safe_error(409, "Source recording file unavailable")
-        try:
-            file_size = int(Path(file_path).stat().st_size)
-        except OSError:
-            raise _safe_error(409, "Source recording file unavailable")
-        estimated_bytes += max(file_size, int(segment.size_bytes or 0))
+    for index, left, right in plan:
+        segment = selected[index]
+        file_size = int(segment.size_bytes or 0)
+        if check_files:
+            try:
+                info = resolve_segment_file_path(db, segment, require_exists=True).stat()
+                if not stat.S_ISREG(info.st_mode) or info.st_size <= 0:
+                    raise ValueError("not a recording file")
+                file_size = max(file_size, int(info.st_size))
+            except (OSError, ValueError):
+                raise _safe_error(409, "Source recording file unavailable") from None
+        whole = (intervals[index][1] - intervals[index][0]).total_seconds()
+        estimated_bytes += file_size if check_files else math.ceil(file_size * (right - left).total_seconds() / whole)
         if MAX_ESTIMATED_SOURCE_BYTES is not None and estimated_bytes > MAX_ESTIMATED_SOURCE_BYTES:
             raise _safe_error(413, "Estimated export source size is too large")
 
+    recorded, episodes, gaps = _coverage_details(start_ts, end_ts, ((left, right) for _, left, right in plan))
     return ExportPreflight(
-        segments=selected,
+        segments=[selected[index] for index, _, _ in plan],
         estimated_source_bytes=estimated_bytes,
-        gap_warnings=_gap_warnings(intervals),
+        gap_warnings=[{"type": "source_gap", "gap_seconds": item["seconds"]}
+                      for item in gaps if item["seconds"] > GAP_TOLERANCE_SECONDS][:20],
+        recorded_seconds=recorded, episodes=episodes, gaps=gaps,
     )
 
 
 def revalidate_job_sources(db: Session, job: ArchiveExportJob) -> list[ResolvedExportSegment]:
     ids = [int(value) for value in (job.source_segment_ids or []) if str(value).isdigit()]
-    if not ids:
+    if not ids or len(ids) > MAX_SOURCE_SEGMENTS:
         raise ValueError("source_missing")
-    rows = (
-        finalized_export_segments_query(db)
-        .filter(RecordingSegment.id.in_(ids), RecordingSegment.camera_id == job.camera_id)
-        .order_by(RecordingSegment.started_at.asc(), RecordingSegment.id.asc())
-        .all()
-    )
+    rows = sorted(_source_id_batches(finalized_export_segments_query(db).filter(
+        RecordingSegment.camera_id == job.camera_id), ids), key=lambda row: (row.started_at, row.id))
     if len(rows) != len(set(ids)):
         raise ValueError("source_missing")
 
@@ -687,6 +792,7 @@ def revalidate_job_sources(db: Session, job: ArchiveExportJob) -> list[ResolvedE
     intervals: list[tuple[datetime, datetime]] = []
     estimated_bytes = 0
     for segment in rows:
+        _render_checkpoint()
         interval = _segment_interval(segment)
         if not interval:
             raise ValueError("source_missing")
@@ -696,6 +802,8 @@ def revalidate_job_sources(db: Session, job: ArchiveExportJob) -> list[ResolvedE
         try:
             source_path = resolve_segment_file_path(db, segment, require_exists=True)
             info = source_path.stat()
+            if not stat.S_ISREG(info.st_mode) or not info.st_size:
+                raise ValueError("not a recording file")
         except (FileNotFoundError, ValueError, OSError) as exc:
             raise ValueError("source_missing") from exc
         estimated_bytes += max(info.st_size, int(segment.size_bytes or 0))
@@ -723,12 +831,12 @@ def validate_export_range(start_ts: datetime, end_ts: datetime, *, ctx=None) -> 
     end_dt = normalize_export_datetime(end_ts, "end_ts", ctx)
     if end_dt <= start_dt:
         raise _safe_error(422, "end_ts must be greater than start_ts")
-    duration = int((end_dt - start_dt).total_seconds())
+    duration = (end_dt - start_dt).total_seconds()
     if duration > MAX_EXPORT_DURATION_SECONDS:
         raise _safe_error(413, "Export range is too long")
     if start_dt > _utcnow_naive() + FUTURE_RANGE_TOLERANCE:
         raise _safe_error(422, "Export range is too far in the future")
-    return start_dt, end_dt, duration
+    return start_dt, end_dt, math.ceil(duration)
 
 
 def assert_active_job_limit(db: Session, actor: User) -> None:
@@ -736,12 +844,38 @@ def assert_active_job_limit(db: Session, actor: User) -> None:
         db.query(ArchiveExportJob)
         .filter(
             ArchiveExportJob.actor_user_id == getattr(actor, "id", None),
-            ArchiveExportJob.status.in_((EXPORT_STATUS_QUEUED, EXPORT_STATUS_RUNNING)),
+            ArchiveExportJob.status.in_((EXPORT_STATUS_QUEUED, EXPORT_STATUS_SCHEDULED,
+                                         EXPORT_STATUS_RUNNING, EXPORT_STATUS_RENDERING, EXPORT_STATUS_CANCELLING)),
         )
         .count()
     )
     if active_count >= MAX_ACTIVE_JOBS_PER_USER:
         raise _safe_error(429, "Too many active export jobs")
+
+
+def preview_archive_export(db, camera_id, start_ts, end_ts):
+    start, end, _ = validate_export_range(start_ts, end_ts, ctx=timezone_context(db))
+    if not db.query(Camera.id).filter_by(id=camera_id).first():
+        raise _safe_error(404, "Camera not found")
+    requested = (end - start).total_seconds()
+    try:
+        result = preflight_source_segments(db, camera_id=camera_id, start_ts=start, end_ts=end, check_files=False)
+    except HTTPException as error:
+        if error.status_code != 404:
+            raise
+        return {"recorded_seconds": 0, "requested_seconds": requested, "gap_seconds": requested}
+    try:
+        budget = _export_write_budget(_export_root())
+    except RuntimeError:
+        budget = 0
+    estimate = result.estimated_source_bytes or None
+    return {"recorded_seconds": result.recorded_seconds, "requested_seconds": requested,
+            "gap_seconds": requested - result.recorded_seconds, "episode_count": len(result.episodes),
+            "episodes": result.episodes[:EXPORT_PREVIEW_DISPLAY_LIMIT],
+            "gaps": result.gaps[:EXPORT_PREVIEW_DISPLAY_LIMIT],
+            "coverage_truncated": max(len(result.gaps), len(result.episodes)) > EXPORT_PREVIEW_DISPLAY_LIMIT,
+            "estimated_bytes": estimate, "free_bytes": budget, "can_start": budget > 0,
+            "estimate_exceeds_budget": estimate is not None and estimate > budget}
 
 
 def create_archive_export_job(
@@ -755,6 +889,8 @@ def create_archive_export_job(
     reason: str | None = None,
     note: str | None = None,
     format_hint: str | None = None,
+    background: bool = False,
+    request_id: uuid.UUID | None = None,
     request=None,
 ) -> ArchiveExportJob:
     start_dt, end_dt, duration = validate_export_range(start_ts, end_ts, ctx=timezone_context(db))
@@ -764,25 +900,39 @@ def create_archive_export_job(
     if hint and hint not in ALLOWED_FORMAT_HINTS:
         raise _safe_error(422, "Unsupported format_hint")
 
+    job_id = str(request_id or uuid.uuid4())
+    if background and db.get_bind().dialect.name == "postgresql":
+        # Serialize submissions by this account, including duplicate HTTP retries.
+        db.execute(text("SELECT pg_advisory_xact_lock(:namespace, :actor)"),
+                   {"namespace": 814218, "actor": actor.id})
+    existing = db.get(ArchiveExportJob, job_id) if request_id else None
+    if existing is not None:
+        if (existing.actor_user_id != actor.id or existing.camera_id != camera_id or existing.start_ts != start_dt
+                or existing.end_ts != end_dt or existing.title != title_text or existing.reason != reason_text):
+            raise _safe_error(409, "Export request identifier already used")
+        return existing
+
     camera = db.query(Camera).filter(Camera.id == int(camera_id)).first()
     if not camera:
         raise _safe_error(404, "Camera not found")
 
     # Opportunistic, bounded cleanup only on a requested operation. No timer,
     # no archive scan, and completed user clips are never expired by age.
-    cleanup_archive_export_artifacts(db, actor=actor, limit=10, request=request, audit_empty=False)
+    if not background:
+        cleanup_archive_export_artifacts(db, actor=actor, limit=10, request=request, audit_empty=False)
     assert_active_job_limit(db, actor)
-    preflight = preflight_source_segments(db, camera_id=camera.id, start_ts=start_dt, end_ts=end_dt)
+    preflight = preflight_source_segments(db, camera_id=camera.id, start_ts=start_dt, end_ts=end_dt,
+                                          check_files=not background)
     now = _utcnow_naive()
     job = ArchiveExportJob(
-        id=str(uuid.uuid4()),
+        id=job_id,
         actor_user_id=getattr(actor, "id", None),
         camera_id=camera.id,
         camera_label_snapshot=safe_camera_label(camera, preflight.segments[0].camera_name_snapshot),
         start_ts=start_dt,
         end_ts=end_dt,
         duration_seconds=duration,
-        status=EXPORT_STATUS_QUEUED,
+        status=EXPORT_STATUS_SCHEDULED if background else EXPORT_STATUS_QUEUED,
         progress_percent=0,
         title=title_text,
         reason=reason_text,
@@ -875,6 +1025,8 @@ def _concat_segments(
 ) -> None:
     lines = []
     for part in parts:
+        if "\n" in str(part) or "\r" in str(part):
+            raise RuntimeError("incompatible_segments")
         escaped = str(part).replace("'", "'\\''")
         lines.append(f"file '{escaped}'")
     payload = ("\n".join(lines) + "\n").encode("utf-8")
@@ -1036,7 +1188,7 @@ def _normalize_event_clip_part(source, target, clip_start, clip_end, *, size, ha
     duration = (clip_end - clip_start).total_seconds()
     width, height = size
     args = [
-        "ffmpeg", "-hide_banner", "-y", "-filter_threads", "1", "-threads", "2",
+        "ffmpeg", "-hide_banner", "-loglevel", "error", "-xerror", "-y", "-filter_threads", "1", "-threads", "2",
         "-ss", f"{offset:.6f}", "-i", str(source.path),
     ]
     if not has_audio and align_audio:
@@ -1175,6 +1327,7 @@ def _render_plan(sources, job):
 
 def _try_direct_concat(job, plan, clip_sources, output, concat_file, root):
     if (plan.normalize or len(clip_sources) < 2
+            or len(clip_sources) > EXPORT_RENDER_BATCH
             or not all(plan.inputs[source.path].direct_concat for source in clip_sources)):
         return None
     try:
@@ -1286,7 +1439,7 @@ def _render_receipt(job, sources, plan, size, duration, checksum):
     }
 
 
-def _verified_render_metadata(job, receipt_path, size, checksum):
+def _verified_render_metadata(job, receipt_path, size, checksum, *, coverage=None, ctx=None):
     if (not job.internal_checksum or receipt_path.is_symlink() or not receipt_path.is_file()
             or receipt_path.stat().st_size > RENDER_RECEIPT_MAX_BYTES):
         raise RuntimeError("output_validation_failed")
@@ -1295,7 +1448,8 @@ def _verified_render_metadata(job, receipt_path, size, checksum):
     if len(payload) > RENDER_RECEIPT_MAX_BYTES:
         raise RuntimeError("output_validation_failed")
     receipt = json.loads(payload)
-    if (not isinstance(receipt, dict) or receipt.get("version") not in (LEGACY_RENDER_RECEIPT_VERSION, RENDER_RECEIPT_VERSION)
+    if (not isinstance(receipt, dict) or receipt.get("version") not in (
+            LEGACY_RENDER_RECEIPT_VERSION, SOURCE_SNAPSHOT_RECEIPT_VERSION, RENDER_RECEIPT_VERSION)
             or receipt.get("job_id") != job.id or receipt.get("bytes") != size
             or receipt.get("sha256") != checksum):
         raise RuntimeError("output_validation_failed")
@@ -1306,6 +1460,7 @@ def _verified_render_metadata(job, receipt_path, size, checksum):
     previous = job.start_ts
     covered = 0.0
     used_ids = set()
+    intervals = [] if coverage is not None and receipt["version"] == RENDER_RECEIPT_VERSION else None
     for segment_id, left, right in parts:
         start, end = datetime.fromisoformat(left), datetime.fromisoformat(right)
         if segment_id not in allowed_ids or not previous <= start < end <= job.end_ts:
@@ -1313,6 +1468,8 @@ def _verified_render_metadata(job, receipt_path, size, checksum):
         covered += (end - start).total_seconds()
         previous = end
         used_ids.add(segment_id)
+        if intervals is not None:
+            intervals.append((start, end))
     if duration <= 0 or tolerance <= 0 or abs(duration - covered) > tolerance:
         raise RuntimeError("output_validation_failed")
     if receipt["version"] == LEGACY_RENDER_RECEIPT_VERSION:
@@ -1329,11 +1486,14 @@ def _verified_render_metadata(job, receipt_path, size, checksum):
     if (len(row_ids) != len(rows) or not used_ids <= row_ids <= allowed_ids or len(camera_ids) != 1
             or (job.camera_id is not None and job.camera_id not in camera_ids)):
         raise RuntimeError("output_validation_failed")
+    if intervals is not None:
+        coverage.update(_manifest_coverage(job, intervals, ctx))
     return duration, rows
 
 
 def _assert_sources_unchanged(sources: list[ResolvedExportSegment]) -> None:
     for source in sources:
+        _render_checkpoint()
         info = source.path.stat()
         if (info.st_size != source.source_size or info.st_mtime_ns != source.source_mtime_ns
                 or (source.source_version is not None and _file_version(info) != source.source_version)):
@@ -1341,9 +1501,7 @@ def _assert_sources_unchanged(sources: list[ResolvedExportSegment]) -> None:
 
 
 def _copy_timeout(size_bytes: int) -> int:
-    # Allow slow disks to copy large clips; a 12 GiB clip must not inherit the
-    # old two-minute limit. Keep a finite bound for a genuinely stuck process.
-    return min(MAX_EXPORT_DURATION_SECONDS, max(GENERATION_TIMEOUT_SECONDS, 60 + math.ceil(size_bytes / (4 * 1024 * 1024))))
+    return EXPORT_PROGRESS_TIMEOUT_SECONDS
 
 
 def _export_write_budget(root: Path) -> int:
@@ -1372,7 +1530,7 @@ def _check_written_media(result, path: Path, budget: int | None) -> None:
         raise RuntimeError("incompatible_segments")
 
 
-def _generation_required(job: ArchiveExportJob | None, resume_interrupted: bool) -> bool:
+def _generation_required(job: ArchiveExportJob | None, resume_interrupted: bool, background: bool = False) -> bool:
     if job is None:
         raise _safe_error(404, "Export job not found")
     existing_output = _path_from_internal(job.internal_output_path)
@@ -1382,7 +1540,7 @@ def _generation_required(job: ArchiveExportJob | None, resume_interrupted: bool)
         raise _safe_error(409, "Export job is expired")
     if job.status == EXPORT_STATUS_RUNNING and not resume_interrupted:
         raise _safe_error(409, "Export job is already generating")
-    if job.status not in {EXPORT_STATUS_QUEUED, EXPORT_STATUS_RUNNING}:
+    if job.status not in ({EXPORT_STATUS_SCHEDULED} if background else {EXPORT_STATUS_QUEUED, EXPORT_STATUS_RUNNING}):
         raise _safe_error(409, "Export job status does not allow generation")
     return True
 
@@ -1398,6 +1556,104 @@ def _reclaim_interrupted_parts(root: Path, temp_root: Path, job: ArchiveExportJo
             shutil.rmtree(stale)
 
 
+def _render_checkpoint(percent=None):
+    if monitor := _RENDER_CONTROL.get():
+        monitor.check(percent)
+
+
+def _concat_batched(parts, output, directory, root, *, consume=False):
+    paths = list(parts)
+    serial = 0
+    while True:
+        next_level = []
+        for start in range(0, len(paths), EXPORT_RENDER_BATCH):
+            chunk = paths[start:start + EXPORT_RENDER_BATCH]
+            serial += 1
+            target = output if len(paths) <= EXPORT_RENDER_BATCH else directory / f"batch_{serial}.mkv"
+            _concat_segments(chunk, target, directory / "bounded_concat.txt", output_budget=_export_write_budget(root))
+            if consume:
+                for source in chunk:
+                    source.unlink()
+            next_level.append(target)
+        if next_level == [output]:
+            return
+        paths, consume = next_level, True
+
+
+def _manifest_coverage(job, intervals, ctx):
+    recorded, episodes, gaps = _coverage_details(job.start_ts, job.end_ts, intervals, ctx=ctx)
+    return {"recorded_seconds": recorded, "episodes": episodes, "gaps": gaps,
+            "requested_start_local": storage_utc_to_system(job.start_ts, ctx).isoformat(),
+            "requested_end_local": storage_utc_to_system(job.end_ts, ctx).isoformat()}
+
+
+def _add_episode_chapters(staged, episodes, directory, root):
+    if len(episodes) < 2:
+        return
+    metadata, muxed = directory / "chapters.txt", directory / "chapters.mkv"
+    with metadata.open("w", encoding="utf-8", newline="\n") as handle:
+        handle.write(";FFMETADATA1\n")
+        for episode in episodes:
+            start = round(episode["output_start_seconds"] * 1000)
+            end = round(episode["output_end_seconds"] * 1000)
+            if end > start:
+                label = episode.get("start_local", episode["start_utc"])
+                handle.write(f"[CHAPTER]\nTIMEBASE=1/1000\nSTART={start}\nEND={end}\ntitle={label}\n")
+    budget = _export_write_budget(root)
+    result = _run_media_tool(["ffmpeg", "-hide_banner", "-loglevel", "error", "-xerror", "-y", "-i", str(staged),
+                              "-f", "ffmetadata", "-i", str(metadata), "-map", "0:v:0", "-map", "0:a?",
+                              "-map_chapters", "1", "-c", "copy", *_mux_size_option(budget), str(muxed)],
+                             read_paths=(staged, metadata), output_file=muxed, output_budget=budget)
+    _check_written_media(result, muxed, budget)
+    os.replace(muxed, staged)
+
+
+def _render_camera_clip(job, sources, plan, temp_dir, root, ctx):
+    """Produce a private validated MKV, independent of how it will be published."""
+    staged_output = _safe_child(temp_dir, "result.mkv")
+    concat_file = _safe_child(temp_dir, "concat.txt")
+    clip_sources = [sources[index] for index, _, _ in plan.parts]
+    _render_checkpoint(15)
+    validated = _try_direct_concat(job, plan, clip_sources, staged_output, concat_file, root)
+    if validated is None:
+        validated = _try_render_edge_cut(job, plan, clip_sources, staged_output, concat_file, root)
+    if validated is None:
+        part_paths = [temp_dir / f"part_{index:03d}.mkv" for index, _ in enumerate(plan.parts)]
+        if plan.normalize:
+            dimensions, audio = _probe_clip_inputs(clip_sources, limit_resolution=plan.mixed, inputs=plan.inputs)
+        for index, ((source_index, clip_start, clip_end), part_path) in enumerate(zip(plan.parts, part_paths)):
+            _render_checkpoint(15 + int(index * 70 / len(plan.parts)))
+            available = _export_write_budget(root)
+            source = sources[source_index]
+            if plan.normalize:
+                _normalize_event_clip_part(source, part_path, clip_start, clip_end, size=dimensions,
+                                            has_audio=audio[source.path], fixed_fps=plan.mixed,
+                                            align_audio=len(plan.parts) > 1, output_budget=available,
+                                            common_frame_rate=plan.common_frame_rate)
+            else:
+                _trim_segment(source=source, job=job, target=part_path, clip_start=clip_start, clip_end=clip_end,
+                              output_budget=available)
+        if len(part_paths) == 1:
+            os.replace(part_paths[0], staged_output)
+        else:
+            _concat_batched(part_paths, staged_output, temp_dir, root, consume=True)
+
+    _render_checkpoint(87)
+    coverage = _manifest_coverage(job, ((left, right) for _, left, right in plan.parts), ctx)
+    if len(coverage["episodes"]) > 1:
+        # A longer container duration must never conceal a truncated stream.
+        if validated is None:
+            _validate_output(job, staged_output, plan=plan)
+        _add_episode_chapters(staged_output, coverage["episodes"], temp_dir, root)
+        validated = None
+    if shutil.disk_usage(root).free < EXPORT_FREE_SPACE_RESERVE_BYTES:
+        raise RuntimeError("insufficient_export_space")
+    size, duration = validated if validated is not None else _validate_output(job, staged_output, plan=plan)
+    _assert_sources_unchanged(sources)
+    checksum = _sha256(staged_output)
+    return staged_output, size, duration, checksum, coverage
+
+
 def generate_archive_export_job(
     db: Session,
     *,
@@ -1405,6 +1661,7 @@ def generate_archive_export_job(
     actor: User,
     request=None,
     resume_interrupted: bool = False,
+    monitor=None,
 ) -> ArchiveExportJob:
     lock = _generation_lock(export_id)
     if not lock.acquire(blocking=False):
@@ -1412,7 +1669,7 @@ def generate_archive_export_job(
     with ExitStack() as leases:
         leases.callback(lock.release)
         job = db.get(ArchiveExportJob, export_id)
-        if not _generation_required(job, resume_interrupted):
+        if not _generation_required(job, resume_interrupted, monitor is not None):
             return job
 
         # No DB connections are held while waiting for a different render.
@@ -1422,22 +1679,44 @@ def generate_archive_export_job(
         leases.enter_context(_export_volume_write_lease(root))
         leases.enter_context(_generation_database_lease(db, export_id))
         job = db.get(ArchiveExportJob, export_id)
-        if not _generation_required(job, resume_interrupted):
+        if not _generation_required(job, resume_interrupted, monitor is not None):
             return job
+        if monitor is not None:
+            # Compare-and-set before expensive work. A queued cancel cannot
+            # be undone by this process, even on a separate API connection.
+            claimed = db.query(ArchiveExportJob).filter(ArchiveExportJob.id == export_id,
+                ArchiveExportJob.status == EXPORT_STATUS_SCHEDULED).update({
+                    ArchiveExportJob.status: EXPORT_STATUS_RENDERING, ArchiveExportJob.updated_at: _utcnow_naive(),
+                }, synchronize_session=False)
+            db.commit()
+            if not claimed:
+                return job
+            db.refresh(job)
+            leases.callback(_RENDER_CONTROL.reset, _RENDER_CONTROL.set(monitor))
+
+        if job.package_items is not None:
+            if monitor is None:
+                raise _safe_error(409, "Package export must run in the background queue")
+            from app.services.archive_export_packages import generate_export_package
+            return generate_export_package(db, job, actor, root)
 
         output_path: Path | None = None
         receipt_path: Path | None = None
         temp_dir: Path | None = None
+        manifest_path: Path | None = None
+        published = False
         try:
             temp_root = _safe_child(root, EXPORT_TEMP_DIR)
             if job.status == EXPORT_STATUS_RUNNING:
                 _reclaim_interrupted_parts(root, temp_root, job)
             _export_write_budget(root)
             sources = revalidate_job_sources(db, job)
+            _render_checkpoint(5)
             plan = _render_plan(sources, job)
             now = _utcnow_naive()
-            job.status = EXPORT_STATUS_RUNNING
-            job.progress_percent = 10
+            if monitor is None:
+                job.status = EXPORT_STATUS_RUNNING
+                job.progress_percent = 10
             job.error_code = None
             job.sanitized_error_message = None
             job.updated_at = now
@@ -1467,37 +1746,9 @@ def generate_archive_export_job(
             temp_dir.mkdir(parents=True, exist_ok=False)
             output_path = _v2_output_path(root, job.id)
             receipt_path = _render_receipt_path(job, output_path)
-            staged_output = _safe_child(temp_dir, "result.mkv")
-            concat_file = _safe_child(temp_dir, "concat.txt")
-            clip_sources = [sources[index] for index, _, _ in plan.parts]
-            validated = _try_direct_concat(job, plan, clip_sources, staged_output, concat_file, root)
-            if validated is None:
-                validated = _try_render_edge_cut(job, plan, clip_sources, staged_output, concat_file, root)
-            if validated is None:
-                part_paths = [_safe_child(temp_dir, f"part_{index:03d}.mkv") for index, _ in enumerate(plan.parts)]
-                if plan.normalize:
-                    dimensions, audio = _probe_clip_inputs(clip_sources, limit_resolution=plan.mixed, inputs=plan.inputs)
-                for (source_index, clip_start, clip_end), part_path in zip(plan.parts, part_paths):
-                    available = _export_write_budget(root)
-                    source = sources[source_index]
-                    if plan.normalize:
-                        _normalize_event_clip_part(source, part_path, clip_start, clip_end, size=dimensions,
-                                                    has_audio=audio[source.path], fixed_fps=plan.mixed,
-                                                    align_audio=len(plan.parts) > 1, output_budget=available,
-                                                    common_frame_rate=plan.common_frame_rate)
-                    else:
-                        _trim_segment(source=source, job=job, target=part_path, clip_start=clip_start, clip_end=clip_end,
-                                      output_budget=available)
-                if len(part_paths) == 1:
-                    os.replace(part_paths[0], staged_output)
-                else:
-                    _concat_segments(part_paths, staged_output, concat_file, output_budget=_export_write_budget(root))
-
-            if shutil.disk_usage(root).free < EXPORT_FREE_SPACE_RESERVE_BYTES:
-                raise RuntimeError("insufficient_export_space")
-            size, duration = validated if validated is not None else _validate_output(job, staged_output, plan=plan)
-            _assert_sources_unchanged(sources)
-            checksum = _sha256(staged_output)
+            ctx = timezone_context(db)
+            db.commit()
+            staged_output, size, duration, checksum, coverage = _render_camera_clip(job, sources, plan, temp_dir, root, ctx)
             with staged_output.open("rb") as staged:
                 os.fsync(staged.fileno())
             receipt = _render_receipt(job, sources, plan, size, duration, checksum)
@@ -1511,18 +1762,43 @@ def generate_archive_export_job(
                 handle.write(payload)
                 handle.flush()
                 os.fsync(handle.fileno())
+            temporary_manifest = None
+            if monitor is not None:
+                _render_checkpoint(96)
+                manifest, manifest_path = _build_manifest(db, job, actor, verified_metadata=(
+                    {"artifact_name": output_path.name, "container": "mkv", "size_bytes": size,
+                     "duration_seconds": duration, "sha256": checksum}, receipt["source_segments"]),
+                    coverage=coverage)
+                manifest_payload = _manifest_json_bytes(manifest)
+                if len(manifest_payload) > _export_write_budget(root):
+                    raise RuntimeError("insufficient_export_space")
+                manifest_path.parent.mkdir(parents=True, exist_ok=True)
+                temporary_manifest = temp_dir / "manifest.json"
+                with temporary_manifest.open("wb") as handle:
+                    handle.write(manifest_payload)
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                db.commit()
+                _render_checkpoint()
+                # This row lock ties a last-moment cancel to publication.
+                job = db.query(ArchiveExportJob).filter_by(id=export_id).populate_existing().with_for_update().one()
+                if job.status != EXPORT_STATUS_RENDERING:
+                    raise RuntimeError("export_cancelled")
             os.replace(temporary_receipt, receipt_path)
             os.replace(staged_output, output_path)
+            if temporary_manifest is not None:
+                os.replace(temporary_manifest, manifest_path)
             job.status = EXPORT_STATUS_DONE
             job.progress_percent = 100
             job.internal_output_path = _relative_to_export_root(output_path)
             job.internal_checksum = checksum
-            job.internal_manifest_path = None
+            job.internal_manifest_path = _relative_to_export_root(manifest_path) if temporary_manifest is not None else None
             job.error_code = None
             job.sanitized_error_message = None
             job.updated_at = _utcnow_naive()
             db.add(job)
             db.commit()
+            published = True
             db.refresh(job)
 
             create_event(
@@ -1552,6 +1828,13 @@ def generate_archive_export_job(
                 output_path.unlink(missing_ok=True)
             if receipt_path is not None:
                 receipt_path.unlink(missing_ok=True)
+            if monitor is not None:
+                db.rollback()
+                job = db.query(ArchiveExportJob).filter_by(id=export_id).populate_existing().with_for_update().one()
+                if job.status == EXPORT_STATUS_CANCELLING:
+                    job.status, job.progress_percent, job.updated_at = EXPORT_STATUS_CANCELLED, 0, _utcnow_naive()
+                    db.commit()
+                    return job
             job = _mark_failed(db, job, "generation_timeout")
             create_event(
                 db=db,
@@ -1569,8 +1852,14 @@ def generate_archive_export_job(
                 user_agent=request_user_agent(request),
             )
             return job
-        except (RuntimeError, ValueError, OSError) as exc:
+        except (RuntimeError, ValueError, OSError, HTTPException) as exc:
+            if published:
+                raise
             error_code = "insufficient_export_space" if isinstance(exc, OSError) and exc.errno == 28 else str(exc) or "generation_failed"
+            if error_code == "incompatible_segments" and monitor:
+                error_code = "invalid_source_recording"
+            if manifest_path is not None:
+                manifest_path.unlink(missing_ok=True)
             if error_code not in {
                 "source_missing",
                 "source_gap_detected",
@@ -1580,12 +1869,25 @@ def generate_archive_export_job(
                 "output_validation_failed",
                 "source_mutated",
                 "insufficient_export_space",
+                "invalid_source_recording",
+                "export_cancelled",
+                "export_interrupted",
             }:
                 error_code = "generation_failed"
             if output_path and output_path.exists():
                 output_path.unlink(missing_ok=True)
             if receipt_path is not None:
                 receipt_path.unlink(missing_ok=True)
+            if monitor is not None:
+                db.rollback()
+                job = db.query(ArchiveExportJob).filter_by(id=export_id).populate_existing().with_for_update().one()
+                if job.status == EXPORT_STATUS_CANCELLING:
+                    error_code = "export_cancelled"
+                if error_code in {"export_cancelled", "export_interrupted"}:
+                    job.status = EXPORT_STATUS_CANCELLED if error_code == "export_cancelled" else EXPORT_STATUS_INTERRUPTED
+                    job.progress_percent, job.updated_at = 0, _utcnow_naive()
+                    db.commit()
+                    return job
             job = _mark_failed(db, job, "output_validation_failed" if error_code == "source_mutated" else error_code)
             create_event(
                 db=db,
@@ -1635,18 +1937,22 @@ def _open_verified_output(job: ArchiveExportJob):
 
 
 def _manifest_output_metadata(
-    db: Session, job: ArchiveExportJob, verified: VerifiedArchiveOutput | None = None,
+    db: Session, job: ArchiveExportJob, verified: VerifiedArchiveOutput | None = None, *, coverage=None,
 ) -> tuple[Path, dict[str, Any], list[dict[str, Any]] | None]:
     if verified is None:
         with _open_verified_output(job) as (opened, _):
-            return _manifest_output_metadata(db, job, opened)
+            return _manifest_output_metadata(db, job, opened, coverage=coverage)
     output_path, checksum = verified.path, verified.checksum
     source_snapshot = None
     try:
         receipt_path = _render_receipt_path(job, output_path)
         if receipt_path is not None:
             size = verified.info.st_size
-            duration, source_snapshot = _verified_render_metadata(job, receipt_path, size, checksum)
+            if coverage is None:
+                duration, source_snapshot = _verified_render_metadata(job, receipt_path, size, checksum)
+            else:
+                duration, source_snapshot = _verified_render_metadata(job, receipt_path, size, checksum,
+                    coverage=coverage, ctx=timezone_context(db))
         else:
             # A published earlier rendition keeps its producer's contract.
             # The checksum/manifests still protect the original bytes.
@@ -1700,25 +2006,20 @@ def _manifest_segment_metadata(job: ArchiveExportJob, segment: RecordingSegment)
 
 def _source_manifest_rows(db: Session, job: ArchiveExportJob) -> list[dict[str, Any]]:
     ids = {int(value) for value in (job.source_segment_ids or []) if str(value).isdigit()}
-    rows = (
-        finalized_export_segments_query(db)
-        .filter(RecordingSegment.id.in_(ids), RecordingSegment.camera_id == job.camera_id)
-        .order_by(RecordingSegment.started_at.asc(), RecordingSegment.id.asc())
-        .all()
-    )
+    rows = list(_source_id_batches(finalized_export_segments_query(db).filter(RecordingSegment.camera_id == job.camera_id), ids))
     missing_ids = ids - {row.id for row in rows}
     if missing_ids:
         # Already-rendered legacy jobs had no source snapshot. Ordinary archive
         # removal retains the finalized row's metadata without keeping its file.
-        rows.extend(db.query(RecordingSegment).filter(
-            RecordingSegment.id.in_(missing_ids), RecordingSegment.camera_id == job.camera_id,
+        rows.extend(_source_id_batches(db.query(RecordingSegment).filter(
+            RecordingSegment.camera_id == job.camera_id,
             RecordingSegment.ownership == OWNERSHIP_KM_VMS, RecordingSegment.source == RECORDER_SOURCE,
             RecordingSegment.status == "deleted", RecordingSegment.deleted_at.is_not(None),
             RecordingSegment.finalized_at.is_not(None), RecordingSegment.deleted_at >= job.created_at,
-        ).all())
+        ), missing_ids))
         if len(rows) != len(ids):
             raise _safe_error(409, "source_metadata_unavailable")
-        rows.sort(key=lambda row: (row.started_at, row.id))
+    rows.sort(key=lambda row: (row.started_at, row.id))
     return [_manifest_segment_metadata(job, segment) for segment in rows]
 
 
@@ -1745,8 +2046,13 @@ def _audit_manifest_summary(db: Session, job: ArchiveExportJob) -> dict[str, Any
     return {"event_counts": counts, "references": references[:50]}
 
 
-def _build_manifest(db: Session, job: ArchiveExportJob, actor: User | None) -> tuple[dict[str, Any], Path]:
-    _output_path, output, source_snapshot = _manifest_output_metadata(db, job)
+def _build_manifest(db: Session, job: ArchiveExportJob, actor: User | None, *, verified_metadata=None,
+                    coverage=None) -> tuple[dict[str, Any], Path]:
+    if verified_metadata is None:
+        coverage = {}
+        _output_path, output, source_snapshot = _manifest_output_metadata(db, job, coverage=coverage)
+    else:
+        output, source_snapshot = verified_metadata
     source_segments = source_snapshot if source_snapshot is not None else _source_manifest_rows(db, job)
     actor_row = db.get(User, job.actor_user_id) if job.actor_user_id else None
     now = _utcnow_naive()
@@ -1767,14 +2073,14 @@ def _build_manifest(db: Session, job: ArchiveExportJob, actor: User | None) -> t
         },
         "export_job": {
             "id": job.id,
-            "status": job.status,
+            "status": EXPORT_STATUS_DONE,
             "title": _safe_text(job.title, max_length=MAX_TITLE_LENGTH),
             "reason": _safe_text(job.reason, max_length=MAX_NOTE_LENGTH),
             "requested_start_ts": _iso(job.start_ts),
             "requested_end_ts": _iso(job.end_ts),
             "duration_seconds": job.duration_seconds,
             "created_at": _iso(job.created_at),
-            "generated_at": _iso(job.updated_at),
+            "generated_at": _iso(now if verified_metadata is not None else job.updated_at),
             "manifest_created_at": _iso(now),
         },
         "integrity": {
@@ -1795,6 +2101,8 @@ def _build_manifest(db: Session, job: ArchiveExportJob, actor: User | None) -> t
         },
         "watermark": {"status": "not_embedded_stage3"},
     }
+    if coverage:
+        manifest["coverage"] = coverage
     return manifest, manifest_path
 
 
@@ -1802,15 +2110,19 @@ def _manifest_json_bytes(manifest: dict[str, Any]) -> bytes:
     text = json.dumps(manifest, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n"
     if _manifest_text_has_forbidden(text):
         raise _safe_error(409, "manifest_forbidden_content")
-    return text.encode("utf-8")
+    payload = text.encode("utf-8")
+    if len(payload) > RENDER_RECEIPT_MAX_BYTES:
+        raise _safe_error(409, "manifest_too_large")
+    return payload
 
 
 def _read_manifest_file(path: Path) -> dict[str, Any]:
     try:
-        data = path.read_bytes()
+        with path.open("rb") as handle:
+            data = handle.read(RENDER_RECEIPT_MAX_BYTES + 1)
     except OSError as exc:
         raise _safe_error(409, "manifest_missing") from exc
-    if data.startswith(b"\xef\xbb\xbf"):
+    if len(data) > RENDER_RECEIPT_MAX_BYTES or data.startswith(b"\xef\xbb\xbf"):
         raise _safe_error(409, "manifest_invalid")
     try:
         text = data.decode("utf-8")
@@ -1837,6 +2149,8 @@ def _create_archive_export_manifest(db: Session, *, export_id: str, actor: User,
     job = db.get(ArchiveExportJob, export_id)
     if not job:
         raise _safe_error(404, "Export job not found")
+    if job.package_items is not None:
+        return read_archive_export_manifest(db, export_id=export_id)
     manifest: dict[str, Any] | None = None
     try:
         manifest, manifest_path = _build_manifest(db, job, actor)
@@ -1904,6 +2218,10 @@ def read_archive_export_manifest(db: Session, *, export_id: str) -> dict[str, An
     job = db.get(ArchiveExportJob, export_id)
     if not job:
         raise _safe_error(404, "Export job not found")
+    if job.package_items is not None:
+        from app.services.archive_export_packages import read_verified_package_manifest
+        with _open_verified_output(job) as (verified, _):
+            return read_verified_package_manifest(job, verified)
     _output_path, output, _sources = _manifest_output_metadata(db, job)
     return _read_manifest_for_validated_output(job, output)
 
@@ -1932,13 +2250,19 @@ def prepare_archive_export_download(
     if not job:
         raise _safe_error(404, "Export job not found")
     with _open_verified_output(job) as (verified, stack):
-        _, output, _sources = _manifest_output_metadata(db, job, verified)
-        try:
-            _read_manifest_for_validated_output(job, output)
-        except HTTPException as exc:
-            if exc.status_code == 409 and exc.detail == "manifest_missing":
-                raise _safe_error(409, "manifest_not_ready") from exc
-            raise
+        if job.package_items is not None:
+            from app.services.archive_export_packages import read_verified_package_manifest
+            output = read_verified_package_manifest(job, verified)["output"]
+            media_type = "application/zip"
+        else:
+            _, output, _sources = _manifest_output_metadata(db, job, verified)
+            media_type = "video/x-matroska"
+            try:
+                _read_manifest_for_validated_output(job, output)
+            except HTTPException as exc:
+                if exc.status_code == 409 and exc.detail == "manifest_missing":
+                    raise _safe_error(409, "manifest_not_ready") from exc
+                raise
 
         filename = _safe_download_filename(job, output["container"] or "mkv", timezone_context(db))
         create_event(
@@ -1968,7 +2292,7 @@ def prepare_archive_export_download(
         except OSError as exc:
             raise _safe_error(409, "output_invalid") from exc
         stack.pop_all()  # The response owns this already validated descriptor.
-        return verified, filename, "video/x-matroska"
+        return verified, filename, media_type
 
 
 def prepare_archive_manifest_download(db: Session, *, export_id: str, actor: User, request=None) -> tuple[bytes, str]:
@@ -2005,7 +2329,8 @@ def cleanup_archive_export_artifacts(
         db.query(ArchiveExportJob)
         .filter(
             ArchiveExportJob.status != EXPORT_STATUS_DONE,
-            ArchiveExportJob.status != EXPORT_STATUS_DELETED,
+            ArchiveExportJob.status.notin_((EXPORT_STATUS_DELETED, EXPORT_STATUS_SCHEDULED,
+                                           EXPORT_STATUS_RENDERING, EXPORT_STATUS_CANCELLING)),
             or_(
                 ArchiveExportJob.status == EXPORT_STATUS_EXPIRED,
                 ArchiveExportJob.expires_at <= now,
@@ -2183,13 +2508,24 @@ def _display_output_duration(job: ArchiveExportJob, manifest_path: Path | None, 
     if not manifest_path or output_size is None:
         return None
     try:
+        return _cached_output_duration(manifest_path, _file_version(manifest_path.stat()), job.id,
+                                       job.internal_checksum, output_size)
+    except OSError:
+        return None
+
+
+@lru_cache(maxsize=256)
+def _cached_output_duration(manifest_path, version, job_id, checksum, output_size):
+    try:
         manifest = _read_manifest_file(manifest_path)
+        if _file_version(manifest_path.stat()) != version:
+            return None
         output = manifest.get("output") or {}
         if (manifest.get("schema_version") != MANIFEST_SCHEMA_VERSION
                 or manifest.get("manifest_type") != MANIFEST_TYPE
-                or (manifest.get("export_job") or {}).get("id") != job.id
+                or (manifest.get("export_job") or {}).get("id") != job_id
                 or output.get("size_bytes") != output_size
-                or not job.internal_checksum or output.get("sha256") != job.internal_checksum):
+                or not checksum or output.get("sha256") != checksum):
             return None
         duration = output.get("duration_seconds")
         if isinstance(duration, bool) or not isinstance(duration, (int, float)):
@@ -2216,9 +2552,9 @@ def serialize_archive_export_job(job: ArchiveExportJob, *, ctx=None) -> dict[str
     ready = bool(job.status == EXPORT_STATUS_DONE and output_exists)
     local_start = storage_utc_to_system(job.start_ts, ctx)
     local_end = storage_utc_to_system(job.end_ts, ctx)
-    return {
+    payload = {
         "id": job.id,
-        "status": job.status if job.status in EXPORT_STATUSES else EXPORT_STATUS_FAILED,
+        "status": public_export_status(job.status),
         "camera": {
             "id": job.camera_id,
             "label": job.camera_label_snapshot,
@@ -2248,5 +2584,17 @@ def serialize_archive_export_job(job: ArchiveExportJob, *, ctx=None) -> dict[str
         "filename": _safe_download_filename(job, output_container or "mkv", ctx) if ready else None,
         "output_container": output_container,
         "output_size_bytes": output_size,
-        "output_duration_seconds": _display_output_duration(job, manifest_path, output_size) if ready else None,
+        "output_duration_seconds": _display_output_duration(job, manifest_path, output_size) if ready and job.package_items is None else None,
     }
+    if job.package_items is not None:
+        from app.services.archive_export_packages import package_summary
+        payload["package"] = package_summary(job)
+    return payload
+
+
+def public_export_status(status):
+    if status == EXPORT_STATUS_SCHEDULED:
+        return EXPORT_STATUS_QUEUED
+    if status == EXPORT_STATUS_RENDERING:
+        return EXPORT_STATUS_RUNNING
+    return status if status in EXPORT_STATUSES else EXPORT_STATUS_FAILED

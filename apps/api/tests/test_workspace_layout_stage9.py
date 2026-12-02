@@ -24,6 +24,19 @@ def user(user_id: int, role: str):
     return SimpleNamespace(id=user_id, role=role, is_active=True)
 
 
+@pytest.mark.parametrize("workspace_key,mode", [("live", "grid-2"), ("chronology", "grid-3")])
+def test_fixed_grid_mode_is_persisted_without_a_layout_schema_change(workspace_key, mode):
+    with session_with_schema() as db:
+        owner = User(id=1, username="owner", password_hash="hash", role="owner", is_active=True)
+        db.add(owner)
+        db.commit()
+        put_workspace_layout(workspace_key, {"tiles": [], "layoutMode": mode}, db=db, current_user=owner)
+        put_workspace_layout(workspace_key, {"tiles": []}, db=db, current_user=owner)
+        restored = get_workspace_layout(workspace_key, db=db, current_user=owner)
+        assert restored["layout_version"] == 1
+        assert restored["layoutMode"] == mode
+
+
 def test_live_workspace_layout_is_sanitized_and_persisted_per_user():
     db = session_with_schema()
     owner = User(id=1, username="owner", password_hash="hash", role="owner", is_active=True)

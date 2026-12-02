@@ -42,10 +42,10 @@ def test_index_upgrade_keeps_exact_ranges_and_point_boundaries(pg_session):
     writing = add(0.3, duration=5, status="writing")
     tombstone = add(0.3, duration=5, deleted_at=start)
     db.commit()
-    outcome = execute_migration_plan(db)
+    outcome = execute_migration_plan(db, target_version=18)
     assert outcome["executed_migrations"] == [ARCHIVE_INTERVAL_INDEX_MIGRATION.migration_id]
     assert ARCHIVE_INTERVAL_INDEX_MIGRATION.verify(db)["archive_interval_index"] == "gist"
-    assert execute_migration_plan(db)["executed_migrations"] == []
+    assert execute_migration_plan(db, target_version=18)["executed_migrations"] == []
 
     def result(condition):
         return {row.id for row in _finalized_segments_query(db).filter(

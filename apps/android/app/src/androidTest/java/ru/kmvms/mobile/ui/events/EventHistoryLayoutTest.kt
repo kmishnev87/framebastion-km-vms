@@ -259,8 +259,18 @@ class EventHistoryLayoutTest {
         }
         server.start()
         val api = NasApi(ServerAddress.parse(server.url("/").toString())).apply { useSession("fixture") }
-        compose.setContent { KMVMSTheme { EventsScreen(api, false, true, {}, { error(it) }) } }
+        compose.setContent { KMVMSTheme { EventsScreen(api, true, true, {}, { error(it) }, canAcknowledge = true) } }
         compose.waitUntil(5_000) { compose.onAllNodesWithText("First camera").fetchSemanticsNodes().isNotEmpty() }
+        val toolbars = listOf(
+            listOf("events-unread-only", "events-alerts-tab", "events-refresh"),
+            listOf("events-photo-view", "events-read", "events-delete"),
+            listOf("event-photo-${event.id}", "event-live-${event.id}", "event-archive-${event.id}"),
+        )
+        val centers = toolbars.map { row -> row.map { tag ->
+            val bounds = compose.onNodeWithTag(tag).getUnclippedBoundsInRoot()
+            (bounds.left + (bounds.right - bounds.left) / 2).value
+        } }
+        for (column in 0..2) for (row in 1..2) assertEquals("action column $column", centers[0][column], centers[row][column], .75f)
         compose.onNodeWithTag("event-check-$another").performClick().assertIsOn()
         compose.runOnIdle { assertTrue(reads.isEmpty()) }
         compose.onNodeWithTag("event-photo-${event.id}").performClick()

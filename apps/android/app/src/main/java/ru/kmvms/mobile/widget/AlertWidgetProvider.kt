@@ -31,7 +31,7 @@ open class AlertWidgetProvider : AppWidgetProvider() {
             widgetIds(context).forEach { render(context, it) }
         }
         internal fun render(context: Context, id: Int) {
-            if (!ownedAlertWidget(context, id)) return
+            val variant = alertWidgetVariant(context, id) ?: return
             val language = AppLocales.selected(context)
             val localized = if (language.isNotEmpty()) AppLocales.localizedContext(context, language) else context
             val binding = AlertWidgetStore(context).binding(id)
@@ -43,7 +43,7 @@ open class AlertWidgetProvider : AppWidgetProvider() {
                 .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             val click = PendingIntent.getActivity(context, id, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-            val views = RemoteViews(context.packageName, R.layout.alert_widget_count).apply {
+            val views = RemoteViews(context.packageName, variant.layout).apply {
                 setTextViewText(R.id.alert_widget_server, profile?.name ?: localized.getString(R.string.widget_configure))
                 setContentDescription(R.id.alert_widget_settings, localized.getString(R.string.widget_open_for, profile?.name.orEmpty()))
                 setOnClickPendingIntent(R.id.alert_widget_settings, click)
@@ -91,18 +91,18 @@ open class AlertWidgetProvider : AppWidgetProvider() {
 
 internal object AlertWidgetPin {
     fun supported(context: Context) = AppWidgetManager.getInstance(context).isRequestPinAppWidgetSupported
-    fun request(context: Context, profileId: String): Boolean {
+    fun request(context: Context, profileId: String, variant: AlertWidgetVariant): Boolean {
         val vault = ProfileVault(context)
         val profile = vault.profiles().firstOrNull { it.id == profileId } ?: return false
         if (vault.signIn(profileId) == null) return false
         val manager = AppWidgetManager.getInstance(context)
         if (!manager.isRequestPinAppWidgetSupported) return false
-        val nonce = AlertWidgetStore(context).pending(AlertWidgetBinding(profile.id, profile.username))
+        val nonce = AlertWidgetStore(context).pending(AlertWidgetBinding(profile.id, profile.username), variant = variant)
         val callback = PendingIntent.getBroadcast(context, 0,
             Intent(context, AlertWidgetPinnedReceiver::class.java).setData(Uri.parse("kmvmswidget://pin/$nonce")),
             // Explicit private receiver + one-use nonce. The launcher must fill in the allocated widget ID.
             PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_MUTABLE)
-        return manager.requestPinAppWidget(alertWidgetComponent(context), null, callback)
+        return manager.requestPinAppWidget(variant.component(context), null, callback)
     }
 }
 
@@ -110,8 +110,8 @@ class AlertWidgetPinnedReceiver : android.content.BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.data?.scheme != "kmvmswidget" || intent.data?.host != "pin") return
         val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
-        if (!ownedAlertWidget(context, id)) return
-        val binding = AlertWidgetStore(context).consume(intent.data?.lastPathSegment.orEmpty()) ?: return
+        val variant = alertWidgetVariant(context, id) ?: return
+        val binding = AlertWidgetStore(context).consume(intent.data?.lastPathSegment.orEmpty(), variant = variant) ?: return
         if (!ProfileVault(context).profiles().any(binding::matches)) return
         AlertWidgetStore(context).bind(id, binding)
         AlertWidgetProvider.render(context, id)
@@ -121,3 +121,5 @@ class AlertWidgetPinnedReceiver : android.content.BroadcastReceiver() {
 
 /** Keep the original counter provider ID so an already pinned counter keeps its profile. */
 class AlertCountWidgetProvider : AlertWidgetProvider()
+class AlertCountTopCenterWidgetProvider : AlertWidgetProvider()
+class AlertCountTopEndWidgetProvider : AlertWidgetProvider()

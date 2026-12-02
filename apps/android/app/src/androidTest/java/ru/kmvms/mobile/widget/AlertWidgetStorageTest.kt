@@ -25,6 +25,10 @@ class AlertWidgetStorageTest {
         AlertWidgetPinnedReceiver().onReceive(context, callback)
         assertEquals(binding, store.consume(nonce, now + 1))
         assertNull(store.consume(nonce, now + 2))
+        val top = store.pending(binding, now, AlertWidgetVariant.TOP_END)
+        assertNull(store.consume(top, now + 1, AlertWidgetVariant.TOP_CENTER))
+        val centered = store.pending(binding, now, AlertWidgetVariant.TOP_CENTER)
+        assertEquals(binding, store.consume(centered, now + 1, AlertWidgetVariant.TOP_CENTER))
         val expired = store.pending(binding, now)
         assertNull(store.consume(expired, now + 86_400_001))
         val ownId = Int.MAX_VALUE - 10

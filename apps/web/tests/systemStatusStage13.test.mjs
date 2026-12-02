@@ -51,7 +51,8 @@ assert.equal(metaContext.meta({ domain: "cameras", severity: "error", problem_co
 assert.equal(metaContext.meta({ domain: "reconciliation", severity: "warning", problem_count: 1, affected_count: 7 }, translate), "systemStatus.affected:7");
 assert.equal(metaContext.meta({ ...liveRow, domain: "storage" }, translate), "systemStatus.domainOk:");
 assert.match(systemStatus, /domainMeta\(row, t, systemHealth\.runtimeStatus\?\.domains\?\.live\?\.summary\)/);
-assert.match(systemStatus, /useSystemHealthStatus\(currentUser, \{[^}]*problemLimit: Infinity/);
+assert.match(systemStatus, /useSystemHealthStatus\(currentUser, \{ overview: false \}\)/);
+assert.match(indicator, /problemLimit: overview \? undefined : Infinity/);
 
 for (const asset of [
   "public/assets/icons/dashboard/system-status-base.png",
@@ -107,7 +108,7 @@ assert.equal(indicator.includes("userCanReadRuntimeStatus(currentUser)"), true);
 assert.equal(indicator.includes("setInterval(loadStatus, REFRESH_MS)"), true);
 assert.equal(indicator.includes("system-status-base.png"), true);
 assert.equal(indicator.includes("system-status-alert.png"), true);
-assert.equal(css.includes("@keyframes systemHealthPulse"), true);
+assert.equal(css.includes("@keyframes systemHealthPulse"), false);
 assert.equal(css.includes(".systemHealthNavItem.attention"), true);
 
 assert.equal(api.includes("canUserAccessRoute(user, href)"), true);

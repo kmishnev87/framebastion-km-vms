@@ -49,6 +49,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.media3.common.util.UnstableApi
 import ru.kmvms.mobile.BuildConfig
@@ -60,6 +63,10 @@ import ru.kmvms.mobile.data.ApiProblem
 import ru.kmvms.mobile.data.ServerProfile
 import ru.kmvms.mobile.ui.live.LiveScreen
 import ru.kmvms.mobile.ui.archive.RecordingsScreen
+import ru.kmvms.mobile.ui.archive.LocalClipNotices
+import ru.kmvms.mobile.archive.ArchiveApi
+import ru.kmvms.mobile.archive.ClipActivity
+import ru.kmvms.mobile.archive.ClipNotices
 import ru.kmvms.mobile.ui.chronology.ChronologyScreen
 import ru.kmvms.mobile.ui.events.EventsScreen
 import ru.kmvms.mobile.ui.events.PushSetupOffer
@@ -105,8 +112,18 @@ enum class Section(val label: Int, val image: Int?, val permission: String?) {
     val snackbars = remember { SnackbarHostState() }
     val uiScope = rememberCoroutineScope()
     val screenState = rememberSaveableStateHolder()
+    val activeProfile = state.active?.id
+    val activeUser = state.user?.takeIf { it.can("export_recordings") }?.id
+    val clipContext = LocalContext.current.applicationContext
+    val clipApi = model.api()
+    val clipLifecycle = LocalLifecycleOwner.current.lifecycle
+    val clipNotices = remember(activeProfile, activeUser) {
+        if (activeProfile != null && activeUser != null) ClipNotices(clipContext, activeProfile, activeUser) else null
+    }
+    var focusedClip by rememberSaveable(activeProfile, activeUser) { mutableStateOf<String?>(null) }
     val routeRequest = videoRequest?.forSection(section)
     fun navigate(target: Section, request: MobileVideoRequest? = null) {
+        focusedClip = null
         val next = request?.forSection(target)
         if (routeRequest != null && routeRequest.key != next?.key) {
             screenState.removeState(videoScreenStateKey(state.active?.id, section, routeRequest))
@@ -122,6 +139,26 @@ enum class Section(val label: Int, val image: Int?, val permission: String?) {
     val configuration=LocalConfiguration.current
     val compactNavigation=configuration.screenWidthDp>configuration.screenHeightDp&&configuration.screenHeightDp<500
     val navigationVisible=!state.showConnection&&state.user!=null&&!immersive
+    LaunchedEffect(clipNotices, clipApi, clipLifecycle, state.showConnection) {
+        if (clipNotices != null && clipApi != null && !state.showConnection) {
+            clipLifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { clipNotices.watch(ArchiveApi(clipApi)) }
+        }
+    }
+    val clipActivities = clipNotices?.activity?.collectAsStateWithLifecycle()?.value.orEmpty()
+    val readyArchive = clipActivities.firstOrNull(ClipActivity::ready)
+    val readyClip = readyArchive?.id
+    val readyText = stringResource(if(readyArchive?.isPackage==true)R.string.clip_package_ready else R.string.clip_ready_to_download)
+    val openText = stringResource(if(readyArchive?.isPackage==true)R.string.clip_package_open else R.string.clip_open_ready)
+    LaunchedEffect(readyClip, clipNotices, clipLifecycle, immersive, state.showConnection) {
+        if (readyClip == null || clipNotices == null || immersive || state.showConnection) return@LaunchedEffect
+        clipLifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            if (snackbars.showSnackbar(readyText, openText, withDismissAction = true, duration = SnackbarDuration.Indefinite) == SnackbarResult.ActionPerformed) {
+                navigate(Section.RECORDINGS)
+                focusedClip = readyClip
+            }
+            clipNotices.dismiss(readyClip)
+        }
+    }
     val problemText = state.problem?.let { stringResource(problemResource(it)) }
     val notification by NotificationNavigation.pending.collectAsStateWithLifecycle()
     val pushContext = LocalContext.current
@@ -187,7 +224,7 @@ enum class Section(val label: Int, val image: Int?, val permission: String?) {
     LaunchedEffect(allowed, state.user?.id) { if (state.user != null && section !in allowed) navigate(Section.HOME) }
     BackHandler(enabled = state.showConnection && state.profiles.isNotEmpty()) { model.cancelConnection() }
     BackHandler(enabled = !state.showConnection && section != Section.HOME) { navigate(parentSection(section)) }
-    KMVMSTheme {
+    CompositionLocalProvider(LocalClipNotices provides clipNotices) { KMVMSTheme {
         Scaffold(modifier = Modifier.semantics { testTagsAsResourceId = true }, containerColor = PageBackground,
             snackbarHost = { SnackbarHost(snackbars) }, bottomBar = {
                 if(navigationVisible&&compactNavigation)Surface(color=Color.White,modifier=Modifier.fillMaxWidth().navigationBarsPadding()){
@@ -235,9 +272,9 @@ enum class Section(val label: Int, val image: Int?, val permission: String?) {
                     }
                     section == Section.RECORDINGS -> model.api()?.let { api -> RecordingsScreen(api,
                         state.user?.can("export_recordings") == true, state.user?.can("delete_recordings") == true, { immersive=it },
-                        { text -> uiScope.launch { snackbars.showSnackbar(text) } }) }
+                        { text -> uiScope.launch { snackbars.showSnackbar(text) } }, focusedClip = focusedClip, clearFocus = { focusedClip = null }) }
                     section == Section.CHRONOLOGY -> model.api()?.let { api -> ChronologyScreen(api, state.cameras, { immersive = it },
-                        { text -> uiScope.launch { snackbars.showSnackbar(text) } }, initial = routeRequest) }
+                        { text -> uiScope.launch { snackbars.showSnackbar(text) } }, initial = routeRequest, canExport = activeUser != null) }
                     section == Section.EVENTS -> model.api()?.let { api -> EventsScreen(api, state.user?.can("manage_cameras") == true,
                         state.user?.can("view_timeline") == true, ::openVideo,
                         { text -> uiScope.launch { snackbars.showSnackbar(text) } }, profileId = state.active?.id,
@@ -287,7 +324,7 @@ enum class Section(val label: Int, val image: Int?, val permission: String?) {
             text = { Text(stringResource(R.string.remove_connection_confirmation)) },
             confirmButton = { TextButton(onClick = { removeConfirmation = null; model.removeProfile(profile) }) { Text(stringResource(R.string.remove)) } },
             dismissButton = { TextButton(onClick = { removeConfirmation = null }) { Text(stringResource(R.string.cancel)) } }) }
-    }
+    } }
 }
 
 @Composable private fun ConnectionScreen(state: MobileState, connect: (String, String, String, String) -> Unit, cancel: () -> Unit) {

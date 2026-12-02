@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { apiFetch, getAuthToken } from "./api";
 import { useAuthSession } from "./useAuthSession";
-import { downloadArchiveManifest, normalizeArchiveExportError, runArchiveExportWorkflow, saveBlobDownload, startArchiveExportDownload } from "./archiveExports";
+import { archiveExportStatusMessage, downloadArchiveManifest, normalizeArchiveExportError, runArchiveExportWorkflow, saveBlobDownload, startArchiveExportDownload } from "./archiveExports";
+import { activeClipStatuses, activitySnapshot, archiveRequestId, changeClipNotice } from "./archiveExportActivity";
 
 export default function useArchiveExport() {
   const session = useAuthSession();
@@ -21,6 +22,7 @@ export default function useArchiveExport() {
   recentRef.current = recent;
   const activeRef = useRef(null);
   const selectionRef = useRef("");
+  const submissionRef = useRef(null);
   const jobRef = useRef(null);
   const ownerRef = useRef({ session, generation: 0, mounted: true });
   const operationsRef = useRef(new Set());
@@ -32,6 +34,7 @@ export default function useArchiveExport() {
     for (const controller of operationsRef.current) controller.abort();
     operationsRef.current.clear(); activeRef.current = null;
     selectionRef.current = ""; jobRef.current = null;
+    submissionRef.current = null;
     setJob(null); setStatus(""); setPhase("idle"); setBusy(false); setTransferBusy(false);
     recentRequestRef.current += 1;
     setRecent([]); setRecentTotal(0); setDeleteBusy(false); setRecentState("loading");
@@ -40,6 +43,27 @@ export default function useArchiveExport() {
       for (const controller of operationsRef.current) controller.abort();
       operationsRef.current.clear(); activeRef.current = null;
     };
+  }, [session]);
+
+  useEffect(() => {
+    const update = event => {
+      if (!ownsSession()) return;
+      const byId = new Map(event.detail.map(item => [item.id, item]));
+      const updateRow = row => {
+        const fresh = byId.get(row.id);
+        return fresh && (fresh.status !== row.status || fresh.progress_percent !== row.progress_percent)
+          ? { ...row, ...fresh, can_cancel: ["queued", "running"].includes(fresh.status) && row.can_cancel,
+              can_retry: ["interrupted", "failed", "cancelled"].includes(fresh.status) || (fresh.status === "queued" && row.can_retry) } : row;
+      };
+      setRecent(previous => previous.map(updateRow));
+      if (jobRef.current && byId.has(jobRef.current.id)) {
+        const current = jobRef.current;
+        if (activeClipStatuses.has(current.status) && !activeClipStatuses.has(byId.get(current.id).status)) selectReady(current.id, { refresh: true });
+        else setJob(updateRow(current));
+      }
+    };
+    window.addEventListener(activitySnapshot, update);
+    return () => window.removeEventListener(activitySnapshot, update);
   }, [session]);
 
   function ownsSession() {
@@ -63,7 +87,7 @@ export default function useArchiveExport() {
     const offset = append ? recentRef.current.length : 0;
     setRecentState("loading");
     try {
-      const result = await apiFetch(`/archive/exports?saved_only=true&limit=20&offset=${offset}`, { signal: operation.signal });
+      const result = await apiFetch(`/archive/exports?saved_only=true&limit=20&offset=${offset}&include_packages=true`, { signal: operation.signal });
       if (!operation.isCurrent() || requestId !== recentRequestRef.current) return;
       setRecent((previous) => append ? [...previous, ...(result?.items || []).filter((item) => !previous.some((old) => old.id === item.id))] : result?.items || []);
       setRecentTotal(Number(result?.total || 0));
@@ -96,6 +120,26 @@ export default function useArchiveExport() {
     setBusy(true);
     setPhase("preparing");
     try {
+      let accepted;
+      if (!resumeId) {
+        const requestId = submissionRef.current?.key === key ? submissionRef.current.id : archiveRequestId();
+        submissionRef.current = { key, id: requestId };
+        changeClipNotice(requestId);
+        try {
+          const packageExport = Array.isArray(payload.camera_ids) && payload.camera_ids.length > 1;
+          accepted = await apiFetch(packageExport ? "/archive/exports/package" : "/archive/exports", { method: "POST", signal: operation.signal,
+            headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...payload, request_id: requestId, ...(!packageExport && { background: true }) }) });
+        } catch (error) {
+          if (error?.status >= 400 && error.status < 500) changeClipNotice(requestId, false);
+          throw error;
+        }
+        if (!operation.isCurrent()) return null;
+        jobRef.current = accepted; setJob(accepted);
+        setStatus(archiveExportStatusMessage(accepted.status)); setPhase("submitted");
+        submissionRef.current = null;
+        void loadRecent();
+        return { job: accepted };
+      }
       const result = await runArchiveExportWorkflow(payload, {
         signal: controller.signal,
         isCurrent: operation.isCurrent,
@@ -151,20 +195,55 @@ export default function useArchiveExport() {
     } finally { operation.finish(); if (operation.isCurrent()) setTransferBusy(false); }
   }
 
-  function selectReady(id) {
+  async function selectReady(id, { refresh = false } = {}) {
     if (!ownsSession()) return;
     if (!id && !busy && !deleteBusy) {
       selectionRef.current = ""; jobRef.current = null;
       setJob(null); setStatus(""); setPhase("idle");
       return;
     }
-    const selected = recent.find((item) => item.id === id);
-    if (!selected || busy) return;
-    selectionRef.current = "";
-    jobRef.current = selected;
-    setJob(selected);
-    setPhase(selected.download_ready ? "ready" : "waiting_stopped");
-    setStatus(selected.download_ready ? "Готовый клип выбран. Повторная подготовка не требуется." : "Сохранённая подготовка выбрана. Нажмите «Продолжить подготовку», чтобы проверить или завершить тот же клип.");
+    const cached = recentRef.current.find((item) => item.id === id);
+    const selection = selectionRef.current = `job:${id}`;
+    function show(item) {
+      if (selectionRef.current !== selection) return;
+      jobRef.current = item; setJob(item);
+      setPhase(item?.download_ready ? "ready" : "selected");
+      setStatus(item?.error_message ? normalizeArchiveExportError(item.error_message) : "");
+    }
+    if (cached && !refresh) { show(cached); return; }
+    if (!refresh) show(null);
+    const operation = beginOperation();
+    if (!operation) return;
+    try {
+      const item = await apiFetch(`/archive/exports/${encodeURIComponent(id)}`, { signal: operation.signal });
+      if (operation.isCurrent() && selectionRef.current === selection) {
+        show(item);
+        setRecent(previous => previous.map(row => row.id === id ? item : row));
+      }
+    } catch (error) {
+      if (operation.isCurrent() && selectionRef.current === selection) { setPhase("error"); setStatus(normalizeArchiveExportError(error.message)); }
+    } finally { operation.finish(); }
+  }
+
+  async function queueAction(action) {
+    const id = jobRef.current?.id;
+    if (!id || activeRef.current) return;
+    const operation = beginOperation();
+    if (!operation) return;
+    activeRef.current = operation.controller; setBusy(true);
+    try {
+      const updated = await apiFetch(`/archive/exports/${encodeURIComponent(id)}/${action}`, { method: "POST", signal: operation.signal });
+      if (!operation.isCurrent()) return;
+      if (action === "retry" || updated.status === "cancelling") changeClipNotice(id);
+      else changeClipNotice(id, false);
+      if (jobRef.current?.id === id) { setJob(updated); setStatus(""); setPhase("selected"); }
+      setRecent(list => list.map(row => row.id === id ? updated : row));
+    } catch (error) {
+      if (operation.isCurrent()) { setStatus(normalizeArchiveExportError(error.message)); setPhase("error"); void selectReady(id, { refresh: true }); }
+    } finally {
+      operation.finish();
+      if (activeRef.current === operation.controller) { activeRef.current = null; if (operation.isCurrent()) setBusy(false); }
+    }
   }
 
   async function remove(exportId) {
@@ -175,6 +254,7 @@ export default function useArchiveExport() {
     try {
       await apiFetch(`/archive/exports/${encodeURIComponent(exportId)}?confirm=true`, { method: "DELETE", signal: operation.signal });
       if (!operation.isCurrent()) return false;
+      changeClipNotice(exportId, false);
       recentRequestRef.current += 1;
       if (jobRef.current?.id === exportId) {
         selectionRef.current = ""; jobRef.current = null;
@@ -190,6 +270,6 @@ export default function useArchiveExport() {
     } finally { operation.finish(); if (operation.isCurrent()) setDeleteBusy(false); }
   }
 
-  return { job, status, phase, busy, transferBusy, deleteBusy, recent, recentState, recentTotal, prepare, stopWaiting, loadRecent, download, selectReady, remove,
+  return { job, status, phase, busy, transferBusy, deleteBusy, recent, recentState, recentTotal, prepare, stopWaiting, loadRecent, download, selectReady, remove, queueAction,
            resume: () => jobRef.current?.id ? prepare({}, { resumeId: jobRef.current.id }) : null };
 }

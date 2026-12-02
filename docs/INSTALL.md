@@ -23,11 +23,11 @@ A GPU and `/dev/dri` are **not required**. The shared installer/update/restart l
 
 ## 1. Install a published release
 
-The following commands select **[1.0.22](https://github.com/kmishnev87/framebastion-km-vms/releases/tag/v1.0.22)** explicitly. Run them in a writable directory in the NAS/server terminal or over SSH:
+The following commands select **[1.0.23](https://github.com/kmishnev87/framebastion-km-vms/releases/tag/v1.0.23)** explicitly. Run them in a writable directory in the NAS/server terminal or over SSH:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/kmishnev87/framebastion-km-vms/v1.0.22/scripts/install.sh -o km-vms-install.sh
-sh km-vms-install.sh --branch v1.0.22
+curl -fsSL https://raw.githubusercontent.com/kmishnev87/framebastion-km-vms/v1.0.23/scripts/install.sh -o km-vms-install.sh
+sh km-vms-install.sh --branch v1.0.23
 ```
 
 The first command downloads the installer. You can inspect it before running the second command.
@@ -37,13 +37,13 @@ The interactive default is `$HOME/km-vms` for application files/data and port `8
 To choose your NAS's persistent application directory, replace `/path/to/km-vms` below with your own unused directory:
 
 ```sh
-sh km-vms-install.sh --branch v1.0.22 --app-dir /path/to/km-vms
+sh km-vms-install.sh --branch v1.0.23 --app-dir /path/to/km-vms
 ```
 
 For unattended installation, both an explicit directory and confirmation flag are required:
 
 ```sh
-sh km-vms-install.sh --branch v1.0.22 --app-dir /path/to/km-vms --yes
+sh km-vms-install.sh --branch v1.0.23 --app-dir /path/to/km-vms --yes
 ```
 
 Optional flags:
@@ -68,7 +68,7 @@ The public repository does not require a GitHub token. Git clone is not part of 
 
 ## 2. Let the installer prepare the services
 
-The installer downloads the selected release, prepares Docker services, generates initial configuration and secrets, and starts setup mode. For a release that declares ready images, it verifies `km-vms-images.json` against the annotated tag, selects the entry for the Docker host, and downloads the matching images from GitHub Container Registry. One release can list both `linux/amd64` and `linux/arm64`; there is no separate installer for Intel and AMD. Check the manifest if a host platform is not listed. The NAS does not build the application images or contact PyPI for a ready-image release. The `v1.0.22` example uses this ready-image path. `--source-dir` is the separate developer/testing path.
+The installer downloads the selected release, prepares Docker services, generates initial configuration and secrets, and starts setup mode. For a release that declares ready images, it verifies `km-vms-images.json` against the annotated tag, selects the entry for the Docker host, and downloads the matching images from GitHub Container Registry. One release can list both `linux/amd64` and `linux/arm64`; there is no separate installer for Intel and AMD. Check the manifest if a host platform is not listed. The NAS does not build the application images or contact PyPI for a ready-image release. The `v1.0.23` example uses this ready-image path. `--source-dir` is the separate developer/testing path.
 
 It refuses dangerous application paths and unsuitable pre-existing directories. It does not install Docker, erase unrelated directories, or create a default administrator account.
 
@@ -116,6 +116,8 @@ In **Storage → Configure cameras**, edit the archive folder, segment duration,
 ### Archive time
 
 KM VMS indexes all recordings, exports, and their links to events in UTC. The browser and Android display the time in the KM VMS system timezone. A calendar-day filter and the retention cutoff use midnight in that same timezone. Original video filenames show the local start time and its numeric UTC offset at the time of recording; changing the system timezone does not rename existing files or shift their position in the archive.
+
+In **Chronology → Create clip**, select a camera or several cameras from the current workspace. After setting the start, the form shows the latest end time (24 elapsed hours). The web calendar disables dates and times outside the range, and a later end typed manually is set to the limit. The preview shows which cameras have video for the selected period. A single clip is an MKV; a multi-camera job saves a ZIP with one MKV per available camera and a manifest. You can close the window while the NAS works and download from **Saved clips** when it finishes. Android saves the ZIP to **Downloads**.
 
 The engineering transition from the former mixed-clock archive requires a clean recording archive. Do not run the new reader and retention rules over unconverted old media metadata. Use the verified recording removal workflow for the approved legacy videos before deploying; do not clear the database, events, event photos, or storage configuration.
 
@@ -188,7 +190,7 @@ Calls temporarily use the low-latency video path and preserve the saved sound/PT
 
 KM VMS verifies a new call password before saving it. Rejected sign-ins allow another attempt; network failures do not erase credentials. Calls temporarily enable listening, respect manual speaker mute and restore the previous listening preference on hang-up.
 
-1. Download **km-vms-android-0.8.29.apk** from the [signed Android 0.8.29 asset](https://github.com/kmishnev87/framebastion-km-vms/releases/download/android-v0.8.29/km-vms-android-0.8.29.apk), or open **Settings → Download APK** in the NAS web interface. The web interface lists the APK bundled with that NAS release; the standalone Android release may be newer.
+1. Download **km-vms-android-0.9.0.apk** from the [signed Android 0.9.0 asset](https://github.com/kmishnev87/framebastion-km-vms/releases/download/android-v0.9.0/km-vms-android-0.9.0.apk), or open **Settings → Download APK** in the NAS web interface. The web interface lists the APK bundled with that NAS release; the standalone Android release may be newer.
 2. Install it on Android **8.0 or later**, allowing installation from the selected source when Android asks.
 3. Add the NAS address (a local **IP:port** is sufficient) and sign in with its existing account. Saved server profiles and sessions are separate; no new NAS administrator or camera account is created.
 4. Both HTTP and HTTPS work. HTTP requires confirmation of its unencrypted connection; HTTPS retains normal certificate and hostname verification. Installing the APK does not obtain a certificate, change the NAS site or configure remote access.
@@ -214,7 +216,7 @@ The private journal is capped at 5 MiB and seven days; a report includes the lat
 
 Updates to a release that ships ready images download and verify them before switching over. If that preparation fails, the existing release keeps running. No port, account, archive path, or storage setting needs to be changed to use ready images.
 
-Prefer **Settings → Maintenance** in the web app or **NAS update** in Android's server settings (Android 0.8.28 or later). FrameBastion 1.0.21 can update to 1.0.22 without a separate manual backup prerequisite. The update workflow checks the candidate, prepares it, and verifies activation. Managed database checks and rollback remain in place. Android 0.8.29 continues checking an active operation while the update screen is open, including through a short restart or connection failure. A reported failure is not a completed update; inspect the provided status/diagnostics before retrying.
+Prefer **Settings → Maintenance** in the web app or **NAS update** in Android's server settings (Android 0.8.28 or later). FrameBastion 1.0.22 can update to 1.0.23 without a separate manual backup prerequisite. The update workflow checks the candidate, prepares it, and verifies activation. Managed database checks and rollback remain in place. Android 0.8.29 continues checking an active operation while the update screen is open, including through a short restart or connection failure. A reported failure is not a completed update; inspect the provided status/diagnostics before retrying.
 
 **For the 1.0.3 upgrade from schema 13 to 14, use Settings → Maintenance in the browser or Android app.** The terminal launcher can stop this migration when its operation status is missing and restore the previous release. Do not bypass that safeguard or edit the database.
 

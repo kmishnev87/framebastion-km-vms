@@ -30,7 +30,7 @@ router = APIRouter(prefix="/users", tags=["users"])
 WORKSPACE_LAYOUT_VERSION = 1
 WORKSPACE_LAYOUT_MAX_TILES = 64
 WORKSPACE_DISPLAY_MAX_TILES = 16
-WORKSPACE_LAYOUT_MODES = ("manual", "grid", "frames")
+WORKSPACE_LAYOUT_MODES = ("manual", "grid", "grid-2", "grid-3", "frames")
 WORKSPACE_LAYOUT_MAX_SIDEBAR_CAMERAS = 512
 WORKSPACE_PERMISSIONS = {
     "live": PERMISSION_VIEW_LIVE,

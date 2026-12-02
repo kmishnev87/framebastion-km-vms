@@ -2,11 +2,12 @@ from __future__ import annotations
 
 from datetime import datetime
 from secrets import token_hex
+from uuid import UUID
 
 import anyio
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, StrictInt
 from sqlalchemy.orm import Session
 from starlette.datastructures import MutableHeaders
 
@@ -33,7 +34,10 @@ from app.services.archive_exports import (
     read_archive_export_manifest,
     serialize_archive_export_job,
     archive_export_generation_active,
+    preview_archive_export, public_export_status,
 )
+from app.services import archive_export_queue as queue
+from app.services.archive_export_packages import MAX_PACKAGE_CAMERAS, create_export_package, preview_export_package
 from app.services.media_tokens import create_media_token, media_token_response, validate_media_token
 
 router = APIRouter(prefix="/archive/exports", tags=["archive-exports"])
@@ -135,6 +139,8 @@ class ArchiveExportCreateRequest(BaseModel):
     reason: str | None = None
     note: str | None = None
     format_hint: str | None = None
+    background: bool = False
+    request_id: UUID | None = None
 
     class Config:
         extra = "forbid"
@@ -144,8 +150,67 @@ class ArchiveExportCleanupRequest(BaseModel):
     dry_run: bool = False
     limit: int = 100
 
+
+class ArchivePackagePreviewRequest(BaseModel):
+    camera_ids: list[StrictInt] = Field(min_length=2, max_length=MAX_PACKAGE_CAMERAS)
+    start_ts: datetime
+    end_ts: datetime
+
     class Config:
         extra = "forbid"
+
+
+class ArchivePackageCreateRequest(ArchivePackagePreviewRequest):
+    request_id: UUID | None = None
+    title: str | None = None
+    reason: str | None = None
+
+    class Config:
+        extra = "forbid"
+
+
+def _job_response(job, current_user, ctx):
+    mine = job.actor_user_id == current_user.id
+    return {**serialize_archive_export_job(job, ctx=ctx),
+            "can_cancel": mine and job.status in ("queued", "scheduled", "rendering"),
+            "can_retry": mine and job.status in queue.RETRYABLE}
+
+
+@router.get("/preview")
+def preview_export(camera_id: int, start_ts: datetime, end_ts: datetime,
+                   db: Session = Depends(get_db),
+                   current_user: User = Depends(require_permission(PERMISSION_EXPORT_RECORDINGS))):
+    return preview_archive_export(db, camera_id, start_ts, end_ts)
+
+
+@router.get("/activity")
+def export_activity(ids: str = Query(max_length=1184), db: Session = Depends(get_db),
+                    current_user: User = Depends(require_permission(PERMISSION_EXPORT_RECORDINGS))):
+    try:
+        requested = {str(UUID(value)) for value in ids.split(",")}
+    except ValueError:
+        raise HTTPException(422, "Invalid export identifiers") from None
+    rows = db.query(ArchiveExportJob.id, ArchiveExportJob.status, ArchiveExportJob.progress_percent,
+                    ArchiveExportJob.internal_manifest_path, ArchiveExportJob.package_items.is_not(None)).filter(ArchiveExportJob.id.in_(requested),
+                    ArchiveExportJob.actor_user_id == current_user.id).all()
+    return {"items": [{"id": job_id, "status": public_export_status(status), "progress_percent": progress,
+                       "download_ready": status == "done" and bool(manifest), "is_package": is_package}
+                      for job_id, status, progress, manifest, is_package in rows]}
+
+
+@router.post("/package/preview")
+def preview_package(payload: ArchivePackagePreviewRequest, db: Session = Depends(get_db),
+                    current_user: User = Depends(require_permission(PERMISSION_EXPORT_RECORDINGS))):
+    return preview_export_package(db, payload.camera_ids, payload.start_ts, payload.end_ts)
+
+
+@router.post("/package")
+def start_package(payload: ArchivePackageCreateRequest, request: Request, db: Session = Depends(get_db),
+                  current_user: User = Depends(require_permission(PERMISSION_EXPORT_RECORDINGS))):
+    job = create_export_package(db, actor=current_user, camera_ids=payload.camera_ids, start_ts=payload.start_ts,
+        end_ts=payload.end_ts, request_id=payload.request_id, title=payload.title, reason=payload.reason, request=request)
+    queue.wake_export_worker()
+    return _job_response(job, current_user, timezone_context(db))
 
 
 @router.post("")
@@ -165,9 +230,13 @@ def create_export(
         reason=payload.reason,
         note=payload.note,
         format_hint=payload.format_hint,
+        background=payload.background,
+        request_id=payload.request_id,
         request=request,
     )
-    return serialize_archive_export_job(job, ctx=timezone_context(db))
+    if payload.background:
+        queue.wake_export_worker()
+    return _job_response(job, current_user, timezone_context(db))
 
 
 @router.get("")
@@ -176,21 +245,26 @@ def list_exports(
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     saved_only: bool = Query(default=False),
+    include_packages: bool = Query(default=False),
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission(PERMISSION_EXPORT_RECORDINGS)),
 ):
     query = db.query(ArchiveExportJob)
+    if not include_packages:
+        query = query.filter(ArchiveExportJob.package_items.is_(None))
     if saved_only:
-        query = query.filter(ArchiveExportJob.status.in_(("done", "queued", "running")))
+        query = query.filter(ArchiveExportJob.status.in_(("done", "queued", "scheduled", "running", "rendering",
+                                                        "cancelling", "cancelled", "failed", "interrupted")))
     if status:
         normalized = status.strip().lower()
         if normalized not in EXPORT_STATUSES:
             raise HTTPException(status_code=422, detail="Invalid export status")
-        query = query.filter(ArchiveExportJob.status == normalized)
+        choices = {"queued": ("queued", "scheduled"), "running": ("running", "rendering")}.get(normalized, (normalized,))
+        query = query.filter(ArchiveExportJob.status.in_(choices))
     total = query.count()
     jobs = query.order_by(ArchiveExportJob.created_at.desc(), ArchiveExportJob.id.asc()).offset(offset).limit(limit).all()
     ctx = timezone_context(db)
-    return {"items": [serialize_archive_export_job(job, ctx=ctx) for job in jobs], "total": total,
+    return {"items": [_job_response(job, current_user, ctx) for job in jobs], "total": total,
             "offset": offset, "limit": limit, "has_more": offset + len(jobs) < total}
 
 
@@ -203,6 +277,8 @@ def get_export_limits(
         "max_source_segments": MAX_SOURCE_SEGMENTS,
         "max_estimated_source_bytes": MAX_ESTIMATED_SOURCE_BYTES,
         "format_hints": sorted(ALLOWED_FORMAT_HINTS),
+        "background_queue": True,
+        "package_exports": True,
     }
 
 
@@ -231,7 +307,21 @@ def get_export(
     job = db.get(ArchiveExportJob, export_id)
     if not job:
         raise HTTPException(status_code=404, detail="Export job not found")
-    return {**serialize_archive_export_job(job, ctx=timezone_context(db)), "can_resume": job.status == "running" and not archive_export_generation_active(db, job.id)}
+    return {**_job_response(job, current_user, timezone_context(db)), "can_resume": job.status == "running" and not archive_export_generation_active(db, job.id)}
+
+
+@router.post("/{export_id}/cancel")
+def cancel_export(export_id: UUID, db: Session = Depends(get_db),
+                  current_user: User = Depends(require_permission(PERMISSION_EXPORT_RECORDINGS))):
+    return _job_response(queue.change_export_queue(db, str(export_id), current_user, retry=False),
+                         current_user, timezone_context(db))
+
+
+@router.post("/{export_id}/retry")
+def retry_export(export_id: UUID, db: Session = Depends(get_db),
+                 current_user: User = Depends(require_permission(PERMISSION_EXPORT_RECORDINGS))):
+    return _job_response(queue.change_export_queue(db, str(export_id), current_user, retry=True),
+                         current_user, timezone_context(db))
 
 
 @router.delete("/{export_id}")

@@ -1,5 +1,5 @@
 import { createFrameLayoutClient } from "./frameLayoutClient.js";
-import { layoutWorkspaceGrid, workspaceAdditions, WORKSPACE_FRAME_BUDGET_MS } from "./workspaceEqualGrid.js";
+import { isWorkspaceGridMode, layoutWorkspaceGrid, workspaceAdditions, workspaceGridColumns, WORKSPACE_FRAME_BUDGET_MS } from "./workspaceEqualGrid.js";
 
 export function createWorkspaceFrameAttempt({
   now = () => performance.now(), timeOrigin = performance.timeOrigin,
@@ -57,7 +57,13 @@ export function createWorkspaceLayoutController({ read, commit, notify, showChoi
     autoKey = null;
   }
 
-  function applyGrid(state, tiles = [], done) {
+  function applyGrid(state, tiles = [], done, mode = isWorkspaceGridMode(state.mode) ? state.mode : "grid") {
+    // Fixed columns are laid out by the scroll container. Saved percentage
+    // coordinates belong to the modes that fit inside the viewport.
+    if (workspaceGridColumns(mode)) {
+      commit(mode, tiles, [], done);
+      return;
+    }
     const measure = state.measure();
     const visible = [...state.visible, ...tiles];
     const placed = measure ? layoutWorkspaceGrid(visible, measure.bounds, measure.options) : visible;
@@ -133,6 +139,7 @@ export function createWorkspaceLayoutController({ read, commit, notify, showChoi
       return;
     }
     if (choice || pending && pending.intent !== "auto") return;
+    if (workspaceGridColumns(state.mode)) return;
     if (state.mode === "grid") {
       const measure = state.measure();
       if (!measure) return;
@@ -158,7 +165,7 @@ export function createWorkspaceLayoutController({ read, commit, notify, showChoi
     if (all) {
       if (state.mode === "frames" && state.visible.length) ask(state, tiles, "all", done, valid, cancelled);
       else applyGrid(state, tiles, done);
-    } else if (state.mode === "grid") {
+    } else if (isWorkspaceGridMode(state.mode)) {
       applyGrid(state, tiles, done);
     } else if (state.mode === "frames") {
       if (!fit(state, "add", tiles, done, valid, cancelled)) {
@@ -173,10 +180,10 @@ export function createWorkspaceLayoutController({ read, commit, notify, showChoi
 
   return {
     sync, add, dismiss, cancel: resetInteraction,
-    grid() {
+    grid(mode = "grid") {
       const state = read();
       resetInteraction();
-      if (state.ready && state.visible.length) applyGrid(state);
+      if (state.ready && state.visible.length && isWorkspaceGridMode(mode)) applyGrid(state, [], undefined, mode);
     },
     frames() {
       const state = read();

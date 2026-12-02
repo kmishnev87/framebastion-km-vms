@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { chronologyInstant } from "../lib/chronologyTime";
+import { chronologyInstant, compactChronologyDate } from "../lib/chronologyTime";
 import { indexTimelineRanges, timeBound, timelineLabelCandidates, timelineRangeBounds,
   timelineRangesBetween, timelineRenderWindow } from "../lib/chronologyTimelinePresentation";
 import { useI18n } from "../lib/i18n";
 import useTimelineCameraEvents from "../lib/useTimelineCameraEvents";
+import { promoteExportTracks } from "../lib/archiveExportSelection";
 import { eventLabelKey } from "../lib/cameraEvents";
 import { clusterTimelineEventSlice, eventWorkspaceCopy, formatEventFeedTimestamp } from "../lib/eventWorkspace";
 import EventWorkspacePhoto, { EventFeedButton } from "./EventWorkspacePhoto";
@@ -14,6 +15,7 @@ import EventWorkspacePhoto, { EventFeedButton } from "./EventWorkspacePhoto";
 import { TIMELINE_ZOOM_KEYS, FULLSCREEN_TIMELINE_ZOOM_KEYS, timelineScale, timelineAxis, recordingRangeTarget } from "../lib/chronologyTimelineScale";
 
 const DRAG_THRESHOLD_PX = 4;
+const MAX_VISIBLE_TRACKS = 5;
 const NO_EVENT_CAMERAS = [];
 
 export default function ChronologyTimeline({
@@ -32,17 +34,26 @@ export default function ChronologyTimeline({
   cameraNames,
   currentTimeLabel,
   committedTimeLabel,
+  currentClock,
+  toolbar,
   isPreviewing = false,
   rangesLoading = false,
   rangesError = false,
   compact = false,
   fullscreen = false,
   seekLabel,
+  exportPreview,
+  exportCameraIds,
 }) {
   const { t, locale } = useI18n();
   const copy = eventWorkspaceCopy(locale);
   const rootRef = useRef(null);
+  const frameRef = useRef(null);
   const axisRef = useRef(null);
+  const tracksRef = useRef(null);
+  const trackViewportRef = useRef(null);
+  const normalTrackScroll = useRef(0);
+  const beforeExportScroll = useRef(null);
   const dragStateRef = useRef(null);
   const pointerDownRef = useRef(null);
   const selectTimeRef = useRef(null);
@@ -51,6 +62,7 @@ export default function ChronologyTimeline({
   const [dragging, setDragging] = useState(false);
   const [axisWidth, setAxisWidth] = useState(0);
   const [eventPreview, setEventPreview] = useState(null);
+  const [exportHeight, setExportHeight] = useState(0);
   useEffect(() => {
     const axis = axisRef.current;
     if (!axis) return;
@@ -62,15 +74,15 @@ export default function ChronologyTimeline({
     return () => { observer?.disconnect(); window.removeEventListener("resize", measure); };
   }, []);
 
-  const zoom = timelineScale(zoomKey);
+  const zoom = timelineScale(exportPreview?.zoomKey || zoomKey);
   const zoomKeys = fullscreen ? FULLSCREEN_TIMELINE_ZOOM_KEYS : TIMELINE_ZOOM_KEYS;
-  const centerMs = currentTs?.getTime() ?? Date.now();
+  const centerMs = exportPreview?.centerMs ?? currentTs?.getTime() ?? Date.now();
   const spanMs = zoom.hours * 3600000;
   const startMs = centerMs - spanMs / 2;
   const endMs = centerMs + spanMs / 2;
   const { base, paddedEnd, center, padding, shiftPct } = timelineRenderWindow(centerMs, spanMs);
   const cameraKeyList = selectedCameraIds.map(String).join(",");
-  const { events: cameraEvents, truncated: eventMarkersLimited } = useTimelineCameraEvents(fullscreen ? NO_EVENT_CAMERAS : selectedCameraIds, centerMs, zoom.hours);
+  const { events: cameraEvents } = useTimelineCameraEvents(fullscreen ? NO_EVENT_CAMERAS : selectedCameraIds, centerMs, zoom.hours);
   const eventMarkers = useMemo(() => cameraEvents.map(event => ({ ...event, ms: chronologyInstant(event.timestamp_utc).getTime() }))
     .filter(event => Number.isFinite(event.ms)).sort((a, b) => a.ms - b.ms), [cameraEvents]);
   const eventLanes = useMemo(() => {
@@ -82,9 +94,66 @@ export default function ChronologyTimeline({
     }
     return lanes;
   }, [eventMarkers]);
-  const previousEvent = eventMarkers[timeBound(eventMarkers, centerMs - 500, event => event.ms) - 1];
-  const nextEvent = eventMarkers[timeBound(eventMarkers, centerMs + 500, event => event.ms, true)];
   const committedMs = committedTs ? committedTs.getTime() : Number.NaN;
+  const scrollTracks = !fullscreen && selectedCameraIds.length > MAX_VISIBLE_TRACKS;
+  const exportTrackKey = exportCameraIds?.join(",") || "";
+  const pickedTracks = new Set(exportCameraIds?.map(String) || []);
+  const trackOrder = promoteExportTracks(selectedCameraIds, exportCameraIds);
+  const exportBox = exportPreview ? { left: `${(exportPreview.start - startMs) / spanMs * 100}%`,
+    width: `${(exportPreview.end - exportPreview.start) / spanMs * 100}%` } : null;
+  useLayoutEffect(() => {
+    if (!scrollTracks) return;
+    const frame = frameRef.current, viewport = trackViewportRef.current, tracks = tracksRef.current;
+    const fifth = tracks?.children[MAX_VISIBLE_TRACKS - 1];
+    if (!frame || !viewport || !fifth) return;
+    const measure = () => {
+      const padding = parseFloat(getComputedStyle(tracks).paddingBottom) || 0;
+      const height = fifth.getBoundingClientRect().bottom - tracks.getBoundingClientRect().top + padding;
+      if (height <= 0) return;
+      viewport.style.setProperty("--chronology-visible-track-height", `${height}px`);
+      // The ruler, playhead and intervals must all end at the same x.
+      frame.style.setProperty("--chronology-track-gutter", `${viewport.offsetWidth - viewport.clientWidth}px`);
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(tracks); observer.observe(viewport);
+    measure();
+    return () => {
+      observer.disconnect();
+      viewport.style.removeProperty("--chronology-visible-track-height");
+      frame.style.removeProperty("--chronology-track-gutter");
+    };
+  }, [scrollTracks, selectedCameraIds.length]);
+
+  useLayoutEffect(() => {
+    const viewport = trackViewportRef.current;
+    if (!scrollTracks || !viewport) {
+      if (!exportTrackKey) beforeExportScroll.current = null;
+      return;
+    }
+    if (exportTrackKey) {
+      if (beforeExportScroll.current === null) beforeExportScroll.current = normalTrackScroll.current;
+      viewport.scrollTop = 0;
+    } else if (beforeExportScroll.current !== null) {
+      viewport.scrollTop = beforeExportScroll.current;
+      normalTrackScroll.current = viewport.scrollTop;
+      beforeExportScroll.current = null;
+    }
+  }, [scrollTracks, exportTrackKey]);
+
+  useLayoutEffect(() => {
+    if (!exportPreview || !rootRef.current) return;
+    const root = rootRef.current, tracks = tracksRef.current, axis = axisRef.current, viewport = trackViewportRef.current;
+    const measure = () => {
+      const last = tracks?.lastElementChild || axis;
+      if (last && axis) setExportHeight(Math.max(0,
+        (scrollTracks && viewport ? viewport : last).getBoundingClientRect().bottom - axis.getBoundingClientRect().top));
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(root); observer.observe(axis);
+    if (viewport) observer.observe(viewport);
+    measure();
+    return () => observer.disconnect();
+  }, [Boolean(exportPreview), cameraKeyList, scrollTracks]);
 
   const axisMarks = useMemo(() => timelineAxis(center, { ...zoom, hours: zoom.hours + padding / 3600000 }, productTimezone)
     .axisMarks.map(mark => ({ ...mark, leftPct: (mark.ms - base) / spanMs * 100 })),
@@ -112,11 +181,11 @@ export default function ChronologyTimeline({
     ? ((committedMs - startMs) / (endMs - startMs)) * 100
     : Number.NaN;
   const showCommittedMarker =
-    isPreviewing &&
+    (isPreviewing || exportPreview) &&
     Number.isFinite(committedLeftPct) &&
     committedLeftPct >= 0 &&
     committedLeftPct <= 100 &&
-    Math.abs(committedLeftPct - 50) > 0.6;
+    (Boolean(exportPreview) || Math.abs(committedLeftPct - 50) > 0.6);
   const hasSelectedCameras = selectedCameraIds.length > 0;
   const indexedRanges = useMemo(() => indexTimelineRanges(rangesByCamera), [rangesByCamera]);
   const visibleCameras = new Set(selectedCameraIds.map(String).filter(camera => {
@@ -124,6 +193,8 @@ export default function ChronologyTimeline({
     return first < last;
   }));
   const showNoRangeState = hasSelectedCameras && !rangesLoading && !rangesError && visibleCameras.size === 0;
+  const archiveStatus = rangesError ? "Диапазоны архива сейчас недоступны"
+    : showNoRangeState ? "Нет архивных диапазонов в выбранном окне" : "";
   const rangeLayers = useMemo(() => new Map(cameraKeyList.split(",").filter(Boolean).map(cameraKey => [
     cameraKey, timelineRangesBetween(indexedRanges.get(cameraKey), base, paddedEnd).map(({range, index, start, end}) => {
       const left = (Math.max(start, base) - base) / spanMs * 100;
@@ -186,7 +257,7 @@ export default function ChronologyTimeline({
   ])), [eventGroupLayers, base, spanMs, copy.cluster, t, locale, productTimezone, pinnedEventId]);
 
   function handlePointerDown(event) {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || exportPreview) return;
     setEventPreview(null);
 
     if (event.target?.closest?.(".chronologyTimelineTrackLabel")) return;
@@ -276,40 +347,46 @@ export default function ChronologyTimeline({
 
   return (
     <div className={`chronologyTimelineCard ${compact ? "compact" : ""} ${fullscreen ? "fullscreenScrubber" : ""} ${isPreviewing ? "previewing" : ""}`}>
-      <div className="chronologyTimelineFrame">
-        <div className="chronologyTimelineHeader">
-          <div className="chronologyTimelineZoomControls">
-            <button
-              className="chronologyTimelineZoomButton"
-              onClick={onZoomOut}
-              disabled={zoom.key === zoomKeys[0]}
-              title="Уменьшить диапазон"
-            >
-              -
-            </button>
-
-            <div className="chronologyTimelineZoomLabel">{zoom.label}</div>
-
-            <button
-              className="chronologyTimelineZoomButton"
-              onClick={onZoomIn}
-              disabled={zoom.key === zoomKeys[zoomKeys.length - 1]}
-              title="Увеличить диапазон"
-            >
-              +
-            </button>
+      <div className="chronologyTimelineFrame" data-scale={zoom.key} ref={frameRef}>
+        <div className={`chronologyTimelineHeader${toolbar ? " hasToolbar" : ""}`}>
+          {toolbar}
+          <div className="chronologyTimelineContext">
+            {!fullscreen && archiveStatus && <div className={`chronologyTimelineHeaderStatus${rangesError ? " error" : ""}`} role="status" title={archiveStatus} aria-label={archiveStatus}>
+              <span className="chronologyTimelineHeaderStatusFull">{archiveStatus}</span>
+              <span className="chronologyTimelineHeaderStatusShort" aria-hidden="true">{rangesError ? "Архив недоступен" : "Нет записей"}</span>
+            </div>}
+            <div className="chronologyTimelineZoomControls">
+              <button
+                type="button"
+                className="chronologyTimelineZoomButton"
+                onClick={onZoomOut}
+                disabled={Boolean(exportPreview) || zoom.key === zoomKeys[0]}
+                title="Уменьшить диапазон"
+              >
+                -
+              </button>
+              <div className="chronologyTimelineZoomLabel">{zoom.label}</div>
+              <button
+                type="button"
+                className="chronologyTimelineZoomButton"
+                onClick={onZoomIn}
+                disabled={Boolean(exportPreview) || zoom.key === zoomKeys[zoomKeys.length - 1]}
+                title="Увеличить диапазон"
+              >
+                +
+              </button>
+            </div>
           </div>
-
-          {!fullscreen && <div className="cameraEventsTimelineNav" title={eventMarkersLimited ? t("cameraEvents.timelineLimited") : t("cameraEvents.timelineEvents")}>
-            <button type="button" disabled={!previousEvent} title={t("cameraEvents.previousEvent")} aria-label={t("cameraEvents.previousEvent")} onClick={() => onSelectTime?.(new Date(previousEvent.ms))}>‹</button>
-            <button type="button" disabled={!nextEvent} title={t("cameraEvents.nextEvent")} aria-label={t("cameraEvents.nextEvent")} onClick={() => onSelectTime?.(new Date(nextEvent.ms))}>›</button>
-          </div>}
-
           <div className="chronologyTimelineHeaderCenter">
-            <div className={`chronologyTimelineCenterLabel ${isPreviewing ? "preview" : ""}`}>
-              <span className="chronologyTimelineStateText">{isPreviewing ? "Предпросмотр" : "Выбрано"}</span>
-              <span>{currentTimeLabel || "—"}</span>
-              <small className="chronologyTimelineOriginalTime">{isPreviewing ? `Было: ${committedTimeLabel || "—"}` : "\u00a0"}</small>
+            <div className={`chronologyTimelineCenterLabel ${isPreviewing ? "preview" : ""}`}
+              aria-description={isPreviewing && committedTimeLabel ? `Было: ${committedTimeLabel}` : undefined}>
+              {toolbar ? <>
+                <span>{currentClock ? compactChronologyDate(currentClock.date) : "—"}</span>
+                <span>{currentClock?.time || "—"}</span>
+              </> : <>
+                <span className="chronologyTimelineStateText">{isPreviewing ? "Предпросмотр" : "Выбрано"}</span>
+                <span>{currentTimeLabel || "—"}</span>
+              </>}
             </div>
           </div>
         </div>
@@ -334,7 +411,8 @@ export default function ChronologyTimeline({
               <div className="chronologyTimelinePan">{axisLayer}</div>
             </div>
 
-            <div className="chronologyTimelineCenterLine" />
+            {exportBox && <div className="chronologyExportSelection" style={{ ...exportBox, height: `${exportHeight}px` }} />}
+            {!exportPreview && <div className="chronologyTimelineCenterLine" />}
             {showCommittedMarker ? (
               <div className="chronologyTimelineCommittedMarker" style={{ left: `${committedLeftPct}%` }} title={`Выбрано: ${committedTimeLabel || "—"}`}>
                 <div className="chronologyTimelineCommittedLine" />
@@ -342,20 +420,25 @@ export default function ChronologyTimeline({
             ) : null}
           </div>
 
-          {rangesError ? <div className="chronologyTimelineStatus error">Диапазоны архива сейчас недоступны</div> : null}
-          {showNoRangeState ? <div className="chronologyTimelineStatus">Нет архивных диапазонов в выбранном окне</div> : null}
+          {fullscreen && rangesError ? <div className="chronologyTimelineStatus error">{archiveStatus}</div> : null}
 
           {hasSelectedCameras ? (
-            <div className="chronologyTimelineTracks">
-              {selectedCameraIds.map((cameraId) => {
+            <div className={`chronologyTimelineTrackViewport${scrollTracks ? " isScrollLimited" : ""}`} ref={trackViewportRef}
+              onScroll={event => { if (!exportTrackKey) normalTrackScroll.current = event.currentTarget.scrollTop;
+                if (eventPreview) setEventPreview(null); }}>
+              <div className="chronologyTimelineTracks" ref={tracksRef}>
+              {trackOrder.map((cameraId) => {
                 const cameraKey = String(cameraId);
                 const cameraName = cameraNames?.[cameraKey] || `Камера ${cameraKey}`;
 
                 return (
-                  <div className="chronologyTimelineTrackRow" key={cameraKey}>
+                  <div className="chronologyTimelineTrackRow" key={cameraKey} data-timeline-camera-id={cameraKey}
+                    data-export-selected={pickedTracks.has(cameraKey) ? "true" : undefined}>
                     {!fullscreen && <div className="chronologyTimelineTrackLabel" title={cameraName}>{cameraName}</div>}
 
                     <div className="chronologyTimelineTrackLane">
+                      {exportBox && pickedTracks.has(cameraKey) &&
+                        <div className="chronologyExportCameraTint" data-camera-id={cameraKey} style={exportBox} />}
                       <div className="chronologyTimelinePan">{rangeLayers.get(cameraKey)}{eventLayers.get(cameraKey)}</div>
                       {!rangesLoading && !rangesError && !visibleCameras.has(cameraKey) ? (
                         <div className="chronologyTimelineTrackEmpty">нет архива</div>
@@ -364,6 +447,7 @@ export default function ChronologyTimeline({
                   </div>
                 );
               })}
+              </div>
             </div>
           ) : (
             <div className="chronologyTimelineEmpty">

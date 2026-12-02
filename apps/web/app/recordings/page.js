@@ -11,13 +11,12 @@ import ArchiveCameraSelect from "../../components/ArchiveCameraSelect";
 import EventWorkspaceFeed, { EventFeedTrigger } from "../../components/EventWorkspaceFeed";
 import { eventRecordingItems } from "../../lib/eventWorkspace";
 import useArchiveExport from "../../lib/useArchiveExport";
+import { archiveClipOpen } from "../../lib/archiveExportActivity";
 import { apiFetch, canDeleteRecordings, issueRecordingMediaToken, getAuthToken, captureAuthSession } from "../../lib/api";
 import { useAuthSession } from "../../lib/useAuthSession";
 import {
-  buildArchiveExportPayload,
   canExportRecordings,
   getArchiveExportLimits,
-  validateArchiveExportSelection,
 } from "../../lib/archiveExports";
 import { useCurrentUser } from "../../lib/currentUser";
 import { useI18n } from "../../lib/i18n";
@@ -154,7 +153,7 @@ function toDateTimeInputParts(dateValue) {
 }
 
 function defaultClipRange(selectedDate, exportLimits, timezone = "UTC") {
-  const limitMs = Number(exportLimits?.max_duration_seconds || 3 * 60 * 60) * 1000;
+  const limitMs = Number(exportLimits?.max_duration_seconds || 24 * 60 * 60) * 1000;
   let start;
   if (selectedDate) {
     start = productCalendarDate(`${selectedDate}T00:00:00`);
@@ -928,16 +927,18 @@ export default function RecordingsPage() {
     return productDateTimeInputValue(value) || toDateTimeInputParts(value);
   }
 
-  function openExportModal() {
+  function openExportModal(readyJob) {
     if (!canExport) return;
+    const initialJob = typeof readyJob === "string" ? readyJob : "";
     const contextKey = JSON.stringify([selectedCamera, selectedDate, selectedPaths.slice().sort()]);
-    if (exportDraftRef.current?.contextKey === contextKey) { setExportModal(exportDraftRef.current); return; }
+    if (exportDraftRef.current?.contextKey === contextKey) { setExportModal({ ...exportDraftRef.current, initialJob }); return; }
     const selected = selectedPaths.length === 1 ? items.find((item) => recordingIdentityKey(item) === selectedPaths[0]) : null;
     const camera = clipCameraOptions.find((item) => String(item.id) === String(selected?.camera_id) || `camera:${item.id}` === selectedCamera || item.name === (selected?.camera || selectedCamera));
     const { startTs, endTs } = defaultClipRange(selectedDate, exportLimits, productTimezone);
     setError("");
     setExportModal({
       contextKey,
+      initialJob,
       cameraId: camera ? String(camera.id) : "",
       title: t.createClip,
       reason: "",
@@ -948,47 +949,20 @@ export default function RecordingsPage() {
 
   function closeExportModal() {
     exportDraftRef.current = exportModal;
-    exportController.stopWaiting();
     setExportModal(null);
   }
 
-  async function submitExport() {
-    if (!exportModal || exportBusy) return;
-    const validation = validateArchiveExportSelection(
-      {
-        startTs: exportModal.startTs,
-        endTs: exportModal.endTs,
-        estimatedSourceBytes: 0,
-        productTimezone,
-      },
-      exportLimits
-    );
-    if (!exportModal.cameraId) {
-      setOperationToast({ id: `clip-validation-${Date.now()}`, title: t.exportPickCamera, tone: "warning" });
-      return;
+  const readyClipHandler = useRef(null);
+  readyClipHandler.current = event => {
+    if (!event.defaultPrevented && !exportModal && canExport && !document.querySelector(".archiveClipDialog")) {
+      event.preventDefault(); openExportModal(event.detail);
     }
-    if (validation) {
-      setOperationToast({ id: `clip-validation-${Date.now()}`, title: validation, tone: "warning" });
-      return;
-    }
-    setError("");
-    const payload = buildArchiveExportPayload({
-        cameraId: exportModal.cameraId,
-        startTs: exportModal.startTs,
-        endTs: exportModal.endTs,
-        title: exportModal.title,
-        reason: exportModal.reason,
-      });
-    const ownerSession = exportSession;
-    const result = await exportController.prepare(payload);
-    if (result && getAuthToken() === ownerSession) {
-      setOperationToast({
-        id: `recordings-clip-${result?.job?.id || Date.now()}`,
-        title: t.exportReady,
-        tone: "success",
-      });
-    }
-  }
+  };
+  useEffect(() => {
+    const listener = event => readyClipHandler.current?.(event);
+    window.addEventListener(archiveClipOpen, listener);
+    return () => window.removeEventListener(archiveClipOpen, listener);
+  }, []);
 
   async function handleWatch(item, eventOptions = null) {
     if (!isRecordingAvailable(item)) return false;
@@ -1859,7 +1833,7 @@ export default function RecordingsPage() {
         </div>
       ) : null}
       {exportModal ? <ArchiveExportDialog draft={exportModal} onDraftChange={setExportModal}
-        onClose={closeExportModal} onCreate={submitExport} cameras={clipCameraOptions}
+        onClose={closeExportModal} cameras={clipCameraOptions} productTimezone={productTimezone} initialJob={exportModal.initialJob}
         controller={exportController} formatInput={toDateTimeLocal} source="recordings" /> : null}
       <OperationDialog dialog={deleteDialog ? { ...deleteDialog, className: deleteDialog.presentation ? undefined : "recordingsDeletionFlow" } : null} onClose={closeDeleteDialog} />
       <OperationToast toast={operationToast} onClose={() => setOperationToast(null)} />

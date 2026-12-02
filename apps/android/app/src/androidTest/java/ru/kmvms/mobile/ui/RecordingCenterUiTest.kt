@@ -2,6 +2,7 @@ package ru.kmvms.mobile.ui
 
 import android.graphics.Bitmap
 import android.util.Base64
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -21,6 +22,7 @@ import ru.kmvms.mobile.core.ServerAddress
 import ru.kmvms.mobile.data.NasApi
 import ru.kmvms.mobile.ui.recording.RecordingCenterScreen
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
@@ -161,11 +163,23 @@ class RecordingCenterUiTest {
         val switch = compose.onNodeWithTag("recording-group-toggle")
         val check = compose.onNodeWithTag("recording-group-save")
         val before = compose.onNodeWithTag("recording-group-before")
+        val after = compose.onNodeWithTag("recording-group-after")
         compose.waitUntil(8_000) {
             compose.onAllNodes(hasTestTag("recording-group-toggle") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
         }
         switch.assertIsOff()
         check.assertIsNotEnabled()
+        val fields = listOf(before, after, check).map { it.getUnclippedBoundsInRoot() }
+        fun center(box: androidx.compose.ui.unit.DpRect) = (box.top + (box.bottom - box.top) / 2).value
+        if (InstrumentationRegistry.getArguments().getString("kmvmsCapture") == "true") {
+            val image = compose.onNodeWithTag("recording-group-fields").captureToImage().asAndroidBitmap()
+            val app = InstrumentationRegistry.getInstrumentation().targetContext
+            File(app.cacheDir, "recording-group-compact.png").outputStream().use {
+                image.compress(Bitmap.CompressFormat.PNG, 100, it)
+            }
+        }
+        assertTrue("$fields", fields.take(2).all { (it.bottom - it.top).value <= 48.5f })
+        fields.forEach { assertEquals("$fields", center(fields[0]), center(it), .75f) }
         switch.performClick().assertIsOn()
         check.assertIsEnabled()
         switch.performClick().assertIsOff()
@@ -174,7 +188,7 @@ class RecordingCenterUiTest {
         before.performTextReplacement("121")
         check.assertIsNotEnabled()
         before.performTextReplacement("0")
-        compose.onNodeWithTag("recording-group-after").performClick()
+        after.performClick()
         compose.onNodeWithTag("recording-group-after-3").performClick()
         assertEquals(emptyList<JSONObject>(),fixture.groupWrites.get())
         check.performClick()

@@ -241,6 +241,7 @@ def migrate_archive_export_jobs() -> None:
                     reason TEXT NULL,
                     format_hint VARCHAR(20) NULL,
                     source_segment_ids JSON NULL,
+                    package_items JSON NULL,
                     source_segment_count INTEGER DEFAULT 0 NOT NULL,
                     estimated_source_bytes BIGINT DEFAULT 0 NOT NULL,
                     gap_warnings JSON NULL,

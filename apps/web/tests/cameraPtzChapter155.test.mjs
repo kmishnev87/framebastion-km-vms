@@ -154,7 +154,11 @@ test("real view wiring keeps PTZ separate from camera actions and before audio/s
   assert.match(css, /\.liveWorkspaceTileActions > \.cameraPtzBadge/);
   assert.match(read("app/styles/90-live-workspace.css"), /\.liveWorkspaceTileActions\s*\{\s*display:\s*flex/);
   assert.match(live, /className="liveSidebarPtz"/);
-  assert.match(live, /fullscreenTileId === tile\.id \|\| \(isSystemFullscreen && isSidebarCollapsed\)/);
+  assert.match(live, /camera && !fullscreenTileId \? <CameraPtzBadge/);
+  assert.match(live, /ptzOpen && \(tileFullscreen \|\| \(!fullscreenTileId && sidebarHidden\)\)/);
+  assert.match(live, /camera && \(tileFullscreen \|\| ptzPanelOverVideo\) && ptzCapabilities\[camera\.id\]\?\.supported/);
+  assert.match(read("components/cameras/FloatingCameraPtz.js"), /tileFullscreen \? <CameraPtzBadge/);
+  assert.doesNotMatch(live, /setIsSidebarCollapsed\(false\);\s*togglePtz/);
   assert.match(css, /--ptz-bg:rgba\(2,6,23,\.72\)/);
   assert.match(css, /\.cameraField\.cameraNameField > \.cameraPrimary\.cameraNameWithPtz\s*\{ display:flex; align-items:center; gap:8px;/,
     "list name/icon alignment must override the legacy display:block selector without changing cards");

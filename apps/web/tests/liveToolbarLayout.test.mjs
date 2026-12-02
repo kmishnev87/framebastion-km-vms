@@ -33,12 +33,14 @@ test("Remove all closes views, PTZ and audio without deleting cameras or recordi
   assert.doesNotMatch(body("removeAllTiles"), /apiFetch|fetch\(|DELETE/);
 });
 
-test("camera heading is alone; five accessible icon buttons share one ordered row", () => {
-  const start = live.indexOf('<div className="liveWorkspacePanelHeader">');
+test("grid-only column choices sit above the five unchanged workspace actions", () => {
+  const start = live.indexOf('<div className="liveWorkspacePanelHeader workspaceGridHeader">');
   const rowStart = live.indexOf('<div className="liveWorkspacePanelActions">', start);
   const rowEnd = live.indexOf('<div className="liveWorkspaceCameraList"', rowStart);
   const heading = live.slice(start, rowStart), row = live.slice(rowStart, rowEnd);
   assert.match(heading, /\{TEXT\.cameras\}/);
+  assert.match(heading, /<WorkspaceColumnButtons mode=\{layoutMode\} onSelect=\{workspaceLayout\.grid\}/);
+  assert.match(read("../components/WorkspaceColumnButtons.js"), /if \(!isWorkspaceGridMode\(mode\)\) return null;/);
   assert.doesNotMatch(heading, /<button/);
   const buttons = [...row.matchAll(/<button\b([\s\S]*?)>([\s\S]*?)<\/button>/g)];
   assert.equal(buttons.length, 5);

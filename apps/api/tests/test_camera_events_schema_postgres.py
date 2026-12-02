@@ -8,7 +8,7 @@ from app.services import bootstrap
 from app.services import schema_update_control as control
 from app.services.schema_migrations import (
     MigrationRegistry, STAGE172_EVENT_RECEIVING_MIGRATION, ONLINE_MODE_MIGRATION, CAMERA_TALK_MIGRATION, AI_RECORDING_MIGRATION, SchemaMigrationBlocked,
-    ARCHIVE_PLACEMENT_MIGRATION, ARCHIVE_RESILIENCE_MIGRATION, GROUP_RECORDING_MIGRATION, ARCHIVE_INTERVAL_INDEX_MIGRATION,
+    ARCHIVE_PLACEMENT_MIGRATION, ARCHIVE_RESILIENCE_MIGRATION, GROUP_RECORDING_MIGRATION, ARCHIVE_INTERVAL_INDEX_MIGRATION, ARCHIVE_EXPORT_PACKAGES_MIGRATION,
     execute_migration_plan, validate_current_target_schema,
 )
 from app.services.schema_versioning import CURRENT_SCHEMA_VERSION
@@ -30,7 +30,7 @@ def test_exact_migration_preserves_accounts_recordings_camera_and_default_off(fo
     result = execute_migration_plan(db)
     assert result["executed_migrations"] == [step.migration_id for step in (
         STAGE172_EVENT_RECEIVING_MIGRATION, ONLINE_MODE_MIGRATION, CAMERA_TALK_MIGRATION, AI_RECORDING_MIGRATION,
-        ARCHIVE_PLACEMENT_MIGRATION, ARCHIVE_RESILIENCE_MIGRATION, GROUP_RECORDING_MIGRATION, ARCHIVE_INTERVAL_INDEX_MIGRATION,
+        ARCHIVE_PLACEMENT_MIGRATION, ARCHIVE_RESILIENCE_MIGRATION, GROUP_RECORDING_MIGRATION, ARCHIVE_INTERVAL_INDEX_MIGRATION, ARCHIVE_EXPORT_PACKAGES_MIGRATION,
     )]
     assert business_snapshot(db) == before
     assert db.execute(text("SELECT events_enabled FROM cameras WHERE id=1")).scalar_one() is False

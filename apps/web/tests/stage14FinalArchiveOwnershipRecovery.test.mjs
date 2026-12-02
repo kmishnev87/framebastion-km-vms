@@ -29,15 +29,17 @@ function hooks(source,ctx,name,props,beforeCommit=noop){
 }
 const exportSource=plain(read('lib/archiveExports.js'))+'\n'+plain(read('lib/useAuthSession.js'))+'\n'+plain(read('lib/useArchiveExport.js'));
 function exportHarness(){
- let token='dummy-A',timer=0;const requests=[],anchors=[],objectUrls=[],events=new Map(),timers=new Map();
- const request=(path,options={},blob=false)=>new Promise((resolve,reject)=>requests.push({path,method:options.method||'GET',session:token,signal:options.signal,blob,resolve,reject}));
+ let token='dummy-A',timer=0;const requests=[],anchors=[],objectUrls=[],events=new Map(),timers=new Map(),notices=[];
+ const request=(path,options={},blob=false)=>new Promise((resolve,reject)=>requests.push({path,method:options.method||'GET',session:token,signal:options.signal,body:options.body,blob,resolve,reject}));
  const ctx={AbortController,DOMException,URL:{createObjectURL(b){objectUrls.push(b);return'blob:dummy';},revokeObjectURL:noop},
+  activitySnapshot:'fixture-clip-activity',activeClipStatuses:new Set(['queued','running','cancelling']),
+  archiveRequestId:()=> '789e4567-e89b-42d3-a456-426614174000',changeClipNotice:(...args)=>notices.push(args),
   setTimeout(fn){timers.set(++timer,fn);return timer;},clearTimeout:id=>timers.delete(id),getAuthToken:()=>token,apiFetch:request,apiFetchBlob:(p,o)=>request(p,o,true),
   window:{addEventListener(k,f){if(!events.has(k))events.set(k,new Set());events.get(k).add(f);},removeEventListener:(k,f)=>events.get(k)?.delete(f)},
   document:{createElement(){const a={clicked:false,click(){this.clicked=true;},remove:noop};anchors.push(a);return a;},body:{appendChild:noop}},
  };
  const h=hooks(exportSource,ctx,'useArchiveExport');
- return{h,context:ctx,requests,anchors,objectUrls,events,timers,
+ return{h,context:ctx,requests,anchors,objectUrls,events,timers,notices,
   token(v,notify=true){token=v;if(notify)for(const f of events.get('km-vms-auth-changed')||[])f();},
   async ready(id='dummy-job'){const p=h.result.loadRecent();requests.at(-1).resolve({items:[{id,status:'done',download_ready:true,filename:'dummy.mkv'}]});await p;h.flush();h.result.selectReady(id);h.flush();},
  };
@@ -46,7 +48,7 @@ await check('F07 switch before effect blocks next workflow request',async()=>{
  const{h,token,requests}=exportHarness();const p=h.result.prepare({camera_id:1});token('dummy-B',false);requests[0].resolve({id:'A-job',status:'queued'});assert.equal(await p,null);assert.equal(requests.length,1);token('dummy-B');h.flush();assert.equal(h.result.job,null);assert.equal(h.result.busy,false);assert.equal(h.result.phase,'idle');
 });
 await check('F07 stale A finally cannot overwrite active B preparation',async()=>{
- const{h,token,requests}=exportHarness();const a=h.result.prepare({camera_id:1});token('dummy-B');h.flush();assert.equal(requests[0].signal.aborted,true);const b=h.result.prepare({camera_id:2});h.flush();requests[0].resolve({id:'A-job',status:'queued'});await a;h.flush();assert.equal(h.result.busy,true);assert.equal(h.result.job,null);requests[1].resolve({id:'B-job',status:'done'});await turn();assert.equal(requests.at(-1).path,'/archive/exports/B-job/manifest');requests.at(-1).resolve({manifest:'dummy'});await b;h.flush();assert.equal(h.result.job.id,'B-job');assert.equal(h.result.phase,'ready');assert.equal(h.result.busy,false);assert.ok(requests.slice(1).every(r=>r.session==='dummy-B'));
+ const{h,token,requests}=exportHarness();const a=h.result.prepare({camera_id:1});token('dummy-B');h.flush();assert.equal(requests[0].signal.aborted,true);const b=h.result.prepare({camera_id:2});h.flush();requests[0].resolve({id:'A-job',status:'queued'});await a;h.flush();assert.equal(h.result.busy,true);assert.equal(h.result.job,null);requests[1].resolve({id:'B-job',status:'queued'});await b;h.flush();assert.equal(h.result.job.id,'B-job');assert.equal(h.result.phase,'submitted');assert.equal(h.result.busy,false);assert.ok(requests.slice(1).every(r=>r.session==='dummy-B'));assert.equal(JSON.parse(requests[1].body).background,true);requests.at(-1).resolve({items:[]});
 });
 await check('F07 stale recent ignored and unmount aborts pending operations',async()=>{
  const{h,token,requests,events}=exportHarness();const old=h.result.loadRecent();token('dummy-B');h.flush();requests[0].resolve({items:[{id:'old-A',status:'done',download_ready:true}]});await old;h.flush();assert.equal(h.result.recent.length,0);const list=h.result.loadRecent(),prep=h.result.prepare({camera_id:2});h.unmount();assert.ok(requests.every(r=>r.signal.aborted));assert.ok([...events.values()].every(v=>v.size===0));requests[1].resolve({items:[]});requests[2].resolve({id:'late',status:'queued'});await Promise.all([list,prep]);assert.equal(requests.length,3);
@@ -57,8 +59,13 @@ for(const manifest of[false,true])await check(`F07 stale ${manifest?'manifest':'
 await check('F07 same-session native and manifest download paths preserved',async()=>{
  const{h,ready,requests,anchors,objectUrls}=exportHarness();await ready('dummy-safe');let p=h.result.download();assert.equal(requests.at(-1).blob,false);requests.at(-1).resolve({media_token:'TEST_ONLY',filename:'dummy.mkv'});await p;h.flush();assert.equal(anchors.at(-1).clicked,true);assert.ok(anchors.at(-1).href.includes('/dummy-safe/file?'));p=h.result.download(true);assert.equal(requests.at(-1).blob,true);requests.at(-1).resolve({blob:{dummy:true},filename:'dummy.json'});await p;h.flush();assert.equal(objectUrls.length,1);assert.equal(anchors.at(-1).download,'dummy.json');
 });
-await check('F07 stop waiting preserves durable job and resume never recreates it',async()=>{
- const{h,requests}=exportHarness();const p=h.result.prepare({camera_id:1});requests[0].resolve({id:'durable-dummy',status:'queued'});await turn();h.flush();assert.equal(requests[1].path,'/archive/exports/durable-dummy/generate');h.result.stopWaiting();h.flush();assert.equal(h.result.job.id,'durable-dummy');assert.equal(h.result.phase,'waiting_stopped');requests[1].resolve({id:'durable-dummy',status:'done'});await p;const resume=h.result.resume();assert.equal(requests.at(-1).path,'/archive/exports/durable-dummy');requests.at(-1).resolve({id:'durable-dummy',status:'done',manifest_ready:true});await turn();requests.at(-1).resolve({manifest:'dummy'});await resume;h.flush();assert.equal(requests.filter(r=>r.path==='/archive/exports').length,1);assert.equal(h.result.phase,'ready');
+await check('F07 cancel and retry act on the durable job without creating a copy',async()=>{
+ const{h,requests,notices}=exportHarness();const p=h.result.prepare({camera_id:1});requests[0].resolve({id:'durable-dummy',status:'queued'});await p;h.flush();
+ requests[1].resolve({items:[]});const cancel=h.result.queueAction('cancel');assert.equal(requests.at(-1).path,'/archive/exports/durable-dummy/cancel');
+ requests.at(-1).resolve({id:'durable-dummy',status:'cancelled'});await cancel;h.flush();assert.equal(h.result.job.status,'cancelled');
+ const retry=h.result.queueAction('retry');assert.equal(requests.at(-1).path,'/archive/exports/durable-dummy/retry');
+ requests.at(-1).resolve({id:'durable-dummy',status:'queued'});await retry;h.flush();assert.equal(h.result.job.id,'durable-dummy');
+ assert.equal(requests.filter(r=>r.path==='/archive/exports').length,1);assert.deepEqual(notices.slice(-2),[['durable-dummy',false],['durable-dummy']]);
 });
 await check('F07 strict cleanup/setup leaves active hook and one auth listener',async()=>{
  const{h,events,requests}=exportHarness();h.strictCycle();assert.equal(events.get('km-vms-auth-changed').size,1);const p=h.result.loadRecent();requests.at(-1).resolve({items:[]});await p;h.flush();assert.equal(h.result.recentState,'ready');
@@ -66,7 +73,7 @@ await check('F07 strict cleanup/setup leaves active hook and one auth listener',
 for(const stage of['generate','generate-fallback','resume','resume-fallback','poll-wait','poll-get','manifest'])await check(`F07 auth change at ${stage} await blocks all later stages`,async()=>{
  const{h,requests,token,timers}=exportHarness();
  const resumed=stage.startsWith('resume');
- const p=h.result.prepare({camera_id:1},resumed?{resumeId:'dummy-resume'}:{});
+ const p=h.result.prepare({camera_id:1},{resumeId:resumed?'dummy-resume':'dummy-job'});
  requests[0].resolve({id:resumed?'dummy-resume':'dummy-job',status:stage==='manifest'?'done':stage.startsWith('poll')||resumed?'running':'queued',can_resume:resumed});
  await turn();
  if(stage.endsWith('fallback')){requests.at(-1).reject(new Error('dummy response lost'));await turn();}

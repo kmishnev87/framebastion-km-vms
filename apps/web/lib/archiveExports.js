@@ -1,11 +1,12 @@
 import { apiFetch, apiFetchBlob } from "./api";
 import { productCalendarDate, productInstantInputValue } from "./timezone";
+import { chronologyInstant, chronologyOffsetAt } from "./chronologyTime";
 
 export const EXPORT_PERMISSION = "export_recordings";
 
 export const DEFAULT_ARCHIVE_EXPORT_LIMITS = {
-  max_duration_seconds: 3 * 60 * 60,
-  max_source_segments: 10802,
+  max_duration_seconds: 24 * 60 * 60,
+  max_source_segments: 100000,
   max_estimated_source_bytes: null,
   format_hints: ["mkv", "mp4"],
 };
@@ -13,6 +14,9 @@ export const DEFAULT_ARCHIVE_EXPORT_LIMITS = {
 const STATUS_MESSAGES = {
   queued: "Заявка на создание клипа создана.",
   running: "Клип подготавливается.",
+  cancelling: "Отменяем сборку.",
+  cancelled: "Сборка отменена.",
+  interrupted: "Сборка прервалась. Её можно повторить.",
   done: "Клип готов.",
   failed: "Не удалось подготовить клип.",
   manifest_ready: "Паспорт клипа подготовлен.",
@@ -29,14 +33,17 @@ export function archiveExportStatusMessage(status) {
 
 export function normalizeArchiveExportError(message) {
   const text = String(message || "").toLowerCase();
+  for (const code of ["package_no_recordings", "package_sources_unavailable", "package_camera_not_found", "invalid_package_camera_ids"])
+    if (text.includes(code)) return code;
+  if (text.includes("no camera clips could be prepared")) return "package_no_output";
   if (!text) return "Не удалось подготовить клип.";
   if (text.includes("insufficient_export_space") || text.includes("not enough free space")) return "Недостаточно свободного места для подготовки клипа и временных файлов.";
   if (text.includes("already generating")) return "Клип ещё подготавливается. Дождитесь завершения и повторите действие.";
   if (text.includes("export_delete_failed")) return "Не удалось удалить клип. Проверьте доступность хранилища и повторите.";
   if (text.includes("export_artifact_path_invalid")) return "Расположение клипа не подтверждено. Удаление остановлено; исходные записи не затронуты.";
   if (text.includes("no exportable source")) return "В выбранном диапазоне нет готовых записей.";
-  if (text.includes("source_missing")) return "Исходная запись недоступна.";
-  if (text.includes("source_gap_detected")) return "В выбранном диапазоне есть разрыв архива.";
+  if (text.includes("source_missing") || text.includes("source recording file unavailable") || text.includes("source recording is unavailable")) return "Исходная запись недоступна.";
+  if (text.includes("invalid_source_recording") || text.includes("source recording is damaged")) return "Исходная запись повреждена или не читается.";
   if (text.includes("incompatible_segments")) return "Фрагменты нельзя безопасно объединить.";
   if (text.includes("generation_failed")) return "Не удалось сгенерировать клип.";
   if (text.includes("download is unavailable")) return "Скачивание сейчас недоступно. Повторите попытку.";
@@ -73,6 +80,10 @@ export function buildArchiveExportPayload({ cameraId, startTs, endTs, title = ""
     reason: reason || undefined,
     format_hint: "mkv",
   };
+}
+
+export function buildArchivePackagePayload({ cameraIds, startTs, endTs, title = "", reason = "" }) {
+  return { camera_ids: cameraIds.map(Number), start_ts: startTs, end_ts: endTs, title: title || undefined, reason: reason || undefined };
 }
 
 export async function getArchiveExportLimits() {
@@ -147,14 +158,39 @@ export function validateArchiveExportSelection({ startTs, endTs, estimatedSource
     return "Выберите корректные начало и конец диапазона.";
   }
   if (end <= start) return "Конец диапазона должен быть позже начала.";
-  const duration = Math.round((end.getTime() - start.getTime()) / 1000);
+  const duration = (end.getTime() - start.getTime()) / 1000;
   if (duration > Number(limits.max_duration_seconds || DEFAULT_ARCHIVE_EXPORT_LIMITS.max_duration_seconds)) {
-    return "Диапазон слишком большой для создания клипа. Максимум 3 часа; для больших периодов скачайте обычные исходные записи.";
+    return `Диапазон слишком большой для создания клипа. ${describeArchiveExportLimits(limits)}`;
   }
   if (estimatedSourceBytes && Number(limits.max_estimated_source_bytes) && estimatedSourceBytes > Number(limits.max_estimated_source_bytes)) {
     return "Оценочный объем исходников превышает лимит создания клипа.";
   }
   return "";
+}
+
+export function archiveExportInstant(value, zone) {
+  const explicit = chronologyInstant(value);
+  if (Number.isFinite(explicit.getTime())) return explicit.getTime();
+  const raw = String(value || "");
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?$/.test(raw)) return NaN;
+  const local = raw.length === 16 ? `${raw}:00` : raw;
+  const carrier = Date.parse(`${local}Z`);
+  if (!Number.isFinite(carrier)) return NaN;
+  // Match fold=0 on the NAS. A skipped local clock time is not a valid input.
+  const offsets = new Set([-86400000, 0, 86400000].map(delta => chronologyOffsetAt(carrier + delta, zone)));
+  const matches = [...offsets].map(offset => carrier - offset)
+    .filter(ms => productInstantInputValue(new Date(ms), zone) === local);
+  return matches.length ? Math.min(...matches) : NaN;
+}
+
+export async function previewArchiveExport(cameraId, startMs, endMs, signal) {
+  const params = new URLSearchParams({ camera_id: String(cameraId), start_ts: new Date(startMs).toISOString(), end_ts: new Date(endMs).toISOString() });
+  return apiFetch(`/archive/exports/preview?${params}`, { signal });
+}
+
+export async function previewArchivePackage(cameraIds, startMs, endMs, signal) {
+  return apiFetch("/archive/exports/package/preview", { method: "POST", signal, headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(buildArchivePackagePayload({ cameraIds, startTs: new Date(startMs).toISOString(), endTs: new Date(endMs).toISOString() })) });
 }
 
 function throwIfAborted(signal) {

@@ -13,6 +13,37 @@ export function frameWorkspaceBounds(element) {
   };
 }
 
+// Native fullscreen can temporarily grow the canvas and clamp scrollTop.
+// Wait for the regular canvas to return before restoring its previous view.
+export function useWorkspaceColumnScroll(workspaceRef, columns, fullscreenTileId) {
+  const saved = useRef(null);
+  useLayoutEffect(() => {
+    if (!columns) { saved.current = null; return; }
+    if (fullscreenTileId || !saved.current || !workspaceRef.current) return;
+    const view = saved.current, canvas = workspaceRef.current;
+    const observer = new ResizeObserver(() => restore(false));
+    const frame = requestAnimationFrame(() => restore(false));
+    const timeout = setTimeout(() => restore(true), 250);
+    observer.observe(canvas);
+    function restore(fallback) {
+      if (saved.current !== view) return;
+      if (!fallback && (canvas.clientWidth !== view.width || canvas.clientHeight !== view.height)) return;
+      canvas.scrollTop = view.top;
+      saved.current = null;
+      observer.disconnect();
+      clearTimeout(timeout);
+    }
+    return () => { observer.disconnect(); cancelAnimationFrame(frame); clearTimeout(timeout); };
+  }, [columns, fullscreenTileId, workspaceRef]);
+
+  return () => {
+    const canvas = workspaceRef.current;
+    if (columns && !fullscreenTileId && canvas) {
+      saved.current = { top: canvas.scrollTop, width: canvas.clientWidth, height: canvas.clientHeight };
+    }
+  };
+}
+
 export function useWorkspaceFrameLayout(options) {
   const { ready, session, mode, workspaceRef, inputKey, attributes } = options;
   const latest = useRef(options), schedule = useRef(null);

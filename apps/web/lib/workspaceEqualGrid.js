@@ -1,6 +1,8 @@
 export const MAX_WORKSPACE_CAMERAS = 16;
 export const WORKSPACE_FRAME_BUDGET_MS = 1800;
-export const normalizeWorkspaceLayoutMode = value => value === "grid" || value === "frames" ? value : "manual";
+export const workspaceGridColumns = mode => mode === "grid-2" ? 2 : mode === "grid-3" ? 3 : 0;
+export const isWorkspaceGridMode = mode => mode === "grid" || workspaceGridColumns(mode) > 0;
+export const normalizeWorkspaceLayoutMode = value => isWorkspaceGridMode(value) || value === "frames" ? value : "manual";
 export function readWorkspaceLayoutMode(key, owner) {
   if (owner == null) return "manual";
   try { return normalizeWorkspaceLayoutMode(localStorage.getItem(`${key}_user_${owner}_mode`)); }

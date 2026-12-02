@@ -2044,6 +2044,7 @@ def validate_current_target_schema(db: Session) -> dict[str, Any]:
         (16, _archive_resilience_verify),
         (17, _group_recording_verify),
         (18, _archive_interval_index_verify),
+        (19, _archive_export_package_verify),
     )
     evidence = {}
     for version, verify in verifiers:
@@ -2514,6 +2515,40 @@ ARCHIVE_INTERVAL_INDEX_MIGRATION = MigrationDefinition(
 )
 
 
+def _archive_export_package_preflight(db: Session) -> dict[str, Any]:
+    state = db.get(SchemaVersionState, CURRENT_STATE_ID)
+    if state is None or state.schema_version != 18 or state.baseline_id != CURRENT_BASELINE_ID or state.status not in SAFE_STATUSES:
+        raise RuntimeError("archive_export_package_source_invalid")
+    return _archive_interval_index_verify(db)
+
+
+def _archive_export_package_apply(db: Session) -> dict[str, Any]:
+    added = "package_items" not in {column["name"] for column in inspect(db.connection()).get_columns("archive_export_jobs")}
+    if added:
+        db.execute(text("ALTER TABLE archive_export_jobs ADD COLUMN package_items JSON NULL"))
+    return {"column_added": added}
+
+
+def _archive_export_package_verify(db: Session) -> dict[str, Any]:
+    column = next((c for c in inspect(db.connection()).get_columns("archive_export_jobs") if c["name"] == "package_items"), None)
+    if not column or str(column["type"]).upper() != "JSON" or not column["nullable"] or column.get("default") is not None:
+        raise RuntimeError("archive_export_package_column_invalid")
+    return {"archive_export_packages": "nullable_selection_and_results"}
+
+
+ARCHIVE_EXPORT_PACKAGES_MIGRATION = MigrationDefinition(
+    migration_id="archive_export_packages_schema_v19", from_version=18, to_version=19,
+    description="Add camera selection and per-camera results to background export packages.",
+    risk=RISK_ADDITIVE_SAFE, transaction_mode="session_transaction",
+    preflight=_archive_export_package_preflight, apply=_archive_export_package_apply, verify=_archive_export_package_verify,
+    safe_failure_summary="Export package migration failed safely.",
+    rollback_note="Existing jobs are unchanged; an older worker must not be used on a database with package jobs. Roll back using the previous database snapshot.",
+    definition_material={"source_schema_version": 18, "target_schema_version": 19,
+                         "columns": {"archive_export_jobs": {"package_items": "JSON NULL"}},
+                         "existing_rows_preserved": True},
+)
+
+
 PRODUCTION_MIGRATIONS = MigrationRegistry(
     (
         STAGE4101_STORAGE_FOUNDATION_MIGRATION,
@@ -2533,6 +2568,7 @@ PRODUCTION_MIGRATIONS = MigrationRegistry(
         ARCHIVE_RESILIENCE_MIGRATION,
         GROUP_RECORDING_MIGRATION,
         ARCHIVE_INTERVAL_INDEX_MIGRATION,
+        ARCHIVE_EXPORT_PACKAGES_MIGRATION,
     ),
     published_variants=(
         STAGE410522_INTEGRITY_ITEM_STATE_MIGRATION,

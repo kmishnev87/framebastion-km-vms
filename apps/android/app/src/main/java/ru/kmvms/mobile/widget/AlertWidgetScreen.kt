@@ -27,6 +27,7 @@ import ru.kmvms.mobile.R
 import ru.kmvms.mobile.data.ApiProblem
 import ru.kmvms.mobile.data.ServerProfile
 import ru.kmvms.mobile.ui.*
+import ru.kmvms.mobile.ui.camera.LabeledChoice
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -115,13 +116,13 @@ private fun minuteText(value: Int) = "%02d:%02d".format(java.util.Locale.ROOT, v
         Image(painterResource(R.drawable.kmvms_menu_events), null, Modifier.size(26.dp))
         Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.widget_title))
     }
-    if (choose) AlertWidgetProfileDialog(profiles, activeId, { profile ->
+    if (choose) AlertWidgetProfileDialog(profiles, activeId, { profile, variant ->
         val activity = context.widgetActivity()
         val prepared = activity != null && WidgetUnreadSync.prepare(activity, profile)
-        val accepted = prepared && AlertWidgetPin.request(context, profile.id)
+        val accepted = prepared && AlertWidgetPin.request(context, profile.id, variant)
         if (accepted) choose = false
         accepted
-    }, { choose = false })
+    }, { choose = false }, choosePosition = true)
     if (manual) AlertDialog(onDismissRequest = { manual = false }, title = { Text(stringResource(R.string.widget_title)) },
         text = { Text(stringResource(R.string.widget_pin_manual)) }, confirmButton = {
             TextButton(onClick = { manual = false }) { Text(stringResource(R.string.close)) }
@@ -129,8 +130,9 @@ private fun minuteText(value: Int) = "%02d:%02d".format(java.util.Locale.ROOT, v
 }
 
 @Composable internal fun AlertWidgetProfileDialog(profiles: List<ServerProfile>, initialId: String?,
-    choose: suspend (ServerProfile) -> Boolean, dismiss: () -> Unit) {
+    choose: suspend (ServerProfile, AlertWidgetVariant) -> Boolean, dismiss: () -> Unit, choosePosition: Boolean = false) {
     var selected by remember { mutableStateOf(initialId?.takeIf { id -> profiles.any { it.id == id } } ?: profiles.firstOrNull()?.id) }
+    var variant by remember { mutableStateOf(AlertWidgetVariant.COUNT) }
     var failed by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -144,6 +146,14 @@ private fun minuteText(value: Int) = "%02d:%02d".format(java.util.Locale.ROOT, v
                     Text(profile.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 } }
             }
+            if (choosePosition && profiles.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                LabeledChoice(stringResource(R.string.widget_name_position), stringResource(variant.caption),
+                    AlertWidgetVariant.entries.map { it.name to stringResource(it.caption) }, !busy, "widget-caption-position") {
+                    variant = AlertWidgetVariant.valueOf(it)
+                    failed = false
+                }
+            }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp).testTag("widget-setup-progress"))
             if (failed) Text(stringResource(R.string.widget_count_setup_failed), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         }
@@ -151,7 +161,7 @@ private fun minuteText(value: Int) = "%02d:%02d".format(java.util.Locale.ROOT, v
         TextButton(onClick = { profiles.firstOrNull { it.id == selected }?.let { profile ->
             busy = true; failed = false
             scope.launch {
-                try { failed = !choose(profile) }
+                try { failed = !choose(profile, variant) }
                 catch (cancelled: CancellationException) { throw cancelled }
                 catch (_: Exception) { failed = true }
                 finally { busy = false }

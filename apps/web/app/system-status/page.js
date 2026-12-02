@@ -109,7 +109,7 @@ export default function SystemStatusPage() {
   const router = useRouter();
   const { currentUser, status: currentUserStatus, loading } = useCurrentUser();
   const { locale, t, text } = useI18n();
-  const systemHealth = useSystemHealthStatus(currentUser, { enabled: Boolean(currentUser), problemLimit: Infinity, overview: false });
+  const systemHealth = useSystemHealthStatus(currentUser, { overview: false });
   const [ready, setReady] = useState(() => Boolean(currentUser) && !loading);
 
   useEffect(() => {
@@ -124,26 +124,31 @@ export default function SystemStatusPage() {
 
   const canRead = systemHealth.canRead && !systemHealth.accessDenied;
   const summary = systemHealth.summary;
-  const summaryLoaded = Boolean(summary);
-  const severity = systemHealth.stale ? "unknown" : safeSeverity(summary?.severity || "unknown");
+  const severity = safeSeverity(summary?.severity);
   const hasProblems = severity === "warning" || severity === "error";
   const problemCount = summary?.problem_count || 0;
+  const hasDetails = Boolean(systemHealth.runtimeStatus);
+  const confirmed = !systemHealth.stale && severity !== "unknown";
+  const noReport = systemHealth.unavailable ? "systemStatus.unavailable" : "systemStatus.loading";
+  const titleKey = systemHealth.stale ? "systemStatus.stale" : !summary ? noReport
+    : severity === "unknown" ? "systemStatus.unconfirmed" : hasProblems ? "systemStatus.problemTitle" : "systemStatus.okTitle";
+  const hintKey = systemHealth.stale ? "systemStatus.staleHint" : !summary
+    ? systemHealth.unavailable ? "systemStatus.unavailableHint" : "systemStatus.loading"
+    : severity === "unknown" ? "systemStatus.unconfirmedHint" : hasProblems ? "systemStatus.problemSummary" : "systemStatus.okSummary";
   const rows = DOMAIN_ORDER.map((domain) => {
     const row = summary?.rows?.find((item) => item.domain === domain);
     return {
       domain,
-      severity: safeSeverity(row?.severity || (summary ? "ok" : "unknown")),
+      severity: safeSeverity(row?.severity),
       problem_count: row?.problem_count || 0,
       affected_count: row?.affected_count || 0,
     };
   });
   const problems = summary?.problems || [];
-  const generatedAt = systemHealth.runtimeStatus?.generated_at_utc
-    || systemHealth.runtimeStatus?.generated_at
-    || "";
+  const generatedAt = systemHealth.checkedAt;
   const generatedAtLabel = formatProductDateTime(
     generatedAt,
-    systemHealth.runtimeStatus?.system_timezone,
+    systemHealth.timezone,
     locale === "en" ? "en-US" : locale === "zh-CN" ? "zh-CN" : "ru-RU"
   ) || "-";
 
@@ -167,11 +172,11 @@ export default function SystemStatusPage() {
               />
               <div>
                 <div className="systemStatusEyebrow">{t("systemStatus.eyebrow")}</div>
-                <h1>{systemHealth.stale ? t("systemStatus.stale") : summary ? (hasProblems ? t("systemStatus.problemTitle") : t("systemStatus.okTitle")) : t("systemStatus.loading")}</h1>
-                <p>{systemHealth.stale ? t("systemStatus.staleHint") : summary ? (hasProblems ? t("systemStatus.problemSummary") : t("systemStatus.okSummary")) : t("systemStatus.loading")}</p>
+                <h1>{t(titleKey)}</h1>
+                <p>{t(hintKey)}</p>
               </div>
-              <div className={`systemStatusScore ${systemHealth.stale ? "unknown" : summaryLoaded ? (hasProblems ? "problem" : "ok") : "unknown"}`}>
-                <strong>{summaryLoaded ? problemCount : "..."}</strong>
+              <div className={`systemStatusScore ${confirmed ? (hasProblems ? "problem" : "ok") : "unknown"}`}>
+                <strong>{confirmed ? problemCount : "—"}</strong>
                 <span>{problemCountLabel(problemCount, t)}</span>
               </div>
             </header>
@@ -198,7 +203,7 @@ export default function SystemStatusPage() {
                   </div>
                   <span>
                     {t("systemStatus.updated")}: {generatedAt ? (
-                      <time dateTime={systemHealth.runtimeStatus?.generated_at_utc || generatedAt} title={generatedAt}>
+                      <time dateTime={generatedAt} title={generatedAt}>
                         {generatedAtLabel}
                       </time>
                     ) : "-"}
@@ -206,12 +211,12 @@ export default function SystemStatusPage() {
                 </div>
 
                 <div className="systemStatusIncidents">
-                  {!summaryLoaded ? (
+                  {!hasDetails ? (
                     <article className="systemStatusIncident unknown">
                       <div className="systemStatusIncidentIcon">...</div>
                       <div>
-                        <h3>{t("systemStatus.loading")}</h3>
-                        <p>{t("systemStatus.loading")}</p>
+                        <h3>{t(noReport)}</h3>
+                        {systemHealth.unavailable ? <p>{t("systemStatus.unavailableHint")}</p> : null}
                         <span>{t("systemStatus.incidentDomain", { domain: t("systemStatus.title") })}</span>
                       </div>
                     </article>
@@ -239,7 +244,12 @@ export default function SystemStatusPage() {
                         </div>
                       </article>
                     );
-                  }) : (
+                  }) : !confirmed ? (
+                    <article className="systemStatusIncident unknown">
+                      <div className="systemStatusIncidentIcon">—</div>
+                      <div><h3>{t(titleKey)}</h3><p>{t(hintKey)}</p></div>
+                    </article>
+                  ) : (
                     <article className="systemStatusIncident ok">
                       <div className="systemStatusIncidentIcon">0</div>
                       <div>

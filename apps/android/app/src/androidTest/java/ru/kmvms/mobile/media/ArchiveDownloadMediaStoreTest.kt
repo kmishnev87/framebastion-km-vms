@@ -14,6 +14,7 @@ import okio.Buffer
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertThrows
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -22,12 +23,69 @@ import ru.kmvms.mobile.archive.ArchiveDownloadDestination
 import ru.kmvms.mobile.archive.ArchiveDownloadJournal
 import ru.kmvms.mobile.archive.VerifiedArchiveDownload
 import ru.kmvms.mobile.archive.archiveDownloadDestination
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.util.UUID
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
 
 @RunWith(AndroidJUnit4::class)
 class ArchiveDownloadMediaStoreTest {
+    @Test fun multicameraPackageIsPublishedAsOneZipInDownloads() {
+        assumeTrue(Build.VERSION.SDK_INT >= 29)
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val id = UUID.randomUUID()
+        val name = "KMVMS package $id.zip"
+        val receipt = File(context.cacheDir, "$id.publish")
+        val checkpoint = File(context.cacheDir, "$id.state")
+        val output = ByteArrayOutputStream()
+        val passport = """{"selected_count":4,"ready_count":3}"""
+        ZipOutputStream(output).use { zip ->
+            zip.putNextEntry(ZipEntry("manifest.json"))
+            zip.write(passport.toByteArray())
+            zip.closeEntry()
+        }
+        val payload = output.toByteArray()
+        val destination = archiveDownloadDestination(context, id, name)
+        val key = Uri.parse(destination.prepare())
+        try {
+            val journal = ArchiveDownloadJournal(receipt, destination)
+            MockWebServer().use { server ->
+                server.enqueue(MockResponse().setHeader("Content-Type", "application/zip")
+                    .setBody(Buffer().write(payload)))
+                val transfer = journal.openTransfer(checkpoint)
+                val http = OkHttpClient()
+                val bytes = transfer.copy(fetch = { _, _ ->
+                    http.newCall(Request.Builder().url(server.url("/package.zip")).build()).execute()
+                })
+                journal.seal(bytes, name, transfer.verifiedHash)
+                assertEquals(name, journal.publishIfReady {})
+                assertEquals(1, server.requestCount)
+            }
+            assertEquals("application/zip", context.contentResolver.getType(key))
+            val row = context.contentResolver.query(key,
+                arrayOf(MediaStore.Downloads.DISPLAY_NAME, MediaStore.Downloads.RELATIVE_PATH, MediaStore.Downloads.IS_PENDING),
+                null, null, null)
+            assertNotNull(row)
+            row!!.use {
+                check(it.moveToFirst())
+                assertEquals(name, it.getString(0))
+                assertEquals("Download/", it.getString(1))
+                assertEquals(0, it.getInt(2))
+            }
+            ZipInputStream(checkNotNull(context.contentResolver.openInputStream(key))).use {
+                assertEquals("manifest.json", it.nextEntry.name)
+                assertEquals(passport, it.readBytes().toString(Charsets.UTF_8))
+            }
+        } finally {
+            context.contentResolver.delete(key, null, null)
+            receipt.delete()
+            checkpoint.delete()
+        }
+    }
+
     @Test fun pendingItemAndPublishedResultSurviveFreshWorkerInstancesWithoutASecondCopy() {
         assumeTrue(Build.VERSION.SDK_INT >= 29)
         val context = InstrumentationRegistry.getInstrumentation().targetContext

@@ -235,22 +235,6 @@ textarea {
 .systemHealthNavItem.attention {
   border-color: #fecaca;
   background: #fff7f7;
-  animation: systemHealthPulse 2.8s ease-in-out infinite;
-}
-
-.systemHealthNavItem-unknown .topNavIconImage {
-  opacity: 0.5;
-  filter: grayscale(1);
-}
-
-@keyframes systemHealthPulse {
-  0%,
-  100% {
-    box-shadow: 0 0 0 rgba(220, 38, 38, 0);
-  }
-  50% {
-    box-shadow: 0 0 0 4px rgba(220, 38, 38, 0.12);
-  }
 }
 
 .topNavIconImage {

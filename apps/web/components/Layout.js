@@ -180,12 +180,6 @@ export default function Layout({ children, className = "" }) {
             <SystemHealthIndicator
               currentUser={currentUser}
               pathname={pathname}
-              label={t("nav.systemHealth")}
-              stateLabels={{
-                unknown: t("nav.systemHealthUnknown"),
-                healthy: t("nav.systemHealthHealthy"),
-                problem: t("nav.systemHealthProblem"),
-              }}
             />
             {canOpenRecording ? (
               <Link href="/ai-recording"

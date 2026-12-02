@@ -155,6 +155,7 @@ export default function VideoZoomPanSurface({
     const element = surfaceRef.current;
     if (!element) return undefined;
     function handleWheel(event) {
+      if (!event.ctrlKey && element.closest("[data-workspace-scroll-columns]") && !element.closest(".fullscreen")) return;
       stopHandledGesture(event);
       const factor = Math.exp(-Number(event.deltaY || 0) * 0.0015);
       const targetElement = gestureElement();

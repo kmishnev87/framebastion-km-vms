@@ -10,8 +10,8 @@ test('large clips retain the duration bound, not the old four GiB cap', () => {
   vm.runInContext(read('lib/archiveExports.js').replace(/^import .*;$/gm, '').replace(/\bexport /g, '') + '\nglobalThis.limits = DEFAULT_ARCHIVE_EXPORT_LIMITS;', context);
   assert.equal(context.limits.max_estimated_source_bytes, null);
   assert.ok(context.limits.max_source_segments >= 180);
-  assert.equal(context.validateArchiveExportSelection({startTs:'2026-11-01T00:00:00',endTs:'2026-11-01T03:00:00',estimatedSourceBytes:12*1024**3}), '');
-  assert.ok(context.validateArchiveExportSelection({startTs:'2026-11-01T00:00:00',endTs:'2026-11-01T03:00:01'}));
+  assert.equal(context.validateArchiveExportSelection({startTs:'2026-11-01T00:00:00',endTs:'2026-11-02T00:00:00',estimatedSourceBytes:12*1024**3}), '');
+  assert.ok(context.validateArchiveExportSelection({startTs:'2026-11-01T00:00:00Z',endTs:'2026-11-02T00:00:00.001Z'}));
 });
 
 test('both screens use the common dialog with their own context and clock adapter', () => {
@@ -32,7 +32,22 @@ test('saved selection clears; list paging and deletion cannot cross an auth sess
   assert.match(hook, /requestId !== recentRequestRef.current/);
   assert.match(hook, /method: "DELETE", signal: operation.signal/);
   assert.match(hook, /if \(!operation.isCurrent\(\)\) return false/);
-  assert.match(read('components/ArchiveExportResult.js'), /confirmDelete \? copy.deleteConfirm/);
+});
+
+test('clip deletion confirms the captured selection without replacing the saved actions', () => {
+  const dialog = read('components/ArchiveExportDialog.js');
+  const actions = read('components/ArchiveExportResult.js');
+  assert.match(actions, /onClick=\{onRequestDelete\}/);
+  assert.doesNotMatch(actions, /confirmDelete|copy.deleteConfirm/);
+  assert.match(dialog, /setDeleteTarget\(job\)/);
+  assert.match(dialog, /await remove\(deleteTarget.id\)/);
+  assert.match(dialog, /toggleAttribute\("inert", confirmingDelete\)/);
+  assert.match(dialog, /<OperationDialog dialog=\{deleteTarget \? \{[\s\S]*message: deleteTarget\.package \? copy\.deletePackageConfirm : copy\.deleteConfirm/);
+});
+
+test('saved clip names share the timeline camera type style', () => {
+  assert.match(read('components/ArchiveExportDialog.js'), /<strong className="archiveClipCameraName">\{item\.package[\s\S]*?item\.camera/);
+  assert.match(read('app/styles/100-chronology-workspace.css'), /\.chronologyCameraName,\s*\.archiveClipCameraName\s*\{/);
 });
 
 test('history is filtered and paged, separates old results from current relevance, and has no timer', () => {

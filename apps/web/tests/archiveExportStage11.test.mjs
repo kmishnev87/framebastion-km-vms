@@ -109,5 +109,5 @@ assert.equal(visibleSources.includes("Evidence export"), false);
 assert.equal(visibleSources.includes("\u0414\u043e\u043a\u0430\u0437\u0430\u0442\u0435\u043b\u044c\u043d\u044b\u0439 \u044d\u043a\u0441\u043f\u043e\u0440\u0442"), false);
 assert.equal(helper.includes(removedBlobFirst), false);
 assert.equal(helper.includes("createObjectURL(blob)"), true);
-assert.equal(helper.includes("3 * 60 * 60"), true);
+assert.equal(helper.includes("24 * 60 * 60"), true);
 assert.equal(helper.includes("1800"), false);

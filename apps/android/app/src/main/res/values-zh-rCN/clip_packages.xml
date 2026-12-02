@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="clip_all_cameras">全部摄像机</string>
+    <string name="clip_choose_cameras">选择摄像机</string>
+    <string name="clip_camera_done">完成</string>
+    <string name="clip_end_latest">最晚可选 %1$s（含）</string>
+    <string name="clip_end_clamped">已设为最晚时间：%1$s</string>
+    <string name="clip_package_camera_limit">一次最多可导出 %1$d 台摄像机。</string>
+    <string name="timeline_camera_limit">最多同时显示 %1$d 台摄像机</string>
+    <string name="timeline_first_cameras">前 %1$d 台</string>
+    <string name="clip_workspace_cameras_needed">添加摄像机到工作区</string>
+    <string name="clip_selected_cameras">已选：%1$d</string>
+    <string name="clip_package_title">片段包（%1$d 台摄像机）</string>
+    <string name="clip_package_results">%2$d 台中有 %1$d 台</string>
+    <string name="clip_camera_no_recordings">无录像</string>
+    <string name="clip_package_no_footage">所选摄像机在此时间范围内均无录像。</string>
+    <string name="clip_package_skips">片段包将跳过空白时段和无录像的摄像机。</string>
+    <string name="clip_package_download">下载 ZIP</string>
+    <string name="clip_package_ready">片段包可下载</string>
+    <string name="clip_package_open">打开片段包</string>
+    <string name="clip_package_delete">删除 ZIP 及其说明文件？原始摄像机录像将保留在存档中。</string>
+</resources>

@@ -4,7 +4,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { CameraPtzBadge, CameraPtzControls } from "./CameraPtz";
 import { clampPtzPanel, fullscreenPtzPosition } from "../../lib/ptzUiGeometry";
 
-export default function FloatingCameraPtz({ camera, capability, expanded, onToggle, position: savedPosition,
+export default function FloatingCameraPtz({ camera, capability, expanded, onToggle, tileFullscreen, controlsId, position: savedPosition,
   onPositionChange, ...controls }) {
   const root = useRef(null), drag = useRef(null), report = useRef(onPositionChange);
   const anchor = useRef(savedPosition || null);
@@ -30,10 +30,12 @@ export default function FloatingCameraPtz({ camera, capability, expanded, onTogg
         const menuBounds = menu.getBoundingClientRect(), buttonBounds = button.getBoundingClientRect();
         const next = { right: bounds.right - menuBounds.left + 8, top: buttonBounds.top - bounds.top };
         setDefaultInset(previous => previous?.right === next.right && previous?.top === next.top ? previous : next);
-      }
+      } else setDefaultInset(null);
+      // In the system fullscreen, the actual canvas tile is the boundary,
+      // including when the browser is using CSS fullscreen.
       const next = fullscreenPtzPosition(anchor.current, bounds, panel.getBoundingClientRect(),
         { width: document.documentElement.clientWidth, height: document.documentElement.clientHeight },
-        Boolean(document.fullscreenElement?.contains(panel)));
+        !tileFullscreen || Boolean(document.fullscreenElement?.contains(panel)));
       setPosition(previous => previous?.x === next?.x && previous?.y === next?.y ? previous : next);
     };
     const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(check) : null;
@@ -47,7 +49,7 @@ export default function FloatingCameraPtz({ camera, capability, expanded, onTogg
       document.removeEventListener("fullscreenchange", check);
       window.removeEventListener("resize", check);
     };
-  }, [savedPosition]);
+  }, [savedPosition, tileFullscreen]);
   function finish(event) {
     const gesture = drag.current;
     if (!gesture || gesture.id !== event.pointerId) return;
@@ -76,7 +78,8 @@ export default function FloatingCameraPtz({ camera, capability, expanded, onTogg
     }}
     onPointerUpCapture={finish} onPointerCancelCapture={finish} onLostPointerCapture={finish}
     onDoubleClick={event => event.stopPropagation()}>
-    <CameraPtzBadge camera={camera} capability={capability} expanded={expanded} onClick={onToggle} />
-    {expanded ? <CameraPtzControls camera={camera} capability={capability} overlay {...controls} /> : null}
+    {tileFullscreen ? <CameraPtzBadge camera={camera} capability={capability} expanded={expanded}
+      controls={expanded ? controlsId : undefined} onClick={onToggle} /> : null}
+    {expanded ? <CameraPtzControls id={controlsId} camera={camera} capability={capability} overlay {...controls} /> : null}
   </div>;
 }

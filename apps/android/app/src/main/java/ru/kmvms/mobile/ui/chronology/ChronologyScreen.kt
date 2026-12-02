@@ -27,7 +27,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
@@ -62,6 +64,11 @@ import ru.kmvms.mobile.ui.Muted
 import ru.kmvms.mobile.ui.Outline
 import ru.kmvms.mobile.ui.SoftAccent
 import ru.kmvms.mobile.ui.archive.ClipTimeDialog
+import ru.kmvms.mobile.ui.archive.ClipDraft
+import ru.kmvms.mobile.ui.archive.ClipSelection
+import ru.kmvms.mobile.ui.archive.ClipsScreen
+import ru.kmvms.mobile.archive.ArchiveApi
+import ru.kmvms.mobile.archive.ArchiveCamera
 import ru.kmvms.mobile.archive.zoneLabel
 import ru.kmvms.mobile.ui.live.SpeakerIcon
 import ru.kmvms.mobile.ui.live.VideoSurface
@@ -74,10 +81,12 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 
 @UnstableApi
 @Composable fun ChronologyScreen(api: NasApi, cameras: List<Camera>, immersive: (Boolean) -> Unit, message: (String) -> Unit,
-                                initial: MobileVideoRequest? = null) {
+                                initial: MobileVideoRequest? = null, canExport: Boolean = false) {
     val context = LocalContext.current
     var savedPosition by rememberSaveable { mutableLongStateOf(System.currentTimeMillis() - 5 * 60_000) }
     var savedZone by rememberSaveable { mutableStateOf("UTC") }
@@ -85,14 +94,39 @@ import java.time.format.DateTimeFormatter
     val controller = remember(api) { ChronologyController(context, ChronologyApi(api), savedPosition, ZoneId.of(savedZone), LocalDate.parse(savedDay)) }
     val state by controller.state.collectAsStateWithLifecycle()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    var chosen by rememberSaveable { mutableStateOf(listOf<Long>()) }
+    var cameraSelection by rememberSaveable { mutableStateOf(listOf<Long>()) }
+    val chosen = cameraSelection.take(ChronologyWorkspaceLimit)
     var chooseCameras by remember { mutableStateOf(false) }
     var chooseTime by remember { mutableStateOf(false) }
     var fullscreen by rememberSaveable { mutableStateOf<Long?>(null) }
+    var clipDraft by remember { mutableStateOf<ClipDraft?>(null) }
+    var clipSelection by remember { mutableStateOf<ClipSelection?>(null) }
     val moment = Instant.ofEpochMilli(state.position).atZone(state.zone)
     val configuration = LocalConfiguration.current
     val compact = configuration.screenHeightDp < 500 && configuration.screenWidthDp > configuration.screenHeightDp
     val failure = stringResource(R.string.server_error)
+    val clipLabel = stringResource(R.string.create_clip)
+    fun openClip() {
+        clipDraft = ClipDraft(chosen.singleOrNull() ?: 0L, "", moment.minusSeconds(15).toOffsetDateTime(),
+            moment.plusSeconds(15).toOffsetDateTime())
+    }
+    fun closeClip() { clipSelection = null; clipDraft = null }
+    val clipViewport = remember(clipSelection?.start,clipSelection?.end,state.zone) { clipSelection?.let { clipRulerViewport(it,state.zone) } }
+    val selectedForClip = clipSelection?.cameraIds.orEmpty().toSet()
+    val clipIds = state.selected.filter { it in selectedForClip } + state.selected.filterNot { it in selectedForClip }
+    val clipTrackScroll = rememberScrollState()
+    LaunchedEffect(selectedForClip) { if(selectedForClip.isNotEmpty()) clipTrackScroll.scrollTo(0) }
+    val clipWindows = remember(clipViewport,state.selected) { mutableStateOf<Map<Long,List<TimelineRange>>?>(null) }
+    val previewApi = remember(api) { ChronologyApi(api) }
+    LaunchedEffect(clipViewport,state.selected) {
+        val window = clipViewport ?: return@LaunchedEffect
+        if(state.selected.isEmpty())return@LaunchedEffect
+        delay(420)
+        try { clipWindows.value = previewApi.ranges(state.selected,Instant.ofEpochMilli(window.start),Instant.ofEpochMilli(window.end)).cameras }
+        catch(cancelled:CancellationException){throw cancelled}
+        catch(_:Exception){ /* Leave the selection visible without inventing availability. */ }
+    }
+    val clipPreview = clipViewport?.let { ClipRulerPreview(clipSelection!!,it,clipIds,clipWindows.value ?: state.ranges) }
     var archiveCameras by remember(api) { mutableStateOf(cameras) }
     LaunchedEffect(api, cameras) {
         try { archiveCameras = ChronologyApi(api).cameras() }
@@ -103,7 +137,7 @@ import java.time.format.DateTimeFormatter
     LaunchedEffect(controller, chosen) { controller.select(chosen) }
     LaunchedEffect(controller, initial?.key) {
         initial?.archiveTime?.let { position ->
-            chosen = listOf(initial.cameraId)
+            cameraSelection = listOf(initial.cameraId)
             controller.openEventRecording(initial.cameraId, position, initial.archivePlaybackRef)
             fullscreen = initial.cameraId
         }
@@ -118,6 +152,7 @@ import java.time.format.DateTimeFormatter
     LaunchedEffect(fullscreen) { immersive(fullscreen != null) }
     DisposableEffect(Unit) { onDispose { immersive(false) } }
     BackHandler(fullscreen != null) { fullscreen = null }
+    BackHandler(clipDraft != null) { closeClip() }
 
     val expanded = fullscreen
     if (expanded != null && expanded in state.selected) {
@@ -127,15 +162,16 @@ import java.time.format.DateTimeFormatter
             onCameraSwipe = if (state.selected.size > 1) { step ->
                 adjacentCamera(state.selected, expanded, step)?.let { fullscreen = it }
             } else null) { fullscreen = null } }
-    } else Column(Modifier.fillMaxSize()) {
+    } else ChronologyPanels(sideBySide = compact && clipDraft != null, ruler = {
         Surface(color = Color.White) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (!compact) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (clipDraft == null && !compact) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.chronology), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    if (canExport && chosen.isNotEmpty()) TextButton(::openClip,modifier=Modifier.testTag("timeline-create-clip")) { Text(clipLabel) }
                     CameraSelectionButton(chosen.size, archiveCameras.size, { chooseCameras = true }, Modifier.testTag("timeline-cameras"))
                     IconButton(onClick = controller::refreshRanges, enabled = !state.loadingRanges) { Icon(Icons.Default.Refresh, stringResource(R.string.refresh)) }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (clipDraft == null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedButton(onClick = {
                         val day = state.day
                         DatePickerDialog(context, { _, year, month, date -> controller.day(LocalDate.of(year, month + 1, date)) }, day.year, day.monthValue - 1, day.dayOfMonth).show()
@@ -145,15 +181,20 @@ import java.time.format.DateTimeFormatter
                     }
                     if (compact) {
                         TimelineControls(controller, state, Modifier.weight(1f))
+                        if (canExport && chosen.isNotEmpty()) TextButton(::openClip,modifier=Modifier.testTag("timeline-create-clip")) { Text(clipLabel) }
                         CameraSelectionButton(chosen.size, archiveCameras.size, { chooseCameras = true }, Modifier.testTag("timeline-cameras"))
                         IconButton(onClick = controller::refreshRanges, enabled = !state.loadingRanges) { Icon(Icons.Default.Refresh, stringResource(R.string.refresh)) }
                     }
                 }
-                if (!compact) TimelineControls(controller, state)
-                TimelineRuler(state, archiveCameras, controller::seek,controller::rangeWindow)
+                if (clipDraft == null && !compact) TimelineControls(controller, state)
+                Box(if (clipDraft != null) Modifier.heightIn(max=190.dp).verticalScroll(clipTrackScroll) else Modifier) {
+                    TimelineRuler(state, archiveCameras, controller::seek,controller::rangeWindow,clipPreview=clipPreview,readOnly=clipDraft!=null)
+                }
             }
         }
-        LazyColumn(Modifier.fillMaxSize().testTag("timeline-videos"), contentPadding = PaddingValues(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    }, workspace = {
+        Box(Modifier.fillMaxSize()) {
+          LazyColumn(Modifier.fillMaxSize().testTag("timeline-videos"), contentPadding = PaddingValues(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (chosen.isEmpty()) item { TextButton(onClick = { chooseCameras = true }, modifier = Modifier.fillMaxWidth().height(120.dp)) { Text(stringResource(R.string.timeline_add_cameras)) } }
             items(state.selected.chunked(if (compact) 2 else 1), key = { it.joinToString(",") }) { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -161,18 +202,56 @@ import java.time.format.DateTimeFormatter
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(start = 4.dp)) {
                         Text(archiveCameras.find { it.id == id }?.let { it.name + if(it.deleted) " (${stringResource(R.string.deleted_camera)})" else "" } ?: initial?.takeIf { it.cameraId == id }?.cameraName.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-                        IconButton(onClick = { chosen = chosen - id }, modifier = Modifier.size(36.dp).testTag("timeline-close-$id")) { Icon(Icons.Default.Close, stringResource(R.string.close), modifier = Modifier.size(18.dp)) }
+                        IconButton(onClick = { cameraSelection = chosen - id }, modifier = Modifier.size(36.dp).testTag("timeline-close-$id")) { Icon(Icons.Default.Close, stringResource(R.string.close), modifier = Modifier.size(18.dp)) }
                     }
                     TimelineVideo(controller, state, id, Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp))) { fullscreen = id }
                 } } }
                 if (compact && row.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
+          }
+          if (canExport) clipDraft?.let { draft ->
+            val archiveApi = remember(api) { ArchiveApi(api) }
+            Surface(shape = MaterialTheme.shapes.medium,color=MaterialTheme.colorScheme.surface,
+                modifier=Modifier.fillMaxSize().testTag("timeline-clip-editor")) {
+                val workspaceCameras = state.selected.mapNotNull { id -> archiveCameras.firstOrNull { it.id==id } }
+                ClipsScreen(archiveApi, workspaceCameras.map { ArchiveCamera(it.id,it.name,it.deleted) }, state.zone,
+                    ::closeClip, message, initial = draft, onRangeChange = { clipSelection = it }, multiCamera = true)
+            }
+          }
         }
+    })
+    if (chooseCameras) OrderedCameraPicker(archiveCameras, chosen, { chooseCameras = false },
+        includeRetained = true, tagPrefix = "timeline", maximum = ChronologyWorkspaceLimit) { selected ->
+        cameraSelection = selected; chooseCameras = false
     }
-    if (chooseCameras) OrderedCameraPicker(archiveCameras, chosen, { chooseCameras = false }, includeRetained = true, tagPrefix = "timeline") { selected -> chosen = selected; chooseCameras = false }
     if (chooseTime) ClipTimeDialog("timeline", moment.toLocalTime(), { chooseTime = false }) { time ->
         controller.seek(state.day.atTime(time).atZone(state.zone).toInstant().toEpochMilli()); chooseTime = false
+    }
+}
+
+// Keep both Compose subtrees in the same slots when the editor opens. The
+// normal timeline cursor/scale and the video workspace keep their state.
+@Composable internal fun ChronologyPanels(sideBySide: Boolean, ruler: @Composable () -> Unit, workspace: @Composable () -> Unit) {
+    Layout(
+        modifier = Modifier.fillMaxSize(),
+        content = {
+            Box { ruler() }
+            Box { workspace() }
+        },
+    ) { panels, constraints ->
+        val width = constraints.maxWidth
+        val height = constraints.maxHeight
+        val gap = if (sideBySide) 8.dp.roundToPx().coerceAtMost(width) else 0
+        val rulerWidth = if (sideBySide) ((width - gap) * .38f).toInt() else width
+        val clock = panels[0].measure(Constraints(minWidth = rulerWidth, maxWidth = rulerWidth, maxHeight = height))
+        val room = if (sideBySide) Constraints.fixed(width - rulerWidth - gap, height)
+            else Constraints.fixed(width, (height - clock.height).coerceAtLeast(0))
+        val editor = panels[1].measure(room)
+        layout(width, height) {
+            clock.placeRelative(0, 0)
+            editor.placeRelative(if (sideBySide) rulerWidth + gap else 0, if (sideBySide) 0 else clock.height)
+        }
     }
 }
 

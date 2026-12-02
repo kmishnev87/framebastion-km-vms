@@ -509,7 +509,7 @@
 .chronologyTimelineFrame {
   position: relative;
   --chronology-axis-left: 188px;
-  --chronology-axis-right: 10px;
+  --chronology-axis-right: calc(10px + var(--chronology-track-gutter, 0px));
 }
 
 .chronologyTimelineTimeLayer {
@@ -651,8 +651,6 @@
   box-shadow: 0 6px 16px rgba(15, 23, 42, 0.08);
 }
 
-.chronologyTimelineOriginalTime { display: block; max-width: 100%; font-size: 9px; font-weight: 400; overflow: hidden; text-overflow: ellipsis; }
-
 .chronologyTimelineCenterLabel.preview {
   border-color: rgba(14, 165, 233, 0.4);
   background: rgba(240, 249, 255, 0.96);
@@ -702,6 +700,83 @@
   border-radius: 8px;
   background: rgba(241, 245, 249, 0.9);
   overflow: hidden;
+}
+
+.chronologyTimelineCard.compact:not(.fullscreenScrubber) .chronologyTimelineHeader {
+  height: 34px; margin-bottom: 4px;
+}
+.chronologyTimelineCard.compact:not(.fullscreenScrubber) .chronologyTimelineHeader.hasToolbar {
+  --chronology-stamp-width: 66px;
+  --chronology-toolbar-areas: "controls stamp context";
+  display: grid;
+  grid-template-areas: var(--chronology-toolbar-areas);
+  grid-template-columns: minmax(0, calc((100% + var(--chronology-axis-left) - var(--chronology-axis-right) - var(--chronology-stamp-width)) / 2))
+                        var(--chronology-stamp-width) minmax(0, 1fr);
+  height: auto;
+  min-height: 32px;
+  gap: 4px 0;
+  align-items: center;
+}
+.chronologyTimelineHeader.hasToolbar > .chronologyToolbar { grid-area: controls; }
+.chronologyTimelineHeader.hasToolbar > .chronologyTimelineHeaderCenter { grid-area: stamp; position: static; }
+.chronologyTimelineHeader.hasToolbar > .chronologyTimelineContext {
+  grid-area: context;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.chronologyTimelineHeader.hasToolbar .chronologyTimelineZoomControls { flex: 0 0 auto; }
+.chronologyTimelineCard.compact:not(.fullscreenScrubber) .chronologyTimelineFrame { container-type: inline-size; }
+.chronologyTimelineCard.compact:not(.fullscreenScrubber) .chronologyTimelineAxis { height: 28px; }
+.chronologyTimelineCard.compact:not(.fullscreenScrubber) .chronologyTimelineTracks { padding-top: 32px; padding-bottom: 5px; gap: 5px; }
+.chronologyTimelineTrackViewport.isScrollLimited {
+  margin-top: 32px;
+  max-block-size: var(--chronology-visible-track-height, 147px);
+  overflow: hidden auto;
+  overscroll-behavior-y: contain;
+}
+.chronologyTimelineCard.compact:not(.fullscreenScrubber) .isScrollLimited > .chronologyTimelineTracks { padding-top: 0; }
+.chronologyTimelineCard.compact:not(.fullscreenScrubber) .chronologyTimelineBody { min-height: 68px; }
+.chronologyTimelineCard.compact:not(.fullscreenScrubber) .chronologyTimelineHeaderCenter { align-items: center; }
+.chronologyTimelineCard.compact:not(.fullscreenScrubber) .chronologyTimelineCenterLabel { display: grid; justify-items: center; text-align: center; gap: 1px; }
+.chronologyTimelineHeader.hasToolbar .chronologyTimelineCenterLabel {
+  padding: 2px 5px;
+  border-radius: 6px;
+  max-width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+.chronologyTimelineHeaderStatus {
+  min-width: 0;
+  padding-inline-start: 4px;
+  text-align: end;
+  font-size: 11px; line-height: 1.15; font-weight: 600; color: #64748b;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chronologyTimelineHeaderStatus.error { color: #b91c1c; }
+.chronologyTimelineHeaderStatusShort { display: none; }
+.chronologyShell.systemFullscreen .chronologyTimelineHeaderStatus { color: #a4b7ce; }
+.chronologyShell.systemFullscreen .chronologyTimelineHeaderStatus.error { color: #fca5a5; }
+.chronologyExportSelection { position: absolute; top: 0; z-index: 8; border: 1px solid #2e82c7; border-radius: 3px; box-sizing: border-box; pointer-events: none; }
+.chronologyExportCameraTint { position: absolute; inset-block: 0; background: rgba(67, 151, 221, .24); pointer-events: none; }
+.chronologyShell.systemFullscreen .chronologyExportSelection { border-color: #8bc7fd; }
+@container (max-width: 1000px) {
+  .chronologyTimelineCard.compact:not(.fullscreenScrubber) .chronologyTimelineHeader.hasToolbar {
+    --chronology-toolbar-areas: "controls controls controls" ". stamp context";
+  }
+}
+@media (max-width: 1100px) {
+  .chronologyTimelineCard.compact:not(.fullscreenScrubber) .chronologyTimelineHeader.hasToolbar {
+    --chronology-toolbar-areas: "controls controls controls" ". stamp context";
+  }
+}
+@container (max-width: 410px) {
+  .chronologyTimelineHeaderStatus { font-size: 10px; }
+  .chronologyTimelineHeaderStatusFull { display: none; }
+  .chronologyTimelineHeaderStatusShort { display: inline; }
 }
 
 .chronologyTimelineRange {

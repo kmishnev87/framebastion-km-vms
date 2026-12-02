@@ -367,22 +367,58 @@
 
 /* Shared clip dialog: fixed shell, quiet status and one aligned action row. */
 .archiveExportModal.archiveClipDialog {
-  width: min(760px, calc(100vw - 32px));
-  height: min(520px, calc(100dvh - 32px));
+  width: min(860px, calc(100vw - 32px));
+  height: min(638px, calc(100dvh - 32px));
   box-sizing: border-box;
-  padding: 22px;
+  position: relative;
+  padding: 16px 20px;
   border-radius: 18px;
   display: grid;
   grid-template-rows: auto auto minmax(0, 1fr) auto;
-  gap: 16px;
-  overflow: hidden;
+  gap: 10px;
+  overflow: clip;
 }
+.modalBackdrop.archiveClipAnchoredBackdrop {
+  /* When the workspace is mostly below the fold, leave room to use the form. */
+  --clip-layout-top: min(var(--clip-top), max(8px, calc(100dvh - 420px)));
+  align-items: flex-start;
+  padding: var(--clip-layout-top) 16px 0;
+  box-sizing: border-box;
+}
+.modalBackdrop[data-clip-source="chronology"] { background: transparent; backdrop-filter: none; }
+.archiveClipAnchoredBackdrop .archiveExportModal.archiveClipDialog {
+  width: min(980px, 100%);
+  height: calc(100dvh - var(--clip-layout-top) - 8px);
+  max-height: none;
+}
+.archiveClipHeaderIcon {
+  display: grid; place-items: center; flex: 0 0 32px; width: 32px; height: 32px;
+  padding: 0; border: 1px solid #dbe3ef; border-radius: 8px; background: #f8fafc;
+  color: #475569; cursor: pointer;
+}
+.archiveClipHeaderIcon:hover:not(:disabled) { background: #edf2f8; }
+.archiveClipHeaderIcon svg { display: block; width: 18px; height: 18px; pointer-events: none; }
+.archiveClipReadyToast {
+  position: fixed; top: 16px; right: 16px; z-index: 1150; display: flex; flex-wrap: wrap;
+  align-items: center; gap: 8px 12px; max-width: calc(100vw - 32px); padding: 7px 10px 7px 14px;
+  border: 1px solid #a7d8c6; border-radius: 12px; color: #145144; background: #effbf5;
+  box-shadow: 0 8px 24px #172c2630; font-size: 13px;
+}
+.archiveClipToastActions { display: flex; align-items: center; gap: 6px; margin-inline-start: auto; }
+.archiveClipToastOpen {
+  display: grid; place-items: center; height: 28px; padding: 0 10px; border: 1px solid #bfdbfe;
+  border-radius: 8px; background: #eff6ff; color: #1e40af; font-size: 12px; line-height: 1;
+  white-space: nowrap; cursor: pointer;
+}
+.archiveClipToastOpen:hover { background: #eaf2fb; }
+.archiveClipToastClose { flex: 0 0 28px; width: 28px; height: 28px; }
+.archiveClipReadyToast button:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
 .archiveClipDialog .modalHeader { display: flex; align-items: center; gap: 14px; margin: 0; }
-.archiveClipDialog .modalHeader > div:first-child { flex: 1; min-width: 0; }
-.archiveExportTitle { margin: 0; font-size: 24px; line-height: 1.2; }
-.archiveClipSource { display: block; color: #64748b; margin-top: 5px; font-size: 13px; }
+.archiveClipDialog .modalHeader > div:first-child { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; flex: 1; min-width: 0; }
+.archiveExportTitle { margin: 0; font-size: 20px; line-height: 1.2; }
+.archiveClipSource { color: #64748b; font-size: 12px; }
 .archiveClipHelp { position: relative; color: #475569; }
-.archiveClipHelp > summary { display: grid; place-items: center; width: 30px; height: 30px; border: 1px solid #dbe3ef; border-radius: 50%; cursor: pointer; list-style: none; }
+.archiveClipHelp > summary { list-style: none; }
 .archiveClipHelp > summary::-webkit-details-marker { display: none; }
 .archiveClipHelp > div { position: absolute; right: 0; top: 38px; width: min(310px, calc(100vw - 100px)); padding: 14px; border: 1px solid #dbe3ef; background: #fff; box-shadow: 0 6px 20px #0f172a18; border-radius: 10px; z-index: 5; font-size: 13px; line-height: 1.5; }
 .archiveClipHelp p { margin: 8px 0 0; }
@@ -390,11 +426,108 @@
 .archiveClipTabs button { padding: 8px 2px; border: 0; border-bottom: 2px solid transparent; color: #64748b; background: transparent; font: inherit; cursor: pointer; }
 .archiveClipTabs button.isActive { color: #1d4ed8; border-color: #93c5fd; }
 .archiveClipTabs button:disabled { cursor: default; }
-.archiveClipPanel { min-height: 0; overflow: auto; padding: 2px; display: flex; flex-direction: column; gap: 14px; }
-.archiveExportFields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+.archiveClipPanel { min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding: 2px 6px 2px 2px; display: flex; flex-direction: column; gap: 10px; }
+.archiveExportFields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px 16px; }
 .archiveExportField { display: grid; gap: 6px; min-width: 0; color: #475569; font-size: 13px; font-weight: 400; }
-.archiveExportField .input, .archiveExportField .select { min-width: 0; width: 100%; min-height: 42px; box-sizing: border-box; padding: 8px 10px; border-radius: 9px; font: inherit; }
+.archiveExportField .input, .archiveExportField .select { min-width: 0; width: 100%; min-height: 38px; box-sizing: border-box; padding: 6px 10px; border-radius: 9px; font: inherit; }
+.archiveClipEndInput { position: relative; }
+.archiveClipEndInput .input { padding-inline-end: 40px; font-variant-numeric: tabular-nums; }
+.archiveClipEndInput input[aria-invalid="true"] { border-color: #b91c1c; }
+.archiveClipEndInput button {
+  position: absolute; inset: 3px 4px 3px auto; display: grid; width: 30px; place-items: center;
+  padding: 0; border: 0; border-radius: 6px; background: transparent; color: #475569; cursor: pointer;
+}
+.archiveClipEndInput button:hover:not(:disabled), .archiveClipEndInput button[aria-expanded="true"] { background: #edf4ff; color: #1d4ed8; }
+.archiveClipEndInput button:disabled { opacity: .44; cursor: default; }
+.archiveClipEndPopup {
+  position: absolute; z-index: 8; top: 8px; inset-inline-start: 8px; box-sizing: border-box;
+  width: min(296px, calc(100% - 16px)); max-height: calc(100% - 16px); overflow: auto;
+  display: grid; gap: 8px; padding: 12px; color: #0f172a; background: #fff;
+  border: 1px solid #dce5ef; border-radius: 10px; box-shadow: 0 6px 20px #17263a24;
+  font: inherit; font-size: 13px; overscroll-behavior: contain;
+}
+.archiveClipEndPopup:focus { outline: none; }
+.archiveClipEndMonth { display: grid; grid-template-columns: 28px minmax(0, 1fr) 28px; align-items: center; text-align: center; }
+.archiveClipEndMonth > span { text-transform: capitalize; }
+.archiveClipEndMonth button, .archiveClipEndDays button {
+  min-width: 0; height: 28px; padding: 0; border: 1px solid transparent; border-radius: 5px;
+  color: #0f172a; background: #f7fafc; font: inherit; cursor: pointer;
+}
+.archiveClipEndMonth button { font-size: 18px; line-height: 1; }
+.archiveClipEndMonth button:disabled, .archiveClipEndDays button:disabled {
+  background: #fff; color: #94a3b8; cursor: default;
+}
+.archiveClipEndDays { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; text-align: center; }
+.archiveClipEndWeekday { min-width: 0; overflow: hidden; color: #64748b; font-size: 11px; }
+.archiveClipEndDays button:enabled:hover, .archiveClipEndMonth button:enabled:hover, .archiveClipEndDays button[aria-pressed="true"] {
+  border-color: #b7d1f6; background: #edf4ff; color: #1d4ed8;
+}
+.archiveClipEndTime, .archiveClipEndActions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.archiveClipEndTime label { min-width: 0; display: grid; gap: 4px; color: #52657e; font-size: 12px; }
+.archiveClipEndTime .select { width: 100%; min-width: 0; min-height: 31px; font: inherit; color: #0f172a; }
+.archiveClipEndActions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.archiveClipEndPopup .archiveClipEndActions button { height: 31px; padding: 4px 6px; font-size: 12px; }
+.archiveClipEndPopup .archiveClipEndActions .primary { color: #1d4ed8; background: #edf4ff; border-color: #c5dafa; }
+.archiveClipCameraPicker { position: relative; }
+.archiveClipPickerTrigger { display: flex; align-items: center; justify-content: space-between; gap: 8px; text-align: left; cursor: pointer; }
+.archiveClipPickerTrigger:disabled { cursor: default; }
+.archiveClipPickerTrigger span, .archiveClipPickerMenu label span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.archiveClipPickerTrigger svg { flex: 0 0 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; }
+.archiveClipPickerMenu {
+  position: absolute; z-index: 4; top: calc(100% + 4px); inset-inline: 0; max-height: min(226px, 30dvh);
+  overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable;
+  border: 1px solid #cbd5e1; border-radius: 9px; background: #fff; box-shadow: 0 5px 16px #0f172a24; color: #0f172a;
+}
+.archiveClipPickerMenu label {
+  display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 4px 10px; cursor: pointer;
+}
+.archiveClipPickerMenu label:hover, .archiveClipPickerMenu label:focus-within { background: #eff6ff; }
+.archiveClipPickerMenu input { margin: 0; accent-color: #2563eb; flex: 0 0 auto; }
+.archiveClipPickerMenu .archiveClipPickerAll { position: sticky; top: 0; background: #f7fafc; border-bottom: 1px solid #dce5ef; font-weight: 700; }
+.archiveClipPlan { flex: 0 0 auto; padding: 10px 12px; border: 1px solid #dce5ef; border-radius: 10px; background: #f7fafc; }
+.archiveClipPlan dl { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 0 0 8px; }
+.archiveClipPlan dt, .archiveClipPlan small { color: #52657e; font-size: 12px; }
+.archiveClipPlan dd { margin: 4px 0 0; color: #183659; font-variant-numeric: tabular-nums; font-weight: 650; }
+.archiveClipPackagePlan dl { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.archiveClipPackageCameras {
+  list-style: none; padding: 0; margin: 6px 0; border-top: 1px solid #dce5ef;
+}
+.archiveClipPackageCameras li {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto); align-items: center; gap: 10px;
+  min-height: 27px; padding: 4px 2px; border-bottom: 1px solid #e6edf5; font-size: 12px; color: #52657e;
+}
+.archiveClipPackageCameras strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.archiveClipPackageCameras li > span { text-align: end; }
+.archiveClipPackageCameras li[data-status="failed"] > span { color: #b91c1c; }
+.archiveClipCoverage { position: relative; height: 8px; overflow: hidden; border-radius: 4px; background: repeating-linear-gradient(135deg,#dce5ef 0 3px,#eef3f8 3px 6px); margin-bottom: 5px; }
+.archiveClipCoverage i { position: absolute; top: 0; bottom: 0; background: #4a8dbb; }
+.archiveClipList { display: grid; gap: 5px; }
+.archiveClipListRow { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; text-align: left; gap: 12px;
+  border: 1px solid #e0e8f1; background: #fff; padding: 7px 10px; border-radius: 8px; color: #1d3554; cursor: pointer; }
+.archiveClipListRow:hover, .archiveClipListRow[aria-pressed="true"] { background: #edf6ff; border-color: #9dc2e5; }
+.archiveClipListRow strong, .archiveClipListRow small { display: block; overflow: hidden; text-overflow: ellipsis; }
+.archiveClipListRow small { margin-top: 2px; color: #52657e; font-variant-numeric: tabular-nums; }
+.archiveClipDeleteSelection {
+  display: grid; gap: 3px; padding: 8px 10px; border: 1px solid #dce5ef; border-radius: 8px;
+  background: #f7fafc; color: #52657e; font-size: 13px;
+}
+.archiveClipDeleteStatus { min-height: 1.45em; font-size: 13px; }
+.archiveClipDeleteStatus[data-error="true"] { color: #b91c1c; }
+@media (max-width: 420px) {
+  .archiveClipDeleteStatus { min-height: 2.9em; }
+}
+.archiveClipListStatus { white-space: nowrap; font-size: 12px; color: #365e82; }
+.archiveClipListStatus[data-status="done"] { color: #176444; }
+.archiveClipListStatus[data-status="failed"] { color: #ab2d25; }
+.archiveClipPanel.archiveClipSavedPanel { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-items: start; }
+.archiveClipListPane { min-height: 0; max-height: 100%; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding-right: 4px; }
+.archiveClipListPane .archiveClipListState { margin-top: 6px; }
+.archiveClipSavedPanel .archiveClipSavedFacts { padding: 9px 10px; background: #f7fafc; border: 1px solid #dce5ef; border-radius: 9px; }
+.archiveClipSavedFacts .archiveClipCameraName { font-weight: 400; }
 .archiveClipLimit, .archiveClipListState { margin: 0; color: #64748b; font-size: 12px; line-height: 1.5; }
+.archiveClipLimit { flex: 0 0 auto; min-height: 1.5em; }
+.archiveClipLimit[data-end-feedback="endInvalidInput"], .archiveClipLimit[data-end-feedback="endEarlier"],
+.archiveClipLimit[data-end-feedback="invalidTime"] { color: #b91c1c; }
 .archiveClipSavedFacts { min-width: 0; }
 .archiveClipSavedFacts dl { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 12px 20px; margin: 0 0 12px; }
 .archiveClipSavedCamera { min-width: 0; }
@@ -402,8 +535,8 @@
 .archiveClipSavedFacts dt { color: #64748b; font-size: 12px; }
 .archiveClipSavedFacts dd { margin: 4px 0 0; font-size: 14px; overflow-wrap: anywhere; }
 .archiveExportFile { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #64748b; font-size: 12px; }
-.archiveExportResult { display: grid; gap: 12px; min-width: 0; }
-.archiveClipNotice { height: 42px; overflow: auto; font-size: 13px; line-height: 1.5; color: #475569; }
+.archiveExportResult { display: grid; gap: 5px; min-width: 0; }
+.archiveClipNotice { height: 19px; overflow: auto; font-size: 12px; line-height: 1.5; color: #475569; }
 .archiveClipNotice.isError { color: #b91c1c; }
 .archiveClipActions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .archiveClipDialog .button { width: 100%; min-width: 0; height: 44px; padding: 6px 10px; border: 1px solid #dbe3ef; border-radius: 9px; background: #f8fafc; color: #334155; font-size: 14px; justify-content: center; white-space: normal; }
@@ -417,6 +550,10 @@
   .archiveClipSavedCamera { grid-column: 1 / -1; }
   .archiveExportModal.archiveClipDialog { height: min(620px, calc(100dvh - 32px)); padding: 16px; gap: 12px; }
   .archiveExportFields { grid-template-columns: 1fr; gap: 10px; }
+  .archiveClipLimit { min-height: 3em; }
+  .archiveClipPlan dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .archiveClipPackagePlan dl { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .archiveClipPanel.archiveClipSavedPanel { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(75px, 1fr) auto; align-items: stretch; }
   .archiveClipDialog .button { font-size: 12px; padding: 5px; }
   .archiveClipTabs { gap: 12px; font-size: 13px; }
 }

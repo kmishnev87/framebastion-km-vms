@@ -23,8 +23,9 @@ def test_shared_plan_never_repeats_an_instant(intervals, expected):
     plan = _coverage_plan(at(0), at(50), [(at(a), at(b)) for a, b in intervals])
     assert [(index, int((a-start).total_seconds()), int((b-start).total_seconds())) for index, a, b in plan] == expected
     assert _validate_full_coverage(SimpleNamespace(start_ts=at(0), end_ts=at(50)), [(at(a), at(b)) for a, b in intervals]) == []
+    assert _validate_full_coverage(SimpleNamespace(start_ts=at(0), end_ts=at(50)), [(at(0), at(10)), (at(20), at(50))]) == []
     with pytest.raises(ValueError, match="source_gap"):
-        _validate_full_coverage(SimpleNamespace(start_ts=at(0), end_ts=at(50)), [(at(0), at(10)), (at(20), at(50))])
+        _validate_full_coverage(SimpleNamespace(start_ts=at(0), end_ts=at(50)), [(at(50), at(60))])
 
 
 def test_real_ffmpeg_overlap_produces_requested_duration(client, api_db):

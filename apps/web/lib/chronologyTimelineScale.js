@@ -24,6 +24,16 @@ export function timelineScale(key) {
   return ALL_ZOOM_OPTIONS.find(option => option.key === key) || TIMELINE_ZOOM_OPTIONS[3];
 }
 
+export function archivePreviewWindow(selection) {
+  if (!selection || !(selection.end > selection.start)) return null;
+  const { start, end } = selection;
+  const needed = (end - start) * 1.18;
+  const scale = ALL_ZOOM_OPTIONS.find(option => option.hours * 3600000 >= needed) || ALL_ZOOM_OPTIONS.at(-1);
+  const centerMs = start + (end - start) / 2;
+  const half = scale.hours * 1800000;
+  return { ...selection, centerMs, zoomKey: scale.key, fromMs: centerMs - half, toMs: centerMs + half };
+}
+
 export function buildTimelineTickLabel(dt, zoomKey) {
   const pad = value => String(value).padStart(2, "0");
   const dateLabel = `${pad(dt.getUTCDate())}.${pad(dt.getUTCMonth() + 1)}`;

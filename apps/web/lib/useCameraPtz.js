@@ -35,7 +35,7 @@ async function readCapabilities(camera, session) {
   return entry.pending;
 }
 
-export function usePtzCapabilities(cameras) {
+export function usePtzCapabilities(cameras, { reuseVerified = false } = {}) {
   const { currentUser } = useCurrentUser();
   const session = useAuthSession();
   const allowed = Boolean(session && currentUser?.permissions?.includes("manage_cameras"));
@@ -46,10 +46,14 @@ export function usePtzCapabilities(cameras) {
   cameraRef.current = cameras;
   useEffect(() => {
     const refresh = () => setRevision(value => value + 1);
+    const invalidated = () => {
+      if (reuseVerified) setValues({ session: null, byKey: {} });
+      refresh();
+    };
     window.addEventListener("focus", refresh);
-    window.addEventListener("km-vms-ptz-invalidated", refresh);
-    return () => { window.removeEventListener("focus", refresh); window.removeEventListener("km-vms-ptz-invalidated", refresh); };
-  }, []);
+    window.addEventListener("km-vms-ptz-invalidated", invalidated);
+    return () => { window.removeEventListener("focus", refresh); window.removeEventListener("km-vms-ptz-invalidated", invalidated); };
+  }, [reuseVerified]);
   useEffect(() => {
     let active = true;
     if (!allowed) { setValues({ session: null, byKey: {} }); return () => { active = false; }; }
@@ -66,8 +70,13 @@ export function usePtzCapabilities(cameras) {
     void Promise.all(Array.from({ length: Math.min(3, pending.length) }, worker));
     return () => { active = false; };
   }, [signature, allowed, session, revision]);
-  return allowed && values.session === session
-    ? Object.fromEntries(cameras.map(camera => [camera.id, values.byKey[cameraKey(camera)]])) : {};
+  if (!allowed || (!reuseVerified && values.session !== session)) return {};
+  const verified = values.session === session ? values.byKey : {};
+  return Object.fromEntries(cameras.map(camera => {
+    const key = cameraKey(camera);
+    const cached = reuseVerified && cacheSession === session ? capabilityCache.get(key) : null;
+    return [camera.id, Object.hasOwn(verified, key) ? verified[key] : cached?.expires > Date.now() ? cached.value : undefined];
+  }));
 }
 
 function newControlId() {

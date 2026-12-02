@@ -46,7 +46,7 @@ import kotlinx.coroutines.launch
 
 @UnstableApi
 @Composable fun RecordingsScreen(api: NasApi, canExport: Boolean, canDelete: Boolean, onImmersive: (Boolean) -> Unit,
-                                 message: (String) -> Unit) {
+                                 message: (String) -> Unit, focusedClip: String? = null, clearFocus: () -> Unit = {}) {
     val archiveApi = remember(api) { ArchiveApi(api) }
     val browser = remember(archiveApi) { ArchiveBrowser(archiveApi) }
     val state by browser.state.collectAsStateWithLifecycle()
@@ -91,12 +91,14 @@ import kotlinx.coroutines.launch
     val deleteSelection = state.items.filter { it.identityKey in revealed }
     LaunchedEffect(browser, camera, date) { browser.search(camera, date?.let(LocalDate::parse)) }
     DisposableEffect(browser) { onDispose { browser.close() } }
-    BackHandler(selected != null || clips) { if (selected != null) selected = null else clips = false }
+    LaunchedEffect(focusedClip) { if (focusedClip != null) { selected = null; clips = true } }
+    fun closeClips() { clips = false; clearFocus() }
+    BackHandler(selected != null || clips) { if (selected != null) selected = null else closeClips() }
     when {
         playing != null -> RecordingPlayer(api, playing, positions[playing.identityKey] ?: 0,
             { position -> positions[playing.identityKey] = position }, { selected = null }, onImmersive)
         clips -> ClipsScreen(archiveApi, state.exportable, state.zone,
-            { clips = false }, message)
+            ::closeClips, message, focusId = focusedClip)
         else -> Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().padding(start=16.dp, end=8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.recordings), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))

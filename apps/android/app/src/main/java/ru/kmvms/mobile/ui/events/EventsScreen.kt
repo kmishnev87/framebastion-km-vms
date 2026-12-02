@@ -199,13 +199,19 @@ import java.time.format.DateTimeFormatter
                                 }
                             }
                         }
-                        EventUnreadFilter(state.filter.unread, !state.busy) {
-                            controller.filter(state.filter.copy(unread=it))
-                        }
-                        IconButton(onClick={preferencesOpen=true;controller.refreshSettings()},modifier=Modifier.testTag("events-alerts-tab")) {
-                            Icon(Icons.Outlined.Settings,stringResource(R.string.events_alert_settings),tint=Muted)
-                        }
-                        IconButton(onClick = { controller.refresh() }, enabled = !state.loading, modifier = Modifier.testTag("events-refresh")) { Icon(Icons.Default.Refresh, stringResource(R.string.refresh)) }
+                        EventActionColumns(
+                            first = { EventUnreadFilter(state.filter.unread, !state.busy) { controller.filter(state.filter.copy(unread=it)) } },
+                            middle = {
+                                IconButton(onClick={preferencesOpen=true;controller.refreshSettings()},modifier=Modifier.testTag("events-alerts-tab")) {
+                                    Icon(Icons.Outlined.Settings,stringResource(R.string.events_alert_settings),tint=Muted)
+                                }
+                            },
+                            last = {
+                                IconButton(onClick = { controller.refresh() }, enabled = !state.loading, modifier = Modifier.testTag("events-refresh")) {
+                                    Icon(Icons.Default.Refresh, stringResource(R.string.refresh))
+                                }
+                            },
+                        )
                     }
                 }
             }
@@ -224,7 +230,8 @@ import java.time.format.DateTimeFormatter
                     EventSelectionSummary(state, canSelectFiltered, Modifier.weight(1f).fillMaxHeight()) {
                         if(state.selection!=null)controller.clearSelection()else controller.selectFiltered()
                     }
-                    TooltipBox(positionProvider=TooltipDefaults.rememberPlainTooltipPositionProvider(),
+                    EventActionColumns(first = {
+                        TooltipBox(positionProvider=TooltipDefaults.rememberPlainTooltipPositionProvider(),
                         tooltip={ PlainTooltip { Text(stringResource(R.string.events_view_photos)) } }, state=rememberTooltipState()) {
                         IconToggleButton(checked=photoRows, onCheckedChange={
                             photoRows=it; displayPrefs.edit().putBoolean("photos", it).apply()
@@ -234,10 +241,13 @@ import java.time.format.DateTimeFormatter
                             Icon(painterResource(R.drawable.ic_event_photo), stringResource(R.string.events_view_photos), modifier=Modifier.size(22.dp))
                         }
                     }
-                    if (canAcknowledge) IconButton(onClick = controller::read, enabled = !state.busy && (state.selectedCount>0 || (page?.unread ?: 0) > 0),
+                    }, middle = {
+                        if (canAcknowledge) IconButton(onClick = controller::read, enabled = !state.busy && (state.selectedCount>0 || (page?.unread ?: 0) > 0),
                         modifier = Modifier.testTag("events-read")) { Icon(Icons.Default.Check, stringResource(if (state.selectedCount==0) R.string.events_read_all else R.string.events_read_selected)) }
-                    if (canDelete) IconButton(onClick = { controller.prepareDeletion { deletion = it } }, enabled = !state.busy && !state.loading && (page?.historyCount ?: 0) > 0,
+                    }, last = {
+                        if (canDelete) IconButton(onClick = { controller.prepareDeletion { deletion = it } }, enabled = !state.busy && !state.loading && (page?.historyCount ?: 0) > 0,
                         modifier = Modifier.testTag("events-delete")) { Icon(painterResource(R.drawable.ic_camera_trash), stringResource(if (state.selectedCount==0) R.string.events_delete_all else R.string.events_delete_selected),tint=Muted,modifier=Modifier.size(22.dp)) }
+                    })
                 }
             }
             LazyColumn(Modifier.weight(1f).testTag("events-list"), state = historyList, contentPadding = PaddingValues(vertical = 8.dp)) {
@@ -321,13 +331,21 @@ import java.time.format.DateTimeFormatter
     }
 }
 
+@Composable private fun EventActionColumns(first: @Composable () -> Unit, middle: @Composable () -> Unit, last: @Composable () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { first() }
+        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { middle() }
+        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { last() }
+    }
+}
+
 @Composable internal fun EventRow(event: CameraEvent, state: EventsState, canArchive: Boolean, opening: Boolean,
                                   select: (Boolean) -> Unit, open: (EventAction) -> Unit, showDetails: (() -> Unit)? = null,
                                   photo: (@Composable () -> Unit)? = null, photoMode: Boolean = false) {
     val color = if (event.read) Muted else MaterialTheme.colorScheme.onSurface
     Surface(color = Color.White) {
         Column {
-        Row(Modifier.fillMaxWidth().heightIn(min = 92.dp).padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 92.dp).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Checkbox(state.isSelected(event.id), select, enabled = !state.busy && state.canSelect(event.id), modifier = Modifier.testTag("event-check-${event.id}"))
             Column(Modifier.weight(1f).clickable(enabled = !opening && (showDetails != null || event.cameraId != null && !event.ambiguous)) {
                     if (showDetails != null) showDetails() else open(if (canArchive) EventAction.OPEN else EventAction.LIVE)
@@ -355,14 +373,18 @@ import java.time.format.DateTimeFormatter
                 }
                 if (event.ambiguous) Text(stringResource(R.string.events_source_unknown), color = Muted, style = MaterialTheme.typography.labelSmall)
             }
-            if (showDetails != null && !photoMode) IconButton(onClick = showDetails, enabled = !opening && !state.busy,
-                modifier = Modifier.size(42.dp).testTag("event-photo-${event.id}")) {
-                Icon(painterResource(R.drawable.ic_event_photo), stringResource(R.string.event_photo), tint = Accent, modifier = Modifier.size(22.dp))
-            }
-            IconButton(onClick = { open(EventAction.LIVE) }, enabled = !opening && !state.busy && event.cameraId != null && !event.ambiguous,
-                modifier = Modifier.testTag("event-live-${event.id}")) { EventActionIcon(true) }
-            if (canArchive) IconButton(onClick = { open(EventAction.RECORDING) }, enabled = !opening && !state.busy && event.cameraId != null && !event.ambiguous,
-                modifier = Modifier.testTag("event-archive-${event.id}")) { EventActionIcon(false) }
+            EventActionColumns(first = {
+                if (showDetails != null && !photoMode) IconButton(onClick = showDetails, enabled = !opening && !state.busy,
+                    modifier = Modifier.testTag("event-photo-${event.id}")) {
+                    Icon(painterResource(R.drawable.ic_event_photo), stringResource(R.string.event_photo), tint = Accent, modifier = Modifier.size(22.dp))
+                }
+            }, middle = {
+                IconButton(onClick = { open(EventAction.LIVE) }, enabled = !opening && !state.busy && event.cameraId != null && !event.ambiguous,
+                    modifier = Modifier.testTag("event-live-${event.id}")) { EventActionIcon(true) }
+            }, last = {
+                if (canArchive) IconButton(onClick = { open(EventAction.RECORDING) }, enabled = !opening && !state.busy && event.cameraId != null && !event.ambiguous,
+                    modifier = Modifier.testTag("event-archive-${event.id}")) { EventActionIcon(false) }
+            })
         }
         photo?.invoke()
         }

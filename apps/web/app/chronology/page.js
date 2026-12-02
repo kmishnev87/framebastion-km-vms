@@ -5,8 +5,8 @@ import { orderedChronologyCameras, sameChronologyCameraGroup } from "../../lib/c
 import { savedFrameRatio } from "../../lib/frameAspectRatio";
 import { createSidebarCameraDrag, disposeSidebarCameraDrag, sidebarDropParts } from "../../lib/sidebarCameraDrag";
 import { makeFrameRequest } from "../../lib/frameLayoutClient";
-import { frameWorkspaceBounds, useWorkspaceFrameLayout } from "../../lib/useWorkspaceFrameLayout";
-import { normalizeWorkspaceLayoutMode, readWorkspaceLayoutMode, saveWorkspaceLayoutMode } from "../../lib/workspaceEqualGrid";
+import { frameWorkspaceBounds, useWorkspaceColumnScroll, useWorkspaceFrameLayout } from "../../lib/useWorkspaceFrameLayout";
+import { isWorkspaceGridMode, normalizeWorkspaceLayoutMode, readWorkspaceLayoutMode, saveWorkspaceLayoutMode, workspaceGridColumns } from "../../lib/workspaceEqualGrid";
 import { createSerializedLayoutWriter } from "../../lib/serializedLayoutWriter";
 import { useAuthSession } from "../../lib/useAuthSession";
 import useCameraEventHandoff from "../../lib/useCameraEventHandoff";
@@ -19,24 +19,24 @@ import { WORKSPACE_KEY, STORAGE_KEY, normalizeTile, readSavedTiles, migrationMar
 import Layout from "../../components/Layout";
 import FramePriorityButton from "../../components/FramePriorityButton";
 import WorkspaceGridChoice, { workspaceLayoutNotice } from "../../components/WorkspaceGridChoice";
+import WorkspaceColumnButtons from "../../components/WorkspaceColumnButtons";
 import ArchiveTilePlayer from "../../components/ArchiveTilePlayer";
 import ChronologyTimeline from "../../components/ChronologyTimeline";
 import EventWorkspaceFeed, { EventFeedTrigger } from "../../components/EventWorkspaceFeed";
 import ArchiveExportDialog from "../../components/ArchiveExportDialog";
 import useArchiveExport from "../../lib/useArchiveExport";
+import { archiveClipOpen } from "../../lib/archiveExportActivity";
 import { reconcilePlaybackMembership, timelineRangeFetchPlan, timelineRangeRetry, timelineRangeWindow, timelineRangeWindowCovers, timelineRangesNeedReload } from "../../lib/workspaceContinuity";
-import { FULLSCREEN_TIMELINE_ZOOM_KEYS, TIMELINE_ZOOM_KEYS, TIMELINE_ZOOM_HOURS } from "../../lib/chronologyTimelineScale";
+import { FULLSCREEN_TIMELINE_ZOOM_KEYS, TIMELINE_ZOOM_KEYS, TIMELINE_ZOOM_HOURS, archivePreviewWindow } from "../../lib/chronologyTimelineScale";
 import { OperationToast, useModalBodyScrollLock } from "../../components/OperationFeedback";
 import { apiFetch, getAuthToken } from "../../lib/api";
 import {
-  buildArchiveExportPayload,
   canExportRecordings,
-  getArchiveExportLimits,
   normalizeChronologyDownloadError,
   startChronologyCurrentRecordingDownload,
-  validateArchiveExportSelection,
 } from "../../lib/archiveExports";
 import { chronologyClockFields, chronologyInputValue, chronologyInstant, chronologyPlayableBoundary,
+  compactChronologyDate, parseCompactChronologyDate,
   chronologyTimestampParam as formatProductTimestampParam } from "../../lib/chronologyTime";
 import { useI18n } from "../../lib/i18n";
 import {
@@ -60,11 +60,11 @@ const ZOOM_HOURS = TIMELINE_ZOOM_HOURS;
 const HYDRATION_INITIAL_TS = new Date(Date.UTC(2000, 0, 1, 0, 0, 0));
 
 const SPEED_OPTIONS = [
-  { value: 0.25, label: "0.25x" },
-  { value: 0.5, label: "0.5x" },
-  { value: 1, label: "1x" },
-  { value: 2, label: "2x" },
-  { value: 4, label: "4x" },
+  { value: 0.2, label: "0.2×" },
+  { value: 0.5, label: "0.5×" },
+  { value: 1, label: "1×" },
+  { value: 2, label: "2×" },
+  { value: 4, label: "4×" },
 ];
 
 const CHRONOLOGY_TEXT = {
@@ -167,9 +167,18 @@ function getNow() {
   return new Date();
 }
 
-function formatPlaybackDateTime(dt, timezone) {
-  const fields = chronologyClockFields(dt, timezone);
+function formatPlaybackClock(fields) {
   return fields ? `${fields.date.slice(8)}.${fields.date.slice(5, 7)}.${fields.date.slice(0, 4)} ${fields.time}` : "--";
+}
+
+function formatPlaybackDateTime(dt, timezone) {
+  return formatPlaybackClock(chronologyClockFields(dt, timezone));
+}
+
+function showChronologyCalendar(event) {
+  const picker = event.currentTarget;
+  if (typeof picker.showPicker !== "function") return;
+  try { picker.showPicker(); event.preventDefault(); } catch (_) {}
 }
 
 async function resolveCalendarTimestamp(value) {
@@ -201,7 +210,6 @@ export default function ChronologyPage() {
   // values copied from the timeline. Only actual typing creates a local input.
   const formInstantRef = useRef(initialTs);
   const formEditRevisionRef = useRef(0);
-  const exportFormRevisionRef = useRef(0);
   const [productTimezone, setProductTimezone] = useState("UTC");
   const tilesRef = useRef([]);
   const isScrubbingRef = useRef(false);
@@ -225,12 +233,12 @@ export default function ChronologyPage() {
   const fullscreenModeRef = useRef(null);
 
   const [cameras, setCameras] = useState([]);
-  const [exportCameraOptions, setExportCameraOptions] = useState([]);
   const [camerasLoaded, setCamerasLoaded] = useState(false);
   const [workspaceLayoutReady, setWorkspaceLayoutReady] = useState(false);
   const [tiles, setTiles] = useState([]);
   const [layoutMode, setLayoutMode] = useState("manual");
   const frameLayoutActive = layoutMode === "frames";
+  const columnGrid = workspaceGridColumns(layoutMode);
   const [framePriorityCameraId, setFramePriorityCameraId] = useState(null);
   const [sidebarCameraOrder, setSidebarCameraOrder] = useState([]);
   const [lastPersistedSidebarCameraOrder, setLastPersistedSidebarCameraOrder] = useState([]);
@@ -278,6 +286,8 @@ export default function ChronologyPage() {
   const playRequested = Boolean(isPlaying || playPending);
   const playButtonState = playPending ? "isWaiting" : isPlaying ? "isPlaying" : "";
   const [date, setDate] = useState(initialForm.date);
+  const [dateDraft, setDateDraft] = useState(null);
+  const invalidDate = dateDraft !== null && !parseCompactChronologyDate(dateDraft, date);
   const [time, setTime] = useState(initialForm.time);
   const [zoomKey, setZoomKey] = useState("24h");
   const [fullscreenZoomKey, setFullscreenZoomKey] = useState("15m");
@@ -286,6 +296,7 @@ export default function ChronologyPage() {
   const [rangesError, setRangesError] = useState(false);
   const [isTimelinePreviewing, setIsTimelinePreviewing] = useState(false);
   const [fullscreenTileId, setFullscreenTileId] = useState(null);
+  const rememberColumnScroll = useWorkspaceColumnScroll(workspaceRef, columnGrid, fullscreenTileId);
   const rangesZoomKey = fullscreenTileId ? fullscreenZoomKey : zoomKey;
   const [fullscreenControlsVisible, setFullscreenControlsVisible] = useState(true);
   const [isSystemFullscreen, setIsSystemFullscreen] = useState(false);
@@ -300,7 +311,8 @@ export default function ChronologyPage() {
   const exportDraftRef = useRef(null);
   const exportBusy = exportController.busy;
   useModalBodyScrollLock(Boolean(exportModal));
-  const [exportLimits, setExportLimits] = useState(null);
+  const [exportSelection, setExportSelection] = useState(null);
+  const [exportPreviewData, setExportPreviewData] = useState(null);
   const [quickDownloadBusy, setQuickDownloadBusy] = useState(false);
   const [downloadChooserOpen, setDownloadChooserOpen] = useState(false);
   const [downloadResults, setDownloadResults] = useState([]);
@@ -341,18 +353,6 @@ export default function ChronologyPage() {
       }
     } finally {
       if (isWorkspaceCurrent(ownerSession, generation)) setCamerasLoaded(true);
-    }
-  }
-
-  async function loadExportCameras(ownerSession = workspaceSession, generation = workspaceGenerationRef.current) {
-    if (!isWorkspaceCurrent(ownerSession, generation)) return;
-    try {
-      const data = await apiFetch("/recordings/cameras");
-      if (!isWorkspaceCurrent(ownerSession, generation)) return;
-      setExportCameraOptions(Array.isArray(data?.export_items) ? data.export_items : []);
-    } catch (_) {
-      if (!isWorkspaceCurrent(ownerSession, generation)) return;
-      setExportCameraOptions([]);
     }
   }
 
@@ -458,7 +458,7 @@ export default function ChronologyPage() {
     setLayoutMode("manual");
     setFramePriorityCameraId(null);
     setWorkspaceLayoutReady(false);
-    setCameras([]); setCamerasLoaded(false); setCurrentUser(null); setExportCameraOptions([]);
+    setCameras([]); setCamerasLoaded(false); setCurrentUser(null);
     setExportModal(null); setIsPlaying(false); setFullscreenTileId(null);
     cancelPlaybackCoordinator("session-changed");
     exportDraftRef.current = null;
@@ -470,7 +470,6 @@ export default function ChronologyPage() {
     if (ownerSession) {
       loadWorkspaceLayout(ownerSession, generation);
       loadCameras(ownerSession, generation);
-      loadExportCameras(ownerSession, generation);
     }
     return () => {
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
@@ -584,6 +583,9 @@ export default function ChronologyPage() {
     });
     return result;
   }, [selectedCameraIds, cameraMap]);
+  const exportCameraOptions = useMemo(() => selectedCameraIds
+    .map(id => cameraMap.get(id))
+    .filter(Boolean), [selectedCameraIds, cameraMap]);
 
   const quickDownloadCameraIds = useMemo(() => {
     const result = [];
@@ -610,16 +612,40 @@ export default function ChronologyPage() {
   const timelineTs = previewTs || currentTs;
   const timelineSecond = Math.floor(timelineTs.getTime() / 1000);
   const committedSecond = Math.floor(currentTs.getTime() / 1000);
-  const timelineLabel = useMemo(() => formatPlaybackDateTime(new Date(timelineSecond * 1000), productTimezone),
+  const timelineClock = useMemo(() => chronologyClockFields(new Date(timelineSecond * 1000), productTimezone),
     [timelineSecond, productTimezone]);
+  const timelineLabel = formatPlaybackClock(timelineClock);
   const committedLabel = useMemo(() => formatPlaybackDateTime(new Date(committedSecond * 1000), productTimezone),
     [committedSecond, productTimezone]);
   const canExport = canExportRecordings(currentUser);
-
+  const readyClipHandler = useRef(null);
+  readyClipHandler.current = event => {
+    if (!canExport || exportModal || event.defaultPrevented || document.querySelector(".archiveClipDialog")) return;
+    event.preventDefault();
+    openExportModal(event.detail);
+  };
   useEffect(() => {
-    if (!canExport) return;
-    getArchiveExportLimits().then(setExportLimits).catch(() => {});
-  }, [canExport]);
+    const show = event => readyClipHandler.current?.(event);
+    window.addEventListener(archiveClipOpen, show);
+    return () => window.removeEventListener(archiveClipOpen, show);
+  }, []);
+
+  const exportPreview = useMemo(() => archivePreviewWindow(exportSelection), [exportSelection]);
+  const exportLaneKey = selectedCameraIds.join(",");
+  const exportWindowKey = exportPreview && exportLaneKey ? `${exportLaneKey}:${exportPreview.fromMs}:${exportPreview.toMs}` : "";
+  useEffect(() => {
+    if (!exportWindowKey) return;
+    const request = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const params = new URLSearchParams({ camera_ids: exportLaneKey,
+          from: new Date(exportPreview.fromMs).toISOString(), to: new Date(exportPreview.toMs).toISOString() });
+        const data = await apiFetch(`/chronology/ranges?${params}`, { signal: request.signal });
+        if (!request.signal.aborted) setExportPreviewData({ key: exportWindowKey, data: data?.items || {} });
+      } catch (_) { if (!request.signal.aborted) setExportPreviewData({ key: exportWindowKey, error: true }); }
+    }, 420);
+    return () => { clearTimeout(timer); request.abort(); };
+  }, [exportWindowKey]);
 
   useEffect(() => {
     if (!downloadChooserOpen) return undefined;
@@ -664,7 +690,17 @@ export default function ChronologyPage() {
     const next = chronologyClockFields(nextDate, productTimezone);
     formInstantRef.current = nextDate;
     setDate(next.date);
+    setDateDraft(null);
     setTime(next.time);
+  }
+
+  function editFindDate(value, calendar = false) {
+    const parsed = parseCompactChronologyDate(value, date);
+    if (calendar && !parsed) return;
+    formInstantRef.current = null;
+    formEditRevisionRef.current += 1;
+    setDateDraft(calendar ? null : value);
+    if (parsed) setDate(parsed);
   }
 
   function commitCurrentTimestamp(nextDate) {
@@ -916,7 +952,7 @@ export default function ChronologyPage() {
   }, [workspaceSession]);
 
   function startMove(event, tile) {
-    if (fullscreenTileId) return;
+    if (fullscreenTileId || columnGrid) return;
     if (event.button !== 0) return;
     if (event.target?.closest?.("[data-chronology-tile-video-id], button, select, input, textarea, a")) return;
     const bounds = workspaceBounds();
@@ -939,7 +975,7 @@ export default function ChronologyPage() {
   }
 
   function startResize(event, tile, corner = "bottom-right") {
-    if (fullscreenTileId) return;
+    if (fullscreenTileId || columnGrid) return;
     if (event.button !== 0) return;
     const bounds = workspaceBounds();
     if (!bounds) return;
@@ -965,6 +1001,7 @@ export default function ChronologyPage() {
   }
 
   async function enterTileFullscreen(tileId) {
+    rememberColumnScroll();
     const root = shellRef.current;
     if (!root) return;
     const returnState = { isSystemFullscreen, isSidebarCollapsed };
@@ -1105,6 +1142,7 @@ export default function ChronologyPage() {
 
 
   async function handleFind() {
+    if (invalidDate) return;
     const action = startSeekAction(false);
     const revision = formEditRevisionRef.current;
     const ownerSession = workspaceSession;
@@ -1176,15 +1214,17 @@ export default function ChronologyPage() {
     return chronologyInputValue(value, productTimezone);
   }
 
-  function openExportModal() {
-    if (!canExport || exportBusy) return;
+  function openExportModal(readyJob) {
+    const initialJob = typeof readyJob === "string" ? readyJob : "";
+    if (!canExport || (exportBusy && !initialJob)) return;
     const center = timelineTs || currentTs || getNow();
     const contextKey = JSON.stringify([selectedCameraIds.slice().sort(), formatProductTimestampParam(center)]);
-    if (exportDraftRef.current?.contextKey === contextKey) { setExportModal(exportDraftRef.current); return; }
+    if (exportDraftRef.current?.contextKey === contextKey) { setExportModal({ ...exportDraftRef.current, initialJob }); return; }
     const start = new Date(center.getTime() - 15_000);
     const end = new Date(center.getTime() + 15_000);
     setExportModal({
       contextKey,
+      initialJob,
       cameraId: selectedCameraIds.length === 1 ? selectedCameraIds[0] : "",
       title: `${TEXT.exportEvidence} ${formatPlaybackDateTime(center, productTimezone)}`,
       reason: "",
@@ -1194,47 +1234,9 @@ export default function ChronologyPage() {
   }
 
   function closeExportModal() {
-    exportFormRevisionRef.current += 1;
     exportDraftRef.current = exportModal;
-    exportController.stopWaiting();
+    setExportSelection(null);
     setExportModal(null);
-  }
-
-  async function submitExport() {
-    if (!exportModal || exportBusy) return;
-    if (!exportModal.cameraId) {
-      setOperationToast({ id: `clip-validation-${Date.now()}`, title: TEXT.exportPickCamera, tone: "warning" });
-      return;
-    }
-    const draft = exportModal;
-    const revision = ++exportFormRevisionRef.current;
-    const ownerSession = workspaceSession;
-    const generation = workspaceGenerationRef.current;
-    const isCurrent = () => exportFormRevisionRef.current === revision && isWorkspaceCurrent(ownerSession, generation);
-    let startTs, endTs;
-    try {
-      [startTs, endTs] = (await Promise.all([resolveCalendarTimestamp(draft.startTs), resolveCalendarTimestamp(draft.endTs)]))
-        .map(formatProductTimestampParam);
-    } catch (_) {
-      if (isCurrent()) setOperationToast({ id: `clip-validation-${Date.now()}`, title: TEXT.loadError, tone: "warning" });
-      return;
-    }
-    if (!isCurrent()) return;
-    const selection = { ...draft, startTs, endTs, productTimezone };
-    const validation = validateArchiveExportSelection(selection, exportLimits || undefined);
-    if (validation) {
-      setOperationToast({ id: `clip-validation-${Date.now()}`, title: validation, tone: "warning" });
-      return;
-    }
-    const payload = buildArchiveExportPayload(selection);
-    const result = await exportController.prepare(payload);
-    if (result && getAuthToken() === ownerSession) {
-      setOperationToast({
-        id: `chronology-clip-${result?.job?.id || Date.now()}`,
-        title: TEXT.exportReady,
-        tone: "success",
-      });
-    }
   }
 
   async function handleQuickDownload() {
@@ -1682,11 +1684,158 @@ export default function ChronologyPage() {
     }
   }
 
+  const timelineToolbar = (
+    <div className="chronologyToolbar">
+      <div className="chronologySeekGroup">
+        <div className="chronologyDateField">
+          <input
+            className="chronologyDateInput"
+            type="text"
+            aria-label={text("Дата")}
+            aria-invalid={invalidDate || undefined}
+            placeholder="dd.mm.yy"
+            maxLength={10}
+            value={dateDraft ?? compactChronologyDate(date)}
+            onChange={event => editFindDate(event.target.value)}
+            onBlur={() => { if (!invalidDate) setDateDraft(null); }}
+            onKeyDown={event => { if (event.key === "Enter") handleFind(); }}
+          />
+          <span className="chronologyCalendarControl">
+            <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round">
+              <rect x="2.25" y="3.5" width="11.5" height="10" rx="1.5" />
+              <path d="M2.5 6.5h11M5 2.5v2M11 2.5v2m-5.5 5h.5m2 0h.5m2 0h.5" />
+            </svg>
+            <input type="date" className="chronologyCalendarInput" value={date}
+              aria-label={text("Дата")} title={text("Дата")}
+              onClick={showChronologyCalendar}
+              onKeyDown={event => { if (event.key === "Enter" || event.key === " ") showChronologyCalendar(event); }}
+              onChange={event => editFindDate(event.target.value, true)} />
+          </span>
+        </div>
+        <input
+          type="time"
+          step="1"
+          className="chronologyTimeInput"
+          value={time}
+          title={isTimelinePreviewing ? TEXT.previewTime : TEXT.currentTime}
+          aria-label={isTimelinePreviewing ? TEXT.previewTime : TEXT.currentTime}
+          onChange={(event) => { formInstantRef.current = null; formEditRevisionRef.current += 1; setTime(event.target.value); }}
+        />
+        <button type="button" className="chronologyPrimaryButton" disabled={invalidDate} onClick={handleFind}>
+          {TEXT.find}
+        </button>
+      </div>
+      <div className="chronologyTransportGroup">
+        <div className="chronologyActionWithHelp" ref={downloadChooserRef}>
+          <button
+            type="button"
+            className="chronologyIconButton chronologyDownloadButton"
+            onClick={handleQuickDownload}
+            disabled={!quickDownloadCameraIds.length || quickDownloadBusy}
+            aria-label={TEXT.quickDownload}
+            aria-describedby="chronology-download-help"
+          >
+            <ChronologyDownloadIcon />
+          </button>
+          <span className="chronologyHelpTooltip" id="chronology-download-help" role="tooltip">
+            <strong>{TEXT.quickDownload}</strong>
+            {quickDownloadCameraIds.length > 1 ? TEXT.quickDownloadChooseHelp : TEXT.quickDownloadHelp}
+          </span>
+          {downloadChooserOpen ? (
+            <div className="chronologyDownloadChooser" role="menu">
+              <div className="chronologyDownloadChooserTitle">{TEXT.quickDownloadChoose}</div>
+              {quickDownloadCameraIds.map((cameraId) => (
+                <button
+                  key={cameraId}
+                  type="button"
+                  className="chronologyDownloadChoice"
+                  onClick={() => startQuickDownloadForCamera(cameraId)}
+                  disabled={quickDownloadBusy}
+                  role="menuitem"
+                >
+                  {quickDownloadCameraNames[cameraId] || `${TEXT.camera} ${cameraId}`}
+                </button>
+              ))}
+              <button
+                type="button"
+                className="chronologyDownloadChoice strong"
+                onClick={startQuickDownloadForAllCameras}
+                disabled={quickDownloadBusy}
+                role="menuitem"
+              >
+                {TEXT.allCameras}
+              </button>
+              {downloadResults.length ? (
+                <div className="chronologyDownloadResults">
+                  {downloadResults.map((item, index) => (
+                    <div key={`${item.cameraId}-${index}`}>
+                      <span>{item.name}</span>
+                      <strong>{item.status}</strong>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+        <div className="chronologyActionWithHelp">
+          <button
+            type="button"
+            className="chronologyIconButton chronologyEvidenceButton"
+            onClick={openExportModal}
+            disabled={!canExport || exportBusy}
+            aria-label={TEXT.exportEvidence}
+            aria-describedby="chronology-clip-help"
+          >
+            <ChronologyScissorsIcon />
+          </button>
+          <span className="chronologyHelpTooltip" id="chronology-clip-help" role="tooltip">
+            <strong>{TEXT.exportEvidence}</strong>
+            {TEXT.exportEvidenceHelpShort}
+          </span>
+        </div>
+        <button type="button" className="chronologyIconButton" onClick={() => seekBySeconds(-10)} title={TEXT.back10} aria-label={TEXT.back10}>-10</button>
+        <button
+          type="button"
+          className={`chronologyIconButton chronologyPlayButton ${playButtonState}`}
+          onClick={(event) => { acknowledgePlay(event); handlePlay(); }}
+          title={TEXT.play}
+          aria-label={TEXT.play}
+          aria-pressed={playRequested}
+          aria-busy={playPending}
+        ><span className="chronologyPlayGlyph" aria-hidden="true">{"\u25b6"}</span></button>
+        <button type="button" className="chronologyIconButton chronologyNextRecordingButton" onClick={handleNextRecording}
+          disabled={findingNextRecording || !selectedCameraIds.length}
+          aria-busy={findingNextRecording} title={TEXT.nextRecording} aria-label={TEXT.nextRecording}>
+          <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
+            <path d="M6 5v14l10-7zM17 5h2v14h-2z" />
+          </svg>
+        </button>
+        <button type="button" className="chronologyIconButton" onClick={handlePause} title={TEXT.pause} aria-label={TEXT.pause}>{"\u275a\u275a"}</button>
+        <button type="button" className="chronologyIconButton" onClick={() => seekBySeconds(10)} title={TEXT.forward10} aria-label={TEXT.forward10}>+10</button>
+      </div>
+
+      <div className="chronologySpeedGroup">
+        {SPEED_OPTIONS.map((item) => (
+          <button
+            key={item.value}
+            type="button"
+            className={`chronologySpeedButton ${speed === item.value ? "active" : ""}`}
+            aria-pressed={speed === item.value}
+            onClick={() => setSpeed(item.value)}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+
   return (
     <Layout className="chronologyLayout">
       <div
         ref={shellRef}
-        className={`chronologyShell ${isSystemFullscreen ? "systemFullscreen" : ""} ${isSidebarCollapsed ? "sidebarCollapsed" : "sidebarOpen"} ${isTimelineCollapsed ? "timelineCollapsed" : "timelineOpen"}`}
+        className={`chronologyShell ${isSystemFullscreen ? "systemFullscreen" : ""} ${isSidebarCollapsed ? "sidebarCollapsed" : "sidebarOpen"} ${isTimelineCollapsed && !exportPreview ? "timelineCollapsed" : "timelineOpen"}`}
         data-chronology-fullscreen-active={isSystemFullscreen ? "true" : "false"}
         data-chronology-sidebar-collapsed={isSidebarCollapsed ? "true" : "false"}
         data-chronology-timeline-collapsed={isTimelineCollapsed ? "true" : "false"}
@@ -1718,8 +1867,10 @@ export default function ChronologyPage() {
           </div>
         ) : null}
         <aside className="chronologyCameraPanel" data-sidebar-camera-panel aria-hidden={isSystemFullscreen && isSidebarCollapsed}>
-          <div className="chronologyPanelHeader">
+          <div className="chronologyPanelHeader workspaceGridHeader">
             <div className="chronologyPanelTitle">{TEXT.cameras}</div>
+            <WorkspaceColumnButtons mode={layoutMode} onSelect={workspaceLayout.grid}
+              buttonClass="chronologyAlignButton" disabled={!workspaceLayoutReady || !visibleTiles.length} />
             {canUseEventFeed && <EventFeedTrigger open={eventFeedView === "expanded"} onClick={toggleEventFeed}/>}
           </div>
             <div className="chronologyPanelActions">
@@ -1753,7 +1904,7 @@ export default function ChronologyPage() {
                 title={t("liveWorkspace.alignTiles")}
                 aria-label={t("liveWorkspace.alignTiles")}
                 data-workspace-align-button="grid-2x2"
-                aria-pressed={layoutMode === "grid"}
+                aria-pressed={isWorkspaceGridMode(layoutMode)}
               >
                 <AlignGridIcon />
               </button>
@@ -1824,137 +1975,10 @@ export default function ChronologyPage() {
               </button>
             ) : null}
 
-            <div className={`chronologyToolbar ${isTimelinePreviewing ? "isPreviewing" : ""}`}>
-              <input
-                type="date"
-                className="chronologyDateInput"
-                value={date}
-                title={TEXT.currentTime}
-                aria-label={TEXT.currentTime}
-                onChange={(event) => { formInstantRef.current = null; formEditRevisionRef.current += 1; setDate(event.target.value); }}
-              />
-              <input
-                type="time"
-                step="1"
-                className="chronologyTimeInput"
-                value={time}
-                title={isTimelinePreviewing ? TEXT.previewTime : TEXT.currentTime}
-                aria-label={isTimelinePreviewing ? TEXT.previewTime : TEXT.currentTime}
-                onChange={(event) => { formInstantRef.current = null; formEditRevisionRef.current += 1; setTime(event.target.value); }}
-              />
-              <button type="button" className="chronologyPrimaryButton" onClick={handleFind}>
-                {TEXT.find}
-              </button>
-              <div className="chronologyActionWithHelp" ref={downloadChooserRef}>
-                <button
-                  type="button"
-                  className="chronologyIconButton chronologyDownloadButton"
-                  onClick={handleQuickDownload}
-                  disabled={!quickDownloadCameraIds.length || quickDownloadBusy}
-                  title={TEXT.quickDownload}
-                  aria-label={TEXT.quickDownload}
-                >
-                  <ChronologyDownloadIcon />
-                </button>
-                <span className="chronologyHelpTooltip" tabIndex={0} aria-label={quickDownloadCameraIds.length > 1 ? TEXT.quickDownloadChooseHelp : TEXT.quickDownloadHelp}>
-                  ?
-                  <span role="tooltip">{quickDownloadCameraIds.length > 1 ? TEXT.quickDownloadChooseHelp : TEXT.quickDownloadHelp}</span>
-                </span>
-                {downloadChooserOpen ? (
-                  <div className="chronologyDownloadChooser" role="menu">
-                    <div className="chronologyDownloadChooserTitle">{TEXT.quickDownloadChoose}</div>
-                    {quickDownloadCameraIds.map((cameraId) => (
-                      <button
-                        key={cameraId}
-                        type="button"
-                        className="chronologyDownloadChoice"
-                        onClick={() => startQuickDownloadForCamera(cameraId)}
-                        disabled={quickDownloadBusy}
-                        role="menuitem"
-                      >
-                        {quickDownloadCameraNames[cameraId] || `${TEXT.camera} ${cameraId}`}
-                      </button>
-                    ))}
-                    <button
-                      type="button"
-                      className="chronologyDownloadChoice strong"
-                      onClick={startQuickDownloadForAllCameras}
-                      disabled={quickDownloadBusy}
-                      role="menuitem"
-                    >
-                      {TEXT.allCameras}
-                    </button>
-                    {downloadResults.length ? (
-                      <div className="chronologyDownloadResults">
-                        {downloadResults.map((item, index) => (
-                          <div key={`${item.cameraId}-${index}`}>
-                            <span>{item.name}</span>
-                            <strong>{item.status}</strong>
-                          </div>
-                        ))}
-                      </div>
-                    ) : null}
-                  </div>
-                ) : null}
-              </div>
-              <div className="chronologyActionWithHelp">
-                <button
-                  type="button"
-                  className="chronologyIconButton chronologyEvidenceButton"
-                  onClick={openExportModal}
-                  disabled={!canExport || exportBusy}
-                  title={TEXT.exportEvidence}
-                  aria-label={TEXT.exportEvidence}
-                >
-                  <ChronologyScissorsIcon />
-                </button>
-                <span className="chronologyHelpTooltip" tabIndex={0} aria-label={TEXT.exportEvidenceHelpShort}>
-                  ?
-                  <span role="tooltip">{TEXT.exportEvidenceHelpShort}</span>
-                </span>
-              </div>
-              <button type="button" className="chronologyIconButton" onClick={() => seekBySeconds(-10)} title={TEXT.back10} aria-label={TEXT.back10}>-10</button>
-              <button
-                type="button"
-                className={`chronologyIconButton chronologyPlayButton ${playButtonState}`}
-                onClick={(event) => { acknowledgePlay(event); handlePlay(); }}
-                title={TEXT.play}
-                aria-label={TEXT.play}
-                aria-pressed={playRequested}
-                aria-busy={playPending}
-              ><span className="chronologyPlayGlyph" aria-hidden="true">{"\u25b6"}</span></button>
-              <button type="button" className="chronologyIconButton chronologyNextRecordingButton" onClick={handleNextRecording}
-                disabled={findingNextRecording || !selectedCameraIds.length}
-                aria-busy={findingNextRecording} title={TEXT.nextRecording} aria-label={TEXT.nextRecording}>
-                <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
-                  <path d="M6 5v14l10-7zM17 5h2v14h-2z" />
-                </svg>
-              </button>
-              <button type="button" className="chronologyIconButton" onClick={handlePause} title={TEXT.pause} aria-label={TEXT.pause}>{"\u275a\u275a"}</button>
-              <button type="button" className="chronologyIconButton" onClick={() => seekBySeconds(10)} title={TEXT.forward10} aria-label={TEXT.forward10}>+10</button>
-
-              <div className="chronologySpeedGroup">
-                {SPEED_OPTIONS.map((item) => (
-                  <button
-                    key={item.value}
-                    type="button"
-                    className={`chronologySpeedButton ${speed === item.value ? "active" : ""}`}
-                    aria-pressed={speed === item.value}
-                    onClick={() => setSpeed(item.value)}
-                  >
-                    {item.label}
-                  </button>
-                ))}
-              </div>
-
-              <div className={`chronologyTimeBox ${isTimelinePreviewing ? "preview" : ""}`}>
-                <span>{isTimelinePreviewing ? TEXT.previewTime : TEXT.currentTime}</span>
-                <strong>{timelineLabel}</strong>
-              </div>
-            </div>
-
             <div className="chronologyTimelineWrap">
               <ChronologyTimeline
+                toolbar={timelineToolbar}
+                currentClock={timelineClock}
                 currentTs={timelineTs}
                 committedTs={currentTs}
                 productTimezone={productTimezone}
@@ -1965,14 +1989,16 @@ export default function ChronologyPage() {
                 onDragStart={handleTimelineDragStart}
                 onDragEnd={handleTimelineDragEnd}
                 onSelectTime={handleTimelineSelect}
-                rangesByCamera={rangesData}
+                rangesByCamera={exportPreview ? (exportPreviewData?.key === exportWindowKey && exportPreviewData?.data) || rangesData : rangesData}
                 selectedCameraIds={selectedCameraIds}
                 cameraNames={selectedCameraNames}
                 currentTimeLabel={timelineLabel}
                 committedTimeLabel={committedLabel}
                 isPreviewing={isTimelinePreviewing}
-                rangesLoading={rangesLoading}
-                rangesError={rangesError}
+                rangesLoading={exportPreview ? exportPreviewData?.key !== exportWindowKey && Boolean(exportWindowKey) : rangesLoading}
+                rangesError={exportPreview ? exportPreviewData?.key === exportWindowKey && exportPreviewData.error : rangesError}
+                exportPreview={exportPreview}
+                exportCameraIds={exportSelection?.cameraIds}
                 compact
               />
             </div>
@@ -1981,6 +2007,7 @@ export default function ChronologyPage() {
           <div
             ref={workspaceRef}
             className={`chronologyWorkspace ${dragState || resizeState ? "isEditing" : ""}`}
+            data-workspace-scroll-columns={columnGrid || undefined}
             onDragOver={(event) => {
               event.preventDefault();
               event.dataTransfer.dropEffect = event.dataTransfer.types.includes(CHRONOLOGY_CAMERA_DROP_MIME) ? "copy" : "none";
@@ -1995,6 +2022,7 @@ export default function ChronologyPage() {
 
             {visibleTiles.map((tile) => {
               const camera = cameraMap.get(String(tile.cameraId));
+              const tileFullscreen = fullscreenTileId === tile.id;
               const playback = playbackMap[tile.id] || {
                 hasVideo: false,
                 cameraId: null,
@@ -2004,20 +2032,18 @@ export default function ChronologyPage() {
               };
 
               return (
+                <Fragment key={tile.id}>
+                {columnGrid && tileFullscreen ? <div className="workspaceColumnGridSpacer" aria-hidden="true" /> : null}
                 <div
-                  key={tile.id}
                   ref={(node) => {
                     if (node) tileRefs.current.set(tile.id, node);
                     else tileRefs.current.delete(tile.id);
                   }}
                   data-chronology-tile-id={tile.id}
                   className={`chronologyTile ${fullscreenTileId === tile.id ? "fullscreen" : ""}`}
-                  style={{
-                    left: fullscreenTileId === tile.id ? undefined : `${tile.xPct * 100}%`,
-                    top: fullscreenTileId === tile.id ? undefined : `${tile.yPct * 100}%`,
-                    width: fullscreenTileId === tile.id ? undefined : `${tile.wPct * 100}%`,
-                    height: fullscreenTileId === tile.id ? undefined : `${tile.hPct * 100}%`,
-                    zIndex: fullscreenTileId === tile.id ? 4000 : tile.z || 2,
+                  style={tileFullscreen ? { zIndex: 4000 } : columnGrid ? undefined : {
+                    left: `${tile.xPct * 100}%`, top: `${tile.yPct * 100}%`,
+                    width: `${tile.wPct * 100}%`, height: `${tile.hPct * 100}%`, zIndex: tile.z || 2,
                   }}
                   onPointerDown={(event) => startMove(event, tile)}
                   onPointerUpCapture={(event) => handleTileSurfacePointerUp(event, tile.id)}
@@ -2217,7 +2243,7 @@ export default function ChronologyPage() {
                     ) : null}
                   </div>
 
-                  {["top-left", "top-right", "bottom-left", "bottom-right"].map((corner) => (
+                  {!columnGrid && ["top-left", "top-right", "bottom-left", "bottom-right"].map((corner) => (
                     <button
                       key={corner}
                       type="button"
@@ -2228,13 +2254,14 @@ export default function ChronologyPage() {
                     />
                   ))}
                 </div>
+                </Fragment>
               );
             })}
           </div>
         </section>
       {exportModal ? <ArchiveExportDialog draft={exportModal}
-        onDraftChange={value => { exportFormRevisionRef.current += 1; setExportModal(value); }}
-        onClose={closeExportModal} onCreate={submitExport} cameras={exportCameraOptions}
+        onDraftChange={setExportModal} productTimezone={productTimezone} workspaceRef={workspaceRef} onPreviewChange={setExportSelection}
+        onClose={closeExportModal} cameras={exportCameraOptions} initialJob={exportModal.initialJob}
         controller={exportController} formatInput={formatDateTimeLocalInput} source="chronology" /> : null}
       {canUseEventFeed && <EventWorkspaceFeed mode="chronology" view={eventFeedView}
         onViewChange={setEventFeedView} cameras={orderedCameras}

@@ -1,5 +1,7 @@
 package ru.kmvms.mobile.widget
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.drawable.BitmapDrawable
@@ -29,7 +31,13 @@ class AlertWidgetLayoutTest {
     }
 
     private fun visibleArtwork(root: ViewGroup, image: ImageView): RectF {
-        val bitmap = (image.drawable as BitmapDrawable).bitmap
+        val drawable = image.drawable
+        val bitmap = (drawable as? BitmapDrawable)?.bitmap ?: Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888).also {
+            val saved = Rect(drawable.bounds)
+            drawable.setBounds(0, 0, it.width, it.height)
+            drawable.draw(Canvas(it))
+            drawable.bounds = saved
+        }
         var left = bitmap.width
         var right = -1
         var top = bitmap.height
@@ -87,6 +95,8 @@ class AlertWidgetLayoutTest {
                 val right = bounds(root, root.findViewById(R.id.alert_widget_count_area))
                 val liveTarget = bounds(root, root.findViewById(R.id.alert_widget_live))
                 val detail = "$number dpi=$dpi scale=$scale width=$width: digits=$digits, live=$live, plus=${visibleText(root, suffix)}, count target=$right"
+                assertEquals(detail, bell.top, live.top, .65f * density)
+                assertEquals(detail, bell.bottom, live.bottom, .65f * density)
                 assertTrue(detail, digits.height() >= minOf(bell.height(), live.height()) - 6f * density)
                 assertTrue(detail, digits.height() <= maxOf(bell.height(), live.height()) + 6f * density)
                 assertEquals(detail, 34f * density, count.textSize, 1f)
@@ -103,7 +113,7 @@ class AlertWidgetLayoutTest {
         }
     }
 
-    @Test fun nasNameIsCenteredBelowThreeSeparateZonesAtMinimumWidthInAllLanguages() {
+    @Test fun namePositionsKeepTheSameArtworkAndThreeZonesAtMinimumWidthInAllLanguages() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.runOnMainSync {
             val base = instrumentation.targetContext
@@ -112,8 +122,8 @@ class AlertWidgetLayoutTest {
                     setLocale(Locale.forLanguageTag(language)); fontScale = scale
                 })
                 val density = context.resources.displayMetrics.density
-                for (width in listOf(110, 126, 180)) {
-                    val root = RemoteViews(context.packageName, R.layout.alert_widget_count).apply {
+                for (width in listOf(110, 126, 180)) for (variant in AlertWidgetVariant.entries) {
+                    val root = RemoteViews(context.packageName, variant.layout).apply {
                         setTextViewText(R.id.alert_widget_server, "Дача")
                     }.apply(context, null) as ViewGroup
                     root.measure(View.MeasureSpec.makeMeasureSpec((width * density).toInt(), View.MeasureSpec.EXACTLY),
@@ -127,16 +137,18 @@ class AlertWidgetLayoutTest {
                     val bell = bounds(root, root.findViewById(R.id.alert_widget_bell))
                     val serverBox = bounds(root, server)
                     val digits = bounds(root, root.findViewById(R.id.alert_widget_count))
-                    val detail = "$language scale=$scale width=$width"
+                    val detail = "$variant $language scale=$scale width=$width"
                     assertEquals(detail, "Дача", server.text.toString())
-                    assertEquals(detail, android.view.Gravity.CENTER, server.gravity)
+                    assertEquals(detail, if (variant == AlertWidgetVariant.TOP_END)
+                        android.view.Gravity.END or android.view.Gravity.CENTER_VERTICAL else android.view.Gravity.CENTER, server.gravity)
                     assertEquals(detail, 0, server.layout.getEllipsisCount(0))
                     assertEquals(detail, root.width / 2f, serverBox.centerX(), 1f)
                     assertEquals(detail, serverBox.centerX(), icon.centerX(), 1f)
                     assertEquals(detail, root.height / 2f, icon.centerY(), 1f)
                     assertEquals(detail, icon.centerY(), bell.centerY(), 1f)
                     assertEquals(detail, icon.centerY(), digits.centerY(), 1f)
-                    assertEquals(detail, settings.bottom, server.top)
+                    if (variant == AlertWidgetVariant.COUNT) assertEquals(detail, settings.bottom, server.top)
+                    else assertEquals(detail, server.bottom, settings.top)
                     assertEquals(detail, settings.right, live.left)
                     assertEquals(detail, live.right, count.left)
                     assertEquals(detail, settings.height, live.height)
@@ -151,7 +163,8 @@ class AlertWidgetLayoutTest {
         instrumentation.runOnMainSync {
             val context = instrumentation.targetContext
             val d = context.resources.displayMetrics.density
-            val root = RemoteViews(context.packageName, R.layout.alert_widget_count).apply {
+            for (variant in AlertWidgetVariant.entries) {
+            val root = RemoteViews(context.packageName, variant.layout).apply {
                 setTextViewText(R.id.alert_widget_count, "99")
                 setViewVisibility(R.id.alert_widget_count_plus, View.VISIBLE)
             }.apply(context, null) as ViewGroup
@@ -179,6 +192,7 @@ class AlertWidgetLayoutTest {
                     try { root.dispatchTouchEvent(event) } finally { event.recycle() }
                 }
                 assertEquals("touch on ${context.resources.getResourceEntryName(art)}", target, hit)
+            }
             }
         }
     }

@@ -44,6 +44,22 @@ export function chronologyClockFields(value, timeZone = "UTC") {
     time: `${fields.hour}:${fields.minute}:${fields.second}` };
 }
 
+export function compactChronologyDate(date) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(date) ? `${date.slice(8)}.${date.slice(5, 7)}.${date.slice(2, 4)}` : "";
+}
+
+export function parseCompactChronologyDate(input, calendarDate) {
+  const value = input.trim();
+  const local = /^(\d{1,2})\.(\d{1,2})\.(\d{2}|\d{4})$/.exec(value);
+  // A short year stays in the century of the full date held by the calendar.
+  const canonical = local
+    ? `${local[3].length === 2 ? (calendarDate.slice(0, 2) || "20") + local[3] : local[3]}-${local[2].padStart(2, "0")}-${local[1].padStart(2, "0")}`
+    : value;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(canonical) || canonical.startsWith("0000")) return "";
+  const check = new Date(`${canonical}T00:00:00Z`);
+  return Number.isFinite(check.getTime()) && check.toISOString().slice(0, 10) === canonical ? canonical : "";
+}
+
 export function chronologyInputValue(value, timeZone) {
   const text = String(value || "");
   if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?$/.test(text)) return text;

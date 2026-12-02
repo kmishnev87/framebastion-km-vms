@@ -2,43 +2,39 @@
   "format": 1,
   "published": true,
   "package_name": "ru.kmvms.mobile",
-  "version_name": "0.8.29",
-  "version_code": 829,
-  "release_tag": "android-v0.8.29",
-  "size_bytes": 8180649,
-  "sha256": "69b4e34041c839259d14d815fd4fd13c0862ca527426f04efdf6358b14aa5a22",
+  "version_name": "0.9.0",
+  "version_code": 900,
+  "release_tag": "android-v0.9.0",
+  "size_bytes": 8242509,
+  "sha256": "010840d0155c0a1e3c7d5b075c4e6848be2ab21fc31ae1eea969ec9e647d8098",
   "certificate_sha256": "2d3a85fdd3b2573be0eceb33aebb05b9cac8cd1f4fb07bc72416899feca1fbff",
   "min_android_sdk": 26,
-  "summary": "Update photo notifications more reliably, keep NAS update progress visible, and improve fullscreen Chronology controls.",
+  "summary": "Export a time range from several cameras as one ZIP, with a clearer 24-hour limit.",
   "changelog": [
-    "On a compatible NAS, quietly attach a late photo to the original alert. Do not create a second alert or restore a dismissed card.",
-    "Keep checking an active NAS update while its screen is open, even after a long wait or a brief loss of contact.",
-    "In fullscreen Chronology, put speed on the left, play or pause in the center, and next segment on the right.",
-    "Keep the ordinary Live layout when a temporary camera view opened from the archive is closed."
+    "In Chronology, choose workspace cameras, see which have recordings, and save one ZIP to Downloads. A single camera still exports as MKV.",
+    "See the latest permitted end time before exporting. A later manual entry is set to the exact 24-hour limit.",
+    "Chronology lets you display up to 16 cameras at once. In landscape, the export form sits beside the timeline."
   ],
   "summary_i18n": {
-    "en": "Update photo notifications more reliably, keep NAS update progress visible, and improve fullscreen Chronology controls.",
-    "ru": "Доработаны снимки в пушах, отслеживание обновления NAS и управление полноэкранной Хронологией.",
-    "zh-CN": "提高照片通知的可靠性，持续显示 NAS 更新进度，并调整全屏时间轴控件。"
+    "en": "Export a time range from several cameras as one ZIP, with a clearer 24-hour limit.",
+    "ru": "Экспортируйте записи за выбранный период с нескольких камер одним ZIP. В форме сразу виден предел в 24 часа.",
+    "zh-CN": "将多台摄像机在指定时段的录像导出为一个 ZIP，并查看明确的 24 小时上限。"
   },
   "changelog_i18n": {
     "en": [
-      "On a compatible NAS, quietly attach a late photo to the original alert. Do not create a second alert or restore a dismissed card.",
-      "Keep checking an active NAS update while its screen is open, even after a long wait or a brief loss of contact.",
-      "In fullscreen Chronology, put speed on the left, play or pause in the center, and next segment on the right.",
-      "Keep the ordinary Live layout when a temporary camera view opened from the archive is closed."
+      "In Chronology, choose workspace cameras, see which have recordings, and save one ZIP to Downloads. A single camera still exports as MKV.",
+      "See the latest permitted end time before exporting. A later manual entry is set to the exact 24-hour limit.",
+      "Chronology lets you display up to 16 cameras at once. In landscape, the export form sits beside the timeline."
     ],
     "ru": [
-      "С совместимым NAS готовый позже снимок тихо добавляется в исходный пуш. Второго оповещения нет, смахнутая карточка не возвращается.",
-      "На открытом экране обновления APK продолжает проверять запущенную операцию NAS после долгого ожидания или временной потери связи.",
-      "В полноэкранной Хронологии скорость слева, воспроизведение или пауза по центру, следующий сегмент справа.",
-      "Временный просмотр камеры из архива больше не подменяет сохранённую раскладку Онлайн."
+      "В Хронологии выберите камеры рабочей области, проверьте наличие записей и сохраните один ZIP в «Загрузки». Экспорт одной камеры остаётся MKV.",
+      "Видно максимальное время окончания. Если вручную указать более позднее, приложение подставит точную границу 24 часов.",
+      "В Хронологии одновременно отображаются до 16 камер. В альбомной ориентации форма экспорта расположена рядом со шкалой."
     ],
     "zh-CN": [
-      "在兼容 NAS 上，稍后就绪的照片可静默附到原通知中，不会重复提醒或恢复已清除的卡片。",
-      "更新页面打开时，即使等待时间较长或短暂失联，也会继续检查正在进行的 NAS 更新。",
-      "全屏时间轴中，速度在左，播放或暂停在中，下一个片段在右。",
-      "关闭从录像打开的临时摄像机画面后，保留原先的实时布局。"
+      "在时间轴中选择工作区摄像机，查看哪些有录像，并将一个 ZIP 保存到下载目录。单台摄像机仍导出为 MKV。",
+      "导出前可查看最晚结束时间。手动输入更晚的时间将自动调整到准确的 24 小时上限。",
+      "时间轴可同时显示最多 16 台摄像机。横屏时，导出表单位于时间轴旁。"
     ]
   }
 }

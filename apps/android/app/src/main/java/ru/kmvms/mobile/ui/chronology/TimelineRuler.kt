@@ -15,6 +15,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -27,12 +28,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import ru.kmvms.mobile.R
 import ru.kmvms.mobile.chronology.ChronologyState
+import ru.kmvms.mobile.chronology.TimelineRange
 import ru.kmvms.mobile.core.TimelineViewport
 import ru.kmvms.mobile.data.Camera
 import ru.kmvms.mobile.ui.Accent
 import ru.kmvms.mobile.ui.Muted
 import ru.kmvms.mobile.ui.Outline
+import ru.kmvms.mobile.ui.archive.ClipSelection
 import java.time.Instant
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 private val CursorTimeFormat = DateTimeFormatter.ofPattern("dd.MM HH:mm:ss")
@@ -40,6 +44,17 @@ private val TickDateFormat = DateTimeFormatter.ofPattern("dd.MM")
 private val TickTimeFormat = DateTimeFormatter.ofPattern("HH:mm")
 
 internal data class LaneSpan(val left: Float, val width: Float, val row: Int)
+internal data class ClipRulerPreview(val selection: ClipSelection, val viewport: TimelineViewport,
+                                    val cameras: List<Long>, val ranges: Map<Long, List<TimelineRange>>)
+
+internal fun clipRulerViewport(selection: ClipSelection, zone: ZoneId): TimelineViewport {
+    val day = Instant.ofEpochMilli(selection.start).atZone(zone).toLocalDate()
+    val range = selection.end - selection.start
+    val span = listOf(5,15,60,180,360,720,1440,4320).map { it * 60_000L }
+        .first { it >= range + range / 5 }
+    return TimelineViewport.around(day.atStartOfDay(zone).toInstant().toEpochMilli(),
+        day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli(), selection.start + range / 2, span)
+}
 
 internal fun projectedTimelineSpans(viewport: TimelineViewport, width: Float, lanes: List<List<Pair<Long, Long>>>) =
     lanes.flatMapIndexed { row, intervals ->
@@ -56,7 +71,8 @@ internal fun projectedTimelineSpans(viewport: TimelineViewport, width: Float, la
 @Composable internal fun TimelineRuler(state: ChronologyState, cameras: List<Camera>, seek: (Long) -> Unit,
                                       visibleWindow:(Long,Long)->Unit, fullscreen: Boolean = false,
                                       onScrubbing: (Boolean) -> Unit = {},
-                                      fullscreenControls: (@Composable () -> Unit)? = null) {
+                                      fullscreenControls: (@Composable () -> Unit)? = null,
+                                      clipPreview: ClipRulerPreview? = null, readOnly: Boolean = false) {
     val (dayStart, dayEnd) = remember(state.day, state.zone) {
         state.day.atStartOfDay(state.zone).toInstant().toEpochMilli() to
             state.day.plusDays(1).atStartOfDay(state.zone).toInstant().toEpochMilli()
@@ -65,9 +81,10 @@ internal fun projectedTimelineSpans(viewport: TimelineViewport, width: Float, la
     var origin by rememberSaveable(scale) {
         mutableLongStateOf(TimelineViewport.around(dayStart,dayEnd,state.position,TimelineViewport.scales[scale]*60_000L).start)
     }
-    val viewport = remember(dayStart, dayEnd, origin, scale) {
+    val regularViewport = remember(dayStart, dayEnd, origin, scale) {
         TimelineViewport.around(dayStart,dayEnd,origin+TimelineViewport.scales[scale]*30_000L,TimelineViewport.scales[scale]*60_000L)
     }
+    val viewport = clipPreview?.viewport ?: regularViewport
     var preview by remember { mutableStateOf<Long?>(null) }
     var dragOrigin by remember { mutableLongStateOf(origin) }
     var dragPosition by remember { mutableLongStateOf(state.position) }
@@ -90,13 +107,17 @@ internal fun projectedTimelineSpans(viewport: TimelineViewport, width: Float, la
         color = if (fullscreen) android.graphics.Color.rgb(196, 211, 229) else android.graphics.Color.rgb(100,116,139)
         textSize=with(density){10.dp.toPx()}
     }}
-    val intervals = remember(state.selected, state.ranges) {
-        state.selected.map { id -> state.ranges[id].orEmpty().map { it.start to it.end } }
+    val lanes = clipPreview?.cameras ?: state.selected
+    val available = clipPreview?.ranges ?: state.ranges
+    val intervals = remember(lanes, available) {
+        lanes.map { id -> available[id].orEmpty().map { it.start to it.end } }
     }
+    val highlight = clipPreview?.selection
+    val highlightedRows = highlight?.cameraIds?.map(lanes::indexOf)?.filter { it >= 0 }.orEmpty()
     // This modifier is not recreated on every 10 Hz clock update. Size and
     // display facts invalidate the drawing cache independently of the cursor.
     val zone = state.zone
-    val staticDrawing = remember(viewport, intervals, zone, paint, fullscreen, tickColor, availableColor) {
+    val staticDrawing = remember(viewport, intervals, zone, paint, fullscreen, tickColor, availableColor, highlight, highlightedRows) {
         Modifier.drawWithCache {
             val tickY = 19.dp.toPx()
             val textY = 13.dp.toPx()
@@ -114,6 +135,8 @@ internal fun projectedTimelineSpans(viewport: TimelineViewport, width: Float, la
             val spans = projectedTimelineSpans(viewport, size.width, intervals)
             val trackColor = tickColor.copy(alpha = if (fullscreen) .35f else .6f)
             val recordColor = availableColor.copy(alpha = if (fullscreen) .78f else .65f)
+            val selectionStart = highlight?.let { viewport.fraction(it.start) * size.width } ?: 0f
+            val selectionWidth = highlight?.let { (viewport.fraction(it.end) - viewport.fraction(it.start)) * size.width } ?: 0f
             onDrawBehind {
                 labels.forEach { (x, _, _) -> drawLine(tickColor, Offset(x,tickY), Offset(x,size.height),line) }
                 drawIntoCanvas { canvas ->
@@ -122,19 +145,23 @@ internal fun projectedTimelineSpans(viewport: TimelineViewport, width: Float, la
                 intervals.indices.forEach { row ->
                     drawRect(trackColor,Offset(0f,laneBase+row*laneStep),Size(size.width,laneHeight))
                 }
+                if (selectionWidth > 0) highlightedRows.forEach { row -> drawRect(availableColor.copy(alpha=.22f),
+                    Offset(selectionStart,laneBase+row*laneStep),Size(selectionWidth,laneHeight)) }
                 spans.forEach { span ->
                     drawRect(recordColor,Offset(span.left,laneBase+span.row*laneStep),Size(span.width,laneHeight))
                 }
+                if (selectionWidth > 0) drawRect(availableColor,Offset(selectionStart,line/2),
+                    Size(selectionWidth,(laneBase+(intervals.lastIndex.coerceAtLeast(0))*laneStep+laneHeight-line/2).coerceAtMost(size.height)),style=Stroke(line))
             }
         }
     }
     val previewing = preview != null
-    val follow = !previewing && (state.position < viewport.start || state.position >= viewport.end)
-    LaunchedEffect(viewport, follow) {
-        if (follow) origin=viewport.centred(latestPosition).start
+    val follow = !previewing && (state.position < regularViewport.start || state.position >= regularViewport.end)
+    LaunchedEffect(regularViewport, follow) {
+        if (follow) origin=regularViewport.centred(latestPosition).start
     }
-    LaunchedEffect(viewport.start,viewport.end,previewing) {
-        if(!previewing)latestWindow(viewport.start,viewport.end)
+    LaunchedEffect(regularViewport.start,regularViewport.end,previewing) {
+        if(!previewing)latestWindow(regularViewport.start,regularViewport.end)
     }
     Column {
         if (fullscreen && fullscreenControls != null) {
@@ -142,34 +169,36 @@ internal fun projectedTimelineSpans(viewport: TimelineViewport, width: Float, la
         } else Row(Modifier.fillMaxWidth().height(36.dp),verticalAlignment=Alignment.CenterVertically) {
             Text(cursorText,
                 color=labelColor,style=MaterialTheme.typography.labelMedium,modifier=Modifier.weight(1f).testTag("timeline-ruler-time"))
-            TextButton(onClick={scale=(scale+1).coerceAtMost(TimelineViewport.scales.lastIndex)},enabled=scale<TimelineViewport.scales.lastIndex,
+            TextButton(onClick={scale=(scale+1).coerceAtMost(TimelineViewport.scales.lastIndex)},enabled=!readOnly&&scale<TimelineViewport.scales.lastIndex,
                 colors = ButtonDefaults.textButtonColors(contentColor = if (fullscreen) labelColor else Accent),
                 contentPadding=PaddingValues(0.dp),modifier=Modifier.size(40.dp,36.dp).testTag("timeline-interval-decrease")){Text("−")}
-            val minutes=TimelineViewport.scales[scale]
+            val minutes=clipPreview?.let { (it.viewport.span/60_000).toInt() } ?: TimelineViewport.scales[scale]
             Text(stringResource(if(minutes>=60)R.string.timeline_hours else R.string.timeline_minutes,if(minutes>=60)minutes/60 else minutes),
                 color=labelColor,style=MaterialTheme.typography.labelMedium,textAlign=TextAlign.Center,modifier=Modifier.width(52.dp).testTag("timeline-interval"))
-            TextButton(onClick={scale=(scale-1).coerceAtLeast(0)},enabled=scale>0,
+            TextButton(onClick={scale=(scale-1).coerceAtLeast(0)},enabled=!readOnly&&scale>0,
                 colors = ButtonDefaults.textButtonColors(contentColor = if (fullscreen) labelColor else Accent),
                 contentPadding=PaddingValues(0.dp),modifier=Modifier.size(40.dp,36.dp).testTag("timeline-interval-increase")){Text("+")}
         }
         Row(Modifier.fillMaxWidth()) {
             if (!fullscreen) Column(Modifier.width(82.dp).padding(top=24.dp)) {
-                state.selected.forEach { id ->
+                lanes.forEach { id ->
                     Box(Modifier.height(20.dp),contentAlignment=Alignment.CenterStart) {
                         Text(cameras.find{it.id==id}?.name.orEmpty(),maxLines=1,overflow=TextOverflow.Ellipsis,
                             color=Muted,style=MaterialTheme.typography.labelSmall,modifier=Modifier.padding(end=6.dp))
                     }
                 }
             }
-            Box(Modifier.weight(1f).height((24+state.selected.size.coerceAtLeast(1)*20).dp).testTag("timeline-ranges")
-                .pointerInput(viewport,intervals) {
+            Box(Modifier.weight(1f).height((24+lanes.size.coerceAtLeast(1)*20).dp).testTag(if(clipPreview!=null)"clip-timeline-ranges" else "timeline-ranges")
+                .pointerInput(viewport,intervals,readOnly) {
+                    if(readOnly)return@pointerInput
                     detectTapGestures { point ->
                         val row=((point.y-24.dp.toPx())/20.dp.toPx()).toInt().coerceIn(0,(intervals.size-1).coerceAtLeast(0))
                         val ranges=intervals.getOrNull(row).orEmpty()
                         latestSeek(viewport.hit(point.x/size.width,size.width.toFloat(),ranges))
                     }
                 }
-                .pointerInput(viewport.dayStart,viewport.span) {
+                .pointerInput(viewport.dayStart,viewport.span,readOnly) {
+                    if(readOnly)return@pointerInput
                     detectDragGestures(onDragStart={dragOrigin=origin;dragPosition=latestPosition;totalDrag=0f;preview=latestPosition;latestScrubbing(true)},
                         onDragCancel={origin=dragOrigin;preview=null;latestScrubbing(false)},
                         onDragEnd={preview?.let(latestSeek);preview=null;latestScrubbing(false)}) { change, amount ->

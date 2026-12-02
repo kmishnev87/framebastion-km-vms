@@ -52,14 +52,7 @@
   gap: 6px;
 }
 
-.chronologyShell.systemFullscreen .chronologyToolbar {
-  min-height: 34px;
-  padding: 4px;
-  border-color: rgba(148, 163, 184, 0.32);
-  background: rgba(15, 23, 42, 0.96);
-}
-
-.chronologyShell.systemFullscreen .chronologyDateInput,
+.chronologyShell.systemFullscreen .chronologyDateField,
 .chronologyShell.systemFullscreen .chronologyTimeInput,
 .chronologyShell.systemFullscreen .chronologyPrimaryButton,
 .chronologyShell.systemFullscreen .chronologySecondaryButton,
@@ -70,6 +63,8 @@
   color: #e2e8f0;
 }
 
+.chronologyShell.systemFullscreen .chronologyTimeInput { color-scheme: dark; }
+
 .chronologyShell.systemFullscreen .chronologyPrimaryButton,
 .chronologyShell.systemFullscreen .chronologySpeedButton.active {
   border-color: #93c5fd;
@@ -77,19 +72,9 @@
   color: #1e40af;
 }
 
-.chronologyShell.systemFullscreen .chronologyDateInput,
-.chronologyShell.systemFullscreen .chronologyTimeInput,
-.chronologyShell.systemFullscreen .chronologyIconButton,
-.chronologyShell.systemFullscreen .chronologySpeedButton,
-.chronologyShell.systemFullscreen .chronologyTimeBox {
+.chronologyShell.systemFullscreen :is(.chronologyDateField, .chronologyTimeInput, .chronologyIconButton, .chronologySpeedButton) {
   height: 28px;
   min-height: 28px;
-}
-
-.chronologyShell.systemFullscreen .chronologyTimeBox {
-  background: rgba(248, 250, 252, 0.08);
-  border-color: rgba(148, 163, 184, 0.32);
-  color: #e2e8f0;
 }
 
 .chronologyShell.systemFullscreen .chronologyTimelineWrap .chronologyTimelineCard {
@@ -355,6 +340,41 @@
   padding: 0;
 }
 
+/* The upper row uses the same columns as the five established actions. */
+:is(.liveWorkspacePanelHeader, .chronologyPanelHeader).workspaceGridHeader {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+}
+.workspaceGridHeader > :is(.liveWorkspacePanelTitle, .chronologyPanelTitle) {
+  grid-area: 1 / 1 / 2 / 3;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.workspaceGridHeader:not(:has(> .workspaceColumnButton, > .eventFeedIconButton)) > :is(.liveWorkspacePanelTitle, .chronologyPanelTitle) {
+  grid-column: 1 / -1;
+  justify-self: center;
+}
+.workspaceGridHeader > .workspaceColumnButton,
+.chronologyPanelHeader.workspaceGridHeader > .eventFeedIconButton {
+  grid-row: 1;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  padding: 0;
+}
+.workspaceGridHeader > .workspaceColumnButton {
+  font-size: 10px;
+  line-height: 1;
+  white-space: nowrap;
+}
+.workspaceGridHeader > [data-workspace-column-choice="2"] { grid-column: 3; }
+.workspaceGridHeader > [data-workspace-column-choice="3"] { grid-column: 4; }
+.chronologyPanelHeader.workspaceGridHeader > .eventFeedIconButton { grid-column: 5; height: 26px; }
+.chronologyPanelHeader.workspaceGridHeader > .eventFeedIconButton svg { width: 16px; height: 16px; }
+
 .chronologyPanelActions svg {
   width: 16px;
   height: 16px;
@@ -482,11 +502,15 @@
   cursor: grabbing;
 }
 
-.chronologyCameraName {
+.chronologyCameraName,
+.archiveClipCameraName {
   color: #0f172a;
   font-size: 13px;
   font-weight: 800;
   line-height: 1.2;
+}
+
+.chronologyCameraName {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -510,24 +534,22 @@
 }
 
 .chronologyToolbar {
-  min-height: 40px;
-  border: 1px solid #dbe3ef;
-  border-radius: 12px;
-  background: #ffffff;
-  padding: 6px;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding-inline-end: 6px;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.chronologySeekGroup,
+.chronologyTransportGroup {
   display: flex;
   align-items: center;
   gap: 6px;
-  flex-wrap: wrap;
-  transition: border-color 140ms ease, box-shadow 140ms ease;
 }
 
-.chronologyToolbar.isPreviewing {
-  border-color: rgba(37, 99, 235, 0.42);
-  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.08);
-}
-
-.chronologyDateInput,
+.chronologyDateField,
 .chronologyTimeInput {
   height: 30px;
   min-height: 30px;
@@ -535,16 +557,60 @@
   border-radius: 8px;
   background: #ffffff;
   color: #0f172a;
-  padding: 4px 8px;
+  padding: 0 4px;
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.chronologyDateField {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
 }
 
 .chronologyDateInput {
-  width: 136px;
+  inline-size: calc(7ch + 1px);
+  min-inline-size: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-variant-numeric: inherit;
 }
 
-.chronologyTimeInput {
-  width: 112px;
+.chronologyDateField:focus-within,
+.chronologyTimeInput:focus-visible {
+  outline: 2px solid #60a5fa;
+  outline-offset: 1px;
+}
+.chronologyDateInput[aria-invalid="true"] { color: #b91c1c; }
+.chronologyShell.systemFullscreen .chronologyDateInput[aria-invalid="true"] { color: #fca5a5; }
+
+.chronologyCalendarControl {
+  display: grid;
+  place-items: center;
+  position: relative;
+  width: 16px;
+  height: 100%;
+}
+.chronologyCalendarControl svg { width: 14px; height: 14px; }
+.chronologyCalendarInput {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  min-width: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.chronologyTimeInput { width: auto; }
+.chronologyTimeInput::-webkit-datetime-edit { padding: 0; }
+.chronologyTimeInput::-webkit-calendar-picker-indicator {
+  padding: 0;
+  margin-inline-start: 2px;
+  width: 13px;
+  height: 13px;
 }
 
 .chronologyPrimaryButton,
@@ -709,51 +775,20 @@
   display: flex;
   align-items: center;
   gap: 4px;
+  margin: 0;
+  flex-wrap: nowrap;
 }
 
 .chronologySpeedButton {
-  min-width: 46px;
-  padding: 0 6px;
+  width: 34px;
+  min-width: 34px;
+  padding: 0 4px;
 }
 
 .chronologySpeedButton.active {
   background: #dbeafe;
   border-color: #93c5fd;
   color: #1e40af;
-}
-
-.chronologyTimeBox {
-  margin-left: auto;
-  min-height: 30px;
-  border: 1px solid #dbe3ef;
-  border-radius: 8px;
-  background: #f8fafc;
-  color: #0f172a;
-  padding: 4px 9px;
-  font-size: 12px;
-  font-weight: 800;
-  white-space: nowrap;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-}
-
-.chronologyTimeBox span {
-  color: #64748b;
-  font-size: 10px;
-  font-weight: 900;
-  text-transform: uppercase;
-}
-
-.chronologyTimeBox strong {
-  color: inherit;
-  font-size: 12px;
-}
-
-.chronologyTimeBox.preview {
-  border-color: rgba(14, 165, 233, 0.35);
-  background: #f0f9ff;
-  color: #0369a1;
 }
 
 .chronologyTimelineWrap .chronologyTimelineCard {
@@ -785,6 +820,37 @@
 .chronologyWorkspace.isEditing {
   user-select: none;
 }
+
+[data-workspace-scroll-columns="2"] { --workspace-scroll-columns: 2; }
+[data-workspace-scroll-columns="3"] { --workspace-scroll-columns: 3; }
+:is(.liveWorkspaceCanvas, .chronologyWorkspace)[data-workspace-scroll-columns] {
+  display: grid;
+  grid-template-columns: repeat(var(--workspace-scroll-columns), minmax(0, 1fr));
+  /* Do not let the viewport shrink auto rows below their tiles' 16:9 content. */
+  grid-auto-rows: max-content;
+  align-content: start;
+  align-items: start;
+  gap: 6px;
+  overflow: hidden auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior-y: contain;
+}
+[data-workspace-scroll-columns] > :is(.liveWorkspaceTile, .chronologyTile):not(.fullscreen) {
+  position: relative;
+}
+[data-workspace-scroll-columns] :is(.liveWorkspaceTile, .chronologyTile):not(.fullscreen) > :is(.liveWorkspaceTileVideo, .chronologyTileVideo) {
+  flex: none;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #000;
+}
+.workspaceColumnGridSpacer {
+  border: 1px solid transparent;
+  visibility: hidden;
+}
+.workspaceColumnGridSpacer::before, .workspaceColumnGridSpacer::after { content: ""; display: block; }
+.workspaceColumnGridSpacer::before { aspect-ratio: 16 / 9; }
+.workspaceColumnGridSpacer::after { height: 34px; }
 
 .chronologyEmpty {
   position: absolute;
@@ -1024,7 +1090,6 @@
 }
 .fullscreenScrubber .chronologyTimelineStateText { display: none; }
 .fullscreenScrubber.previewing .chronologyTimelineStateText { display: inline; color: #bfd3e9; text-transform: none; }
-.fullscreenScrubber .chronologyTimelineOriginalTime { display: none; }
 .fullscreenScrubber .chronologyTimelineZoomLabel, .fullscreenScrubber .chronologyTimelineAxisLabel,
 .fullscreenScrubber .chronologyTimelineTrackEmpty { color: #c8d7e9; }
 .fullscreenScrubber .chronologyTimelineZoomControls { gap: 4px; }
@@ -1185,12 +1250,6 @@ body:has(.chronologyTile.fullscreen .chronologyFullscreenPanel) .eventWorkspaceF
 
   .chronologyWorkspace {
     height: 680px;
-  }
-
-  .chronologyTimeBox {
-    width: 100%;
-    margin-left: 0;
-    justify-content: space-between;
   }
 
   .chronologyShell.systemFullscreen {

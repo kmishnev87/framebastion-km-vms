@@ -313,14 +313,14 @@ def test_stage11_stage5_limits_route_is_permission_gated(client, api_db):
     response = client.get("/archive/exports/limits", headers=auth_headers(admin))
     assert response.status_code == 200
     body = response.json()
-    assert body["max_duration_seconds"] == 10800
-    assert export_service.MAX_EXPORT_DURATION_SECONDS == 10800
+    assert body["max_duration_seconds"] == 86400
+    assert body["background_queue"] is True
     assert body["max_source_segments"] == export_service.MAX_SOURCE_SEGMENTS
     assert body["max_estimated_source_bytes"] == export_service.MAX_ESTIMATED_SOURCE_BYTES
     assert "mkv" in body["format_hints"]
 
 
-def test_stage11_stage501_three_hour_duration_contract(client, api_db):
+def test_stage11_stage501_one_day_duration_contract(client, api_db):
     db, _root = api_db
     admin = add_user(db, role=ROLE_ADMIN)
     camera = add_camera(db)
@@ -345,7 +345,7 @@ def test_stage11_stage501_three_hour_duration_contract(client, api_db):
             camera,
             segment,
             start_ts=segment.started_at.isoformat(),
-            end_ts=(segment.started_at + timedelta(hours=3, seconds=1)).isoformat(),
+            end_ts=(segment.started_at + timedelta(hours=24, microseconds=1)).isoformat(),
         ),
         headers=auth_headers(admin),
     )
@@ -499,7 +499,7 @@ def test_stage11_invalid_ranges_and_future_ranges_are_rejected_safely(client, ap
             camera,
             segment,
             start_ts=segment.started_at.isoformat(),
-            end_ts=(segment.started_at + timedelta(hours=3, seconds=1)).isoformat(),
+            end_ts=(segment.started_at + timedelta(hours=24, seconds=1)).isoformat(),
         ),
         headers=auth_headers(admin),
     ).status_code == 413
@@ -614,7 +614,10 @@ def test_stage11_request_rejects_path_like_client_fields(client, api_db):
 
 
 def test_stage11_public_statuses_are_exact():
-    assert export_service.EXPORT_STATUSES == {"queued", "running", "done", "failed", "expired", "deleted"}
+    assert export_service.EXPORT_STATUSES == {"queued", "running", "done", "failed", "expired", "deleted",
+                                             "cancelling", "cancelled", "interrupted"}
+    assert export_service.public_export_status("rendering") == "running"
+    assert export_service.public_export_status("scheduled") == "queued"
 
 
 def test_stage11_stage2_generate_route_is_registered_and_permission_gated():
@@ -879,7 +882,7 @@ def test_stage11_stage2_missing_source_marks_failed_without_raw_path(client, api
     assert str(root) not in str(body)
 
 
-def test_stage11_stage2_gap_marks_failed_safely(client, api_db):
+def test_stage11_stage2_gap_is_omitted(client, api_db):
     db, _root = api_db
     admin = add_user(db, role=ROLE_ADMIN)
     camera = add_camera(db)
@@ -903,9 +906,13 @@ def test_stage11_stage2_gap_marks_failed_safely(client, api_db):
 
     assert generated.status_code == 200
     body = generated.json()
-    assert body["status"] == "failed"
-    assert body["error_code"] == "source_gap_detected"
-    assert body["has_generated_clip"] is False
+    assert body["status"] == "done"
+    assert body["error_code"] is None
+    assert body["has_generated_clip"] is True
+    passport = client.post(f"/archive/exports/{body['id']}/manifest", headers=auth_headers(admin)).json()
+    assert passport["coverage"]["gaps"][0]["seconds"] == 6
+    assert passport["coverage"]["episodes"][1]["output_start_seconds"] == 2
+    assert abs(passport["output"]["duration_seconds"] - 4.0) < .2
 
 
 def test_stage11_stage2_expired_and_lower_permission_generate_are_denied(client, api_db):

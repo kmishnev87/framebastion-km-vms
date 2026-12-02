@@ -4,50 +4,11 @@
     <RelativeLayout android:id="@+id/alert_widget_card" android:layout_width="match_parent" android:layout_height="56dp"
         android:layout_gravity="center_vertical"
         android:background="@drawable/alert_widget_background">
-        <TextView android:id="@+id/alert_widget_server" android:layout_width="match_parent" android:layout_height="13dp"
-            android:layout_alignParentBottom="true" android:layout_marginBottom="2dp" android:paddingHorizontal="3dp"
-            android:text="@string/widget_configure" android:textSize="11sp" android:textColor="#64748B"
-            android:gravity="center" android:includeFontPadding="false" android:maxLines="1" android:ellipsize="end"
-            android:autoSizeTextType="uniform" android:autoSizeMinTextSize="8dp" android:autoSizeMaxTextSize="11sp"
-            android:autoSizeStepGranularity="0.5dp" />
-
-        <!-- The 35dp Live target extends 22dp left and 13dp right of the icon axis.
-             The split hugs the visible artwork on the right, giving 99+ its own target. -->
-        <FrameLayout android:id="@+id/alert_widget_live_axis" android:layout_width="26dp" android:layout_height="0dp"
-            android:layout_centerHorizontal="true" android:importantForAccessibility="no" />
-        <FrameLayout android:id="@+id/alert_widget_live" android:layout_width="35dp" android:layout_height="match_parent"
-            android:layout_alignEnd="@id/alert_widget_live_axis" android:layout_alignParentTop="true"
-            android:layout_above="@id/alert_widget_server" android:contentDescription="@string/live" />
-        <FrameLayout android:id="@+id/alert_widget_settings" android:layout_width="match_parent" android:layout_height="match_parent"
-            android:layout_alignParentStart="true" android:layout_toStartOf="@id/alert_widget_live"
-            android:layout_alignParentTop="true" android:layout_above="@id/alert_widget_server" />
-        <FrameLayout android:id="@+id/alert_widget_count_area" android:layout_width="match_parent" android:layout_height="match_parent"
-            android:layout_toEndOf="@id/alert_widget_live" android:layout_alignParentEnd="true"
-            android:layout_alignParentTop="true" android:layout_above="@id/alert_widget_server" />
-
-        <!-- Decoration does not handle taps. Its vertical centre is the card's,
-             independent of the caption and the height of the touch targets. -->
-        <FrameLayout android:layout_width="match_parent" android:layout_height="32dp"
-            android:layout_alignStart="@id/alert_widget_settings" android:layout_alignEnd="@id/alert_widget_settings"
-            android:layout_centerVertical="true" android:importantForAccessibility="noHideDescendants">
-            <ImageView android:id="@+id/alert_widget_bell" android:layout_width="32dp" android:layout_height="32dp"
-                android:layout_gravity="center" android:src="@drawable/kmvms_menu_events" android:scaleType="fitCenter" />
-        </FrameLayout>
-        <ImageView android:id="@+id/alert_widget_live_icon" android:layout_width="32dp" android:layout_height="32dp"
-            android:layout_centerInParent="true" android:src="@drawable/kmvms_menu_live" android:scaleType="fitCenter"
+        <TextView android:id="@+id/alert_widget_server" style="@style/AlertWidgetCaption"
+            android:layout_alignParentBottom="true" android:layout_marginBottom="2dp" android:gravity="center" />
+        <FrameLayout android:id="@+id/alert_widget_action_band" android:layout_width="0dp" android:layout_height="match_parent"
+            android:layout_alignParentTop="true" android:layout_above="@id/alert_widget_server"
             android:importantForAccessibility="no" />
-        <FrameLayout android:layout_width="45dp" android:layout_height="39dp"
-            android:layout_alignParentEnd="true" android:layout_centerVertical="true"
-            android:importantForAccessibility="noHideDescendants">
-            <TextView android:id="@+id/alert_widget_count" android:layout_width="40dp" android:layout_height="match_parent"
-                android:layout_gravity="end" android:layout_marginEnd="4dp" android:gravity="center"
-                android:text="0" android:textColor="#475569" android:textSize="34dp" android:fontFamily="sans-serif"
-                android:includeFontPadding="false" android:fontFeatureSettings="tnum" android:maxLines="1" />
-            <!-- Give + its intrinsic width rather than reserving a padded column.
-                 The digits keep the same position with or without the suffix. -->
-            <TextView android:id="@+id/alert_widget_count_plus" android:layout_width="wrap_content" android:layout_height="match_parent"
-                android:layout_gravity="end" android:gravity="center_vertical|start" android:text="+"
-                android:textColor="#475569" android:textSize="11dp" android:visibility="invisible" />
-        </FrameLayout>
+        <include layout="@layout/alert_widget_actions" />
     </RelativeLayout>
 </FrameLayout>

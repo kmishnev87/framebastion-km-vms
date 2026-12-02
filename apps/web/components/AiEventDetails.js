@@ -2,7 +2,6 @@
 import { useEffect, useState } from "react";
 import { apiFetch, apiFetchBlob, captureAuthSession } from "../lib/api";
 import { eventLabelKey, eventObjectLabelKeys } from "../lib/cameraEvents";
-import { buildArchiveExportPayload } from "../lib/archiveExports";
 import { formatProductDateTime, productDateTimeInputValue, productInstantInputValue } from "../lib/timezone";
 import { useI18n } from "../lib/i18n";
 import useArchiveExport from "../lib/useArchiveExport";
@@ -71,10 +70,7 @@ export default function EventDetails({ event, timezone, canReview, onClose, onCh
   if (draft) return <ArchiveExportDialog draft={draft} onDraftChange={setDraft} source="event"
     cameras={[{ id: row.camera_id, name: row.camera_name }]} controller={controller}
     formatInput={value => /(?:Z|[+-]\d{2}:\d{2})$/.test(value) ? productInstantInputValue(value, timezone) : productDateTimeInputValue(value)}
-    onClose={() => { controller.stopWaiting(); setDraft(null); }}
-    onCreate={() => {
-      if (!controller.busy) controller.prepare(buildArchiveExportPayload(draft));
-    }}/>;
+    onClose={() => setDraft(null)} productTimezone={timezone}/>;
 
   return <OperationDialog dialog={{
     id: "camera-event-evidence", title, tone: "neutral", className: "cameraAiEvidenceDialog", overlayClassName: "cameraEventsDetailOverlay",

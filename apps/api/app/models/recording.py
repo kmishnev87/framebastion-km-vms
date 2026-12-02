@@ -174,6 +174,7 @@ class ArchiveExportJob(Base):
     format_hint: Mapped[str | None] = mapped_column(String(20), nullable=True)
 
     source_segment_ids: Mapped[list] = mapped_column(JSON, default=list)
+    package_items: Mapped[list | None] = mapped_column(JSON(none_as_null=True), nullable=True)
     source_segment_count: Mapped[int] = mapped_column(Integer, default=0)
     estimated_source_bytes: Mapped[int] = mapped_column(BigInteger, default=0)
     gap_warnings: Mapped[list] = mapped_column(JSON, default=list)

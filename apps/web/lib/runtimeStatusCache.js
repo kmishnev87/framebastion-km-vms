@@ -1,23 +1,48 @@
-// Memory only: never persist a user's diagnostic snapshot across sign-ins.
-export const RUNTIME_STATUS_CACHE_MAX_AGE_MS = 90000;
+// Memory only. The overview and full report share one latest observation.
+export const RUNTIME_STATUS_FRESHNESS_MS = 90000;
 
-export function createRuntimeStatusCache(now = () => Date.now()) {
-  let entry = null;
+export function createRuntimeHealthStore(now = () => Date.now()) {
+  let state = null;
+  const listeners = new Set();
+  const publish = next => {
+    state = next;
+    for (const listener of listeners) listener();
+  };
+  function read(identity, session) {
+    return state && state.scope.identity === identity && state.scope.session === session ? state : null;
+  }
   return {
-    read(identity, session) {
-      if (!identity || !session || entry?.identity !== identity || entry?.session !== session) return null;
-      if (!entry.denied && now() - entry.updatedAt > RUNTIME_STATUS_CACHE_MAX_AGE_MS) return null;
-      return entry;
+    read,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
     },
-    write(identity, session, runtimeStatus, { stale = false, denied = false } = {}) {
-      if (!identity || !session) return;
-      entry = { identity, session, runtimeStatus: denied ? null : runtimeStatus, stale, denied, updatedAt: now() };
+    select(identity, session) {
+      if (!identity || !session) {
+        if (state) publish(null);
+      } else if (!read(identity, session)) {
+        publish({ scope: { identity, session }, denied: false, report: null });
+      }
+    },
+    accept(scope, data, summary, overview) {
+      if (!scope || scope !== state?.scope || state.denied) return;
+      const checkedAt = data.generated_at_utc || data.generated_at;
+      const sample = Date.parse(checkedAt);
+      if (!Number.isFinite(sample)) return;
+      const last = state.report;
+      // Older late/cached responses cannot replace a newer snapshot. At the
+      // same instant keep the full report and never renew freshness on a cache hit.
+      if (last && (sample < last.sample || (sample === last.sample && (overview || last.full)))) return;
+      publish({ ...state, report: { sample, checkedAt, timezone: data.system_timezone, summary,
+        full: overview ? null : data, confirmedAt: sample === last?.sample ? last.confirmedAt : now() } });
+    },
+    deny(scope) {
+      if (scope && scope === state?.scope && !state.denied) publish({ ...state, report: null, denied: true });
     },
   };
 }
 
-export const runtimeStatusCache = createRuntimeStatusCache();
-export const runtimeFullStatusCache = createRuntimeStatusCache();
+export const runtimeHealthStore = createRuntimeHealthStore();
 
 export function createRuntimeStatusRequestCache(now = () => Date.now(), backoff = false) {
   let current = null;

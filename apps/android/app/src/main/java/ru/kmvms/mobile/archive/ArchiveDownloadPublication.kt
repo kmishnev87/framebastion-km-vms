@@ -29,6 +29,7 @@ internal fun nameForDownloads(value: String): String {
 private fun archiveMime(name: String) = when (name.substringAfterLast('.', "").lowercase()) {
         "mp4", "m4v" -> "video/mp4"
         "mkv" -> "video/x-matroska"
+        "zip" -> "application/zip"
         else -> "application/octet-stream"
 }
 
@@ -56,6 +57,7 @@ private class ArchiveMediaStoreDestination(
     private val pendingName = when (mime) {
         "video/mp4" -> "kmvms-transfer-$id.mp4"
         "video/x-matroska" -> "kmvms-transfer-$id.mkv"
+        "application/zip" -> "kmvms-transfer-$id.zip"
         else -> "kmvms-transfer-$id"
     }
     override val needsChecksum = false
