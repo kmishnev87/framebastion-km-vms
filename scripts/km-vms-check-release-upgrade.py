@@ -19,7 +19,7 @@ PROBE = ROOT / 'scripts/km-vms-release-upgrade-probe.py'
 
 
 def git(*args: str) -> str:
-    return subprocess.check_output(['git', *args], cwd=ROOT, text=True, timeout=30).strip()
+    return subprocess.check_output(['git', *args], cwd=ROOT, encoding='utf-8', timeout=30).strip()
 
 
 def docker(*args: str, **options):
@@ -104,6 +104,7 @@ def run_checks(commit, image):
         docker('run', '-d', '--rm', '--name', db_name, '--network', 'none',
                '--tmpfs', '/var/lib/postgresql/data:rw,size=512m', '-e', 'POSTGRES_USER=upgradecheck',
                '-e', f'POSTGRES_PASSWORD={secret}', postgres, stdout=subprocess.DEVNULL)
+        fixtures = {}
         try:
             for _ in range(30):
                 if docker('exec', db_name, 'pg_isready', '-h', '127.0.0.1', '-U', 'upgradecheck',
@@ -115,9 +116,13 @@ def run_checks(commit, image):
 
             def fixture(db):
                 docker('exec', db_name, 'createdb', '-U', 'upgradecheck', db)
-                directory = stage / db
-                directory.mkdir(mode=0o700)
-                return directory
+                # The product deliberately writes mode-0700 backup/control
+                # directories. Let Docker own this temporary filesystem rather
+                # than leaving root-owned files in the release runner's tree.
+                volume = f'{db_name}-{db}'
+                docker('volume', 'create', '--label', 'org.km-vms.purpose=release-upgrade-check', volume,
+                       stdout=subprocess.DEVNULL)
+                fixtures[db] = volume
 
             def probe(db, source, phase, *args):
                 directory = assets / source
@@ -137,7 +142,7 @@ def run_checks(commit, image):
                 options = [part for key, value in env.items() for part in ('-e', f'{key}={value}')]
                 result = docker('run', '--rm', '--network', f'container:{db_name}', *options, *old_code,
                     '--mount', f'type=bind,source={directory}/release,target=/app/release,readonly',
-                    '--mount', f'type=bind,source={stage / db},target=/upgrade-fixture',
+                    '--mount', f'type=volume,source={fixtures[db]},target=/upgrade-fixture',
                     '--mount', f'type=bind,source={PROBE},target=/upgrade-check.py,readonly',
                     image, 'python', '/upgrade-check.py', phase, *args, check=False, timeout=180)
                 if result.returncode:
@@ -154,6 +159,8 @@ def run_checks(commit, image):
             probe('upgradecheck_fresh', 'candidate', 'fresh')
         finally:
             docker('stop', '--time', '5', db_name, check=False, stdout=subprocess.DEVNULL)
+            for volume in fixtures.values():
+                docker('volume', 'rm', volume, stdout=subprocess.DEVNULL)
 
 
 if __name__ == '__main__':
