@@ -11,6 +11,8 @@ import sys
 import threading
 import time
 
+from recorder_core.still_source import PRIORITY_RELAY, RelayHistory, register
+
 ACCEPTED_SCHEMES = ("rtsp://", "rtsps://")
 MAX_ELEMENT = 2 * 1024 * 1024
 MAX_CLIENT_BYTES = 2 * MAX_ELEMENT
@@ -44,6 +46,36 @@ def _vint(data, start, *, keep_marker=False):
     return value, start + width
 
 
+def _elements(data, start=0):
+    while start < len(data):
+        key = _vint(data, start, keep_marker=True)
+        size = _vint(data, key[1]) if key else None
+        if size is None or size[0] is None or size[1] + size[0] > len(data):
+            return
+        body, end = size[1], size[1] + size[0]
+        yield key[0], body, end
+        start = end
+
+
+def _cluster_clock(cluster, scale):
+    # FFmpeg's own Matroska output uses SimpleBlocks. Include the latest
+    # presentation stamp in the cluster when anchoring it to NAS receipt.
+    prefix = _vint(cluster, 0, keep_marker=True)
+    span = _vint(cluster, prefix[1]) if prefix else None
+    if span is None:
+        return None
+    tick, last = None, 0
+    for code, start, end in _elements(cluster, span[1]):
+        if code == 0xE7 and 0 < end - start <= 8:
+            tick = int.from_bytes(cluster[start:end], "big")
+        elif code == 0xA3:
+            track = _vint(cluster, start)
+            if track and track[1] + 3 <= end:
+                pos = track[1]
+                last = max(last, int.from_bytes(cluster[pos:pos + 2], "big", signed=True))
+    return (tick * scale, (tick + last) * scale) if tick is not None else None
+
+
 class _Clusters:
     """Preserve a single Tracks header and only restart at element boundaries."""
 
@@ -52,6 +84,7 @@ class _Clusters:
         self.prefix = bytearray()
         self.segment = False
         self.header = None
+        self.scale = .001
 
     def append(self, data):
         self.buffer.extend(data)
@@ -84,6 +117,12 @@ class _Clusters:
                 if not self.prefix and code != 0x1A45DFA3:
                     raise ValueError("missing EBML header")
                 self.prefix.extend(element)
+                if code == 0x1549A966:
+                    for field, start, stop in _elements(element, body):
+                        if field == 0x2AD7B1 and 0 < stop - start <= 8:
+                            scale = int.from_bytes(element[start:stop], "big") / 1e9
+                            if scale > 0:
+                                self.scale = scale
                 if len(self.prefix) > MAX_ELEMENT:
                     raise ValueError("oversized Matroska header")
 
@@ -117,19 +156,19 @@ class _Viewer:
 
 class RecorderRelay:
     @classmethod
-    def open(cls, root, camera_id, role, url, transport):
+    def open(cls, root, camera_id, role, url, transport, *, still=False):
         if not (root and sys.platform == "linux" and role in {"main", "sub"}
                 and url and url.lower().startswith(ACCEPTED_SCHEMES)
                 and transport.lower() in {"tcp", "udp", "udp_multicast", "http", "https"}):
             return None
         try:
-            return cls(root, int(camera_id), role, url, transport)
+            return cls(root, int(camera_id), role, url, transport, still=still)
         except (OSError, RuntimeError, ValueError):
             # Missing mount, rollout with older API, and short Unix-path
             # limits must not disable recording.
             return None
 
-    def __init__(self, root, camera_id, role, url, transport):
+    def __init__(self, root, camera_id, role, url, transport, *, still=False):
         import fcntl
 
         base = Path(root) / ".live-relay"
@@ -144,6 +183,10 @@ class RecorderRelay:
         self.reader = self.writer = self.listener = self.bound = None
         self.prefix = identity(camera_id, role, url, transport)
         self.finished = threading.Event()
+        self.source = (root, camera_id, role, url, transport)
+        self.history = None
+        self.still_guard = threading.Lock()
+        self.unregister_still = lambda: None
         try:
             fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             self.reader, self.writer = os.pipe()
@@ -156,11 +199,25 @@ class RecorderRelay:
             self.bound = self.path.lstat()
             self.path.chmod(0o600)
             self.listener.setblocking(False)
+            self.set_still(still)
             threading.Thread(target=self._serve, name=f"live-relay-{camera_id}-{role}", daemon=True).start()
         except BaseException:
             self.done_spawning()
             self._dispose()
             raise
+
+    def set_still(self, enabled):
+        """Change evidence collection without restarting the camera or its relay."""
+        with self.still_guard:
+            enabled = bool(enabled and not self.finished.is_set())
+            if enabled and self.history is None:
+                self.history = RelayHistory()
+                self.unregister_still = register(*self.source, PRIORITY_RELAY, self.history.read)
+            elif not enabled and self.history is not None:
+                self.unregister_still()
+                self.unregister_still = lambda: None
+                self.history.close()
+                self.history = None
 
     def args(self, command):
         # Separate *output*, not a new RTSP input; preserve the old archive
@@ -203,6 +260,12 @@ class RecorderRelay:
                             if not data:
                                 return
                             for element in clusters.append(data):
+                                if self.history is not None:
+                                    with suppress(ValueError, OverflowError):
+                                        if (clock := _cluster_clock(element, clusters.scale)) is not None:
+                                            with self.still_guard:
+                                                if self.history is not None:
+                                                    self.history.add(clusters.header, *clock, element, time.time())
                                 if not listening:
                                     self.listener.listen(MAX_CLIENTS)
                                     selector.register(self.listener, selectors.EVENT_READ)
@@ -259,6 +322,8 @@ class RecorderRelay:
             self._dispose()
 
     def _dispose(self):
+        self.finished.set()
+        self.set_still(False)
         if self.listener is not None:
             self.listener.close()
         if self.reader is not None:

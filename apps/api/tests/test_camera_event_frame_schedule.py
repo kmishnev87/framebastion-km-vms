@@ -200,6 +200,29 @@ def test_opening_a_slot_in_a_full_archive_queue_wakes_the_dispatcher(intake, mon
     assert frames.archive_queue_capacity() == 1
 
 
+def test_slow_archive_does_not_consume_slots_for_new_photos(intake, monkeypatch):
+    seen = []
+
+    class FrameThread:
+        def __init__(self, *, args, **_):
+            self.request = args[0]
+
+        def start(self):
+            seen.append(self.request.camera_id)
+
+    now = frames.utc_now()
+    monkeypatch.setattr(frames, "_active", set())
+    monkeypatch.setattr(frames, "_archive_active", "busy-archive")
+    monkeypatch.setattr(frames, "_pending", [])
+    monkeypatch.setattr(frames, "_archive_pending", [])
+    monkeypatch.setattr(frames, "threading", SimpleNamespace(Thread=FrameThread))
+    for camera in (1, 2, 3):
+        frames.queue_frame(camera, str(camera), "rev", now, now)
+    assert seen == [1, 2]
+    assert len(frames._pending) == 1
+    assert frames._archive_active == "busy-archive"
+
+
 def test_deletion_nudges_worker_after_commit_but_not_when_rolled_back(api, jpeg, monkeypatch):
     from app.services import audit_log
 

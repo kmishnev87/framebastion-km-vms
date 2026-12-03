@@ -61,7 +61,7 @@ class AlertWidgetConfigureActivity : ComponentActivity() {
         enableEdgeToEdge()
         val vault = ProfileVault(this)
         setContent { KMVMSTheme {
-            AlertWidgetProfileDialog(vault.profiles(), vault.selectedId(), { profile, _ ->
+            AlertWidgetProfileDialog(vault.profiles(), vault.selectedId(), { profile ->
                 if (runCatching { vault.signIn(profile.id) }.getOrNull() == null ||
                     !WidgetUnreadSync.prepare(this, profile)) false else {
                     AlertWidgetStore(this).bind(id, AlertWidgetBinding(profile.id, profile.username))

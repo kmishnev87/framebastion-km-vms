@@ -34,14 +34,6 @@
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/alert_widget_count_info" />
         </receiver>
-        <receiver android:name=".widget.AlertCountTopCenterWidgetProvider" android:exported="false" android:label="@string/widget_title_top_center">
-            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
-            <meta-data android:name="android.appwidget.provider" android:resource="@xml/alert_widget_count_top_center_info" />
-        </receiver>
-        <receiver android:name=".widget.AlertCountTopEndWidgetProvider" android:exported="false" android:label="@string/widget_title_top_end">
-            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
-            <meta-data android:name="android.appwidget.provider" android:resource="@xml/alert_widget_count_top_end_info" />
-        </receiver>
         <activity android:name=".widget.AlertWidgetActivity" android:exported="false"
             android:theme="@style/Theme.KMVMS.WidgetPopup" android:taskAffinity="${applicationId}.widgets"
             android:excludeFromRecents="true" android:noHistory="true" />

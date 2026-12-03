@@ -466,12 +466,6 @@
     <string name="recordings_delete_confirmation">永久删除所选的 %1$d 个录像？其他录像将保留。</string>
     <string name="widget_alerts">通知</string>
     <string name="widget_title">通知小部件</string>
-    <string name="widget_title_top_center">通知小部件（顶部居中）</string>
-    <string name="widget_title_top_end">通知小部件（右上）</string>
-    <string name="widget_name_position">服务器名称位置</string>
-    <string name="widget_name_bottom">底部居中</string>
-    <string name="widget_name_top_center">顶部居中</string>
-    <string name="widget_name_top_end">右上</string>
     <string name="widget_description">快速控制所选 NAS 的个人摄像机通知。</string>
     <string name="widget_add">添加到主屏幕</string>
     <string name="widget_choose_server">选择此小部件使用的 NAS。</string>

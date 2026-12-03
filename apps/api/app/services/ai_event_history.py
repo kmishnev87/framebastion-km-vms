@@ -23,7 +23,10 @@ from app.services import camera_alert_episodes as episodes, camera_events as eve
 from app.services.ai_recording import ai_policy_supported
 from app.services.ai_rule_frame import jpeg_size
 from app.services.archive_timing import segment_end_sql, segment_interval
-from app.services.camera_event_frame_work import ARCHIVE, ARCHIVE_RETRY_SECONDS, DELETE, FRAME_WORK_CATEGORY, LEGACY_LINK
+from app.services.camera_event_frame_work import (
+    ARCHIVE, ARCHIVE_RETRY_SECONDS, DELETE, FRAME_WORK_CATEGORY, LEGACY_LINK, expects_archive,
+    stage_archive_frame,
+)
 from app.services.recording_schedule import alerts_allowed
 from app.services.timezone_contract import storage_naive_utc_to_aware_utc
 
@@ -218,11 +221,22 @@ def ingest(db, path, *, received=None):
                 temporary.unlink(missing_ok=True)
             except OSError:
                 pass
+    photo_at = value.get("photo_at")
+    target = occurred
+    if type(photo_at) in (float, int) and captured <= photo_at <= captured + 5:
+        target = datetime.fromtimestamp(photo_at, timezone.utc).replace(tzinfo=None)
+    target = min(target, received)
+    fallback = not picture_saved and expects_archive(db, camera, target)
+    if fallback:
+        stage_archive_frame(db, camera_id=camera_id, event_id=identifier, revision=str(revision),
+                            occurred=target.replace(tzinfo=timezone.utc), received=received.replace(tzinfo=timezone.utc),
+                            segment_minutes=camera.segment_minutes, ai=True)
     row = AuditEvent(id=identifier, created_at=received, category=events.CATEGORY, event_type="camera." + kind,
                      severity="info", message_ru="Событие AI", message_en="AI event", target_type="camera",
                      target_id=str(camera_id), target_name=camera.name, event_metadata={
                          "origin": ORIGIN, "ai_condition": condition, "ai_rule_id": rule_id, "ai_rule_name": rule_name, "ai_scope": scope,
-                         "ai_snapshot": picture_saved, "ai_notify": True, "ai_record": camera.recording_policy["mode"] == "events",
+                         "ai_snapshot": picture_saved, "photo_pending": not picture_saved,
+                         "ai_notify": True, "ai_record": camera.recording_policy["mode"] == "events",
                          "ai_captured_epoch": captured,
                          "occurred_at": occurred.replace(tzinfo=timezone.utc).isoformat(), "occurrences": 1,
                          "rule_kind": RULE_KINDS.get(condition), "object_kinds": kinds,
@@ -235,8 +249,13 @@ def ingest(db, path, *, received=None):
     events.auto_read_new_event(db, row, received)
     events.touch_attention(db, unread_delta=int((row.event_metadata or {}).get("ai_notify") is not False), history_delta=1)
     db.commit()
+    if fallback:
+        wake_frame_jobs()
     events.notify_change()
     wake_local()
+    if not picture_saved:
+        from app.services.camera_event_frames import queue_frame
+        queue_frame(camera_id, identifier, str(revision), target, received, ai=True)
     return True
 
 
@@ -267,13 +286,14 @@ def _process_frame_jobs(db, *, now, archive_slots=_ARCHIVE_BATCH):
     # evidence if that event is still present (e.g. a restored history).
     preserved = {row.id for row in events.event_query(db).with_entities(AuditEvent.id)
                  .filter(AuditEvent.id.in_(deletion_ids)).all()} if deletion_ids else set()
-    archive = []
+    archive, expired = [], []
     for job in jobs:
         if job.event_type == ARCHIVE:
             from app.services.camera_event_frames import archive_request
 
             request = archive_request(job)
             if request is None or request.expires.replace(tzinfo=None) <= now:
+                expired.append(job.target_id)
                 db.delete(job)
             else:
                 # Claim for a bounded interval before handing off. Failure,
@@ -296,6 +316,15 @@ def _process_frame_jobs(db, *, now, archive_slots=_ARCHIVE_BATCH):
                 pass  # A malformed legacy identifier cannot name a frame.
         db.delete(job)
     db.commit()
+    if expired:
+        # A writer locks event -> work. Never invert that order while expiring
+        # a job; the work locks were released by the preceding commit.
+        expired_events = events.event_query(db).filter(AuditEvent.id.in_(expired)).with_for_update().all()
+        for event in expired_events:
+            data = event.event_metadata or {}
+            if data.get("photo_pending"):
+                event.event_metadata = {**data, "photo_pending": False, "photo_fast": False}
+        db.commit()
     if archive:
         from app.services.camera_event_frames import queue_archive_frames
 
@@ -376,7 +405,7 @@ def _observe_inbox(stop, ready):
         return  # The worker falls back to the previous polling cadence.
 
     def published(change, path):
-        return change in (Change.added, Change.modified) and path.endswith(".evt")
+        return change in (Change.added, Change.modified) and (path.endswith(".evt") or path.endswith("/archive-ready.wake"))
 
     while not stop.is_set():
         try:
@@ -384,9 +413,11 @@ def _observe_inbox(stop, ready):
             inbox.mkdir(parents=True, exist_ok=True)
             for changes in watch(inbox, watch_filter=published, recursive=False, force_polling=False,
                                  debounce=100, step=50, rust_timeout=1000, yield_on_timeout=True, stop_event=stop):
-                if changes or not ready.is_set():
+                if not ready.is_set() or any(path.endswith(".evt") for _change, path in changes):
                     ready.set()
                     _wake_inbox()  # Close the scan/observer startup gap, too.
+                if any(path.endswith("/archive-ready.wake") for _change, path in changes):
+                    wake_frame_jobs()
         except Exception:
             pass  # A temporary mount/watcher failure must not stop intake.
         finally:

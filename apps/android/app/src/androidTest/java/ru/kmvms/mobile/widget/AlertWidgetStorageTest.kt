@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -25,10 +26,15 @@ class AlertWidgetStorageTest {
         AlertWidgetPinnedReceiver().onReceive(context, callback)
         assertEquals(binding, store.consume(nonce, now + 1))
         assertNull(store.consume(nonce, now + 2))
-        val top = store.pending(binding, now, AlertWidgetVariant.TOP_END)
-        assertNull(store.consume(top, now + 1, AlertWidgetVariant.TOP_CENTER))
-        val centered = store.pending(binding, now, AlertWidgetVariant.TOP_CENTER)
-        assertEquals(binding, store.consume(centered, now + 1, AlertWidgetVariant.TOP_CENTER))
+        val prefs = context.getSharedPreferences("alert_widgets", 0)
+        for (removed in listOf("TOP_CENTER", "TOP_END")) {
+            val obsolete = store.pending(binding, now)
+            val key = "pin.$obsolete"
+            val receipt = JSONObject(requireNotNull(prefs.getString(key, null))).put("variant", removed)
+            prefs.edit().putString(key, receipt.toString()).apply()
+            assertNull(store.consume(obsolete, now + 1))
+            assertFalse(prefs.contains(key))
+        }
         val expired = store.pending(binding, now)
         assertNull(store.consume(expired, now + 86_400_001))
         val ownId = Int.MAX_VALUE - 10

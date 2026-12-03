@@ -116,7 +116,7 @@ def _run():
                 if progressed:
                     continue  # Drain a real backlog in bounded, fair passes.
                 due = min(deferred, default=None)
-                timeout = max(1, (due - now_utc()).total_seconds()) if due else None
+                timeout = max(.01, (due - now_utc()).total_seconds()) if due else None
                 ready, _, _ = select.select([_read, connection], [], [], timeout)
                 if _read in ready:
                     try:

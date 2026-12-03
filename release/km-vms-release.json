@@ -1,14 +1,14 @@
 {
   "schema_version": 1,
   "product": "KM VMS",
-  "version": "1.0.24",
-  "tag": "v1.0.24",
-  "title": "FrameBastion — KM VMS 1.0.24",
-  "summary": "Restore built-in NAS upgrades from 1.0.22 and 1.0.23 and unify the web date and time controls.",
+  "version": "1.0.25",
+  "tag": "v1.0.25",
+  "title": "FrameBastion — KM VMS 1.0.25",
+  "summary": "Use video the NAS already received to capture more timely ONVIF and AI event photos.",
   "release_channel": "public-github",
   "source_kind": "github-release",
   "source_repo": "kmishnev87/framebastion-km-vms",
-  "source_ref": "v1.0.24",
+  "source_ref": "v1.0.25",
   "evidence_model": "semver_tag_resolves_to_commit",
   "commit_sha": null,
   "published_at": null,
@@ -20,39 +20,35 @@
     "target_version": 20
   },
   "changelog": [
-    "The built-in updater automatically backs up the database and preserves recordings, camera settings, and saved clips. No separate migration is required.",
-    "NAS updates keep rollback compatible with the installed version, including existing ZIP packages on 1.0.23.",
-    "Web date and time controls share one calendar. Chronology opens date and time together, and export end times respect the exact 24-hour limit.",
-    "Click a camera name to select just that camera and close the list; use the checkboxes to select several. Storage lists show 16 cameras per page."
+    "Event photos first use the recording or pre-recording already available on the NAS. ONVIF uses corrected camera time, or NAS receipt time when the notification has no timestamp.",
+    "The first push waits for a photo for at most two seconds. A late photo updates the same event without a second alert or a change to the unread count.",
+    "The NAS can recover an unsaved AI frame from the same time in the recording. Turning on event photos does not restart an active recording."
   ],
   "title_i18n": {
-    "en": "FrameBastion — KM VMS 1.0.24",
-    "ru": "FrameBastion — KM VMS 1.0.24",
-    "zh-CN": "FrameBastion — KM VMS 1.0.24"
+    "en": "FrameBastion — KM VMS 1.0.25",
+    "ru": "FrameBastion — KM VMS 1.0.25",
+    "zh-CN": "FrameBastion — KM VMS 1.0.25"
   },
   "summary_i18n": {
-    "en": "Restore built-in NAS upgrades from 1.0.22 and 1.0.23 and unify the web date and time controls.",
-    "ru": "Исправлено штатное обновление NAS с 1.0.22 и 1.0.23. Выбор даты и времени в веб-интерфейсе приведён к единому виду.",
-    "zh-CN": "恢复从 1.0.22 和 1.0.23 执行的 NAS 内置更新，并统一网页日期和时间控件。"
+    "en": "Use video the NAS already received to capture more timely ONVIF and AI event photos.",
+    "ru": "Снимки событий ONVIF и AI берутся в нужный момент из видео, которое NAS уже получил.",
+    "zh-CN": "优先用 NAS 已接收的视频获取对应时刻的 ONVIF 和 AI 事件截图。"
   },
   "changelog_i18n": {
     "en": [
-      "The built-in updater automatically backs up the database and preserves recordings, camera settings, and saved clips. No separate migration is required.",
-      "NAS updates keep rollback compatible with the installed version, including existing ZIP packages on 1.0.23.",
-      "Web date and time controls share one calendar. Chronology opens date and time together, and export end times respect the exact 24-hour limit.",
-      "Click a camera name to select just that camera and close the list; use the checkboxes to select several. Storage lists show 16 cameras per page."
+      "Event photos first use the recording or pre-recording already available on the NAS. ONVIF uses corrected camera time, or NAS receipt time when the notification has no timestamp.",
+      "The first push waits for a photo for at most two seconds. A late photo updates the same event without a second alert or a change to the unread count.",
+      "The NAS can recover an unsaved AI frame from the same time in the recording. Turning on event photos does not restart an active recording."
     ],
     "ru": [
-      "Обновление само создаёт резервную копию базы. Архив, настройки камер и готовые клипы сохраняются. Ручная миграция не нужна.",
-      "Сохраняется возможность отката к прежней версии. Уже созданные в 1.0.23 ZIP-пакеты не теряются.",
-      "Единый календарь в вебе: в Хронологии дата и время выбираются вместе, а окончание клипа ограничено ровно 24 часами от начала.",
-      "Нажатие на имя выбирает одну камеру и закрывает список; галочки позволяют выбрать несколько. В хранилище выводится 16 камер на страницу."
+      "Снимки сначала ищутся в действующей записи или предзаписи. Для ONVIF учитывается поправка часов камеры; без метки времени используется время получения события на NAS.",
+      "Перед первым пушем сервер ждёт снимок не дольше двух секунд. Поздний снимок дополняет то же событие без повторного оповещения и изменения счётчика.",
+      "Если исходный кадр AI не сохранился, его можно восстановить из записи нужного момента. Включение снимков не требует перезапускать действующую запись."
     ],
     "zh-CN": [
-      "内置更新程序自动备份数据库，保留录像、摄像机设置和已保存的片段，无需手动迁移。",
-      "更新后仍可回滚到原有版本；1.0.23 中已创建的 ZIP 导出包会保留。",
-      "网页使用统一日历；在时间轴中可同时选日期和时间，导出结束时间遵守精确的 24 小时上限。",
-      "单击摄像机名称可选中单台并关闭列表；使用复选框可多选。存储列表每页显示 16 台摄像机。"
+      "截图优先取自现有录像或预录缓冲。ONVIF 事件使用校正后的摄像机时间；没有时间戳时使用 NAS 的接收时间。",
+      "首条手机通知等待截图最多两秒。后来取得的截图会更新同一事件，不会发送第二条提醒或更改未读状态。",
+      "如未能保存 AI 的原始截图，NAS 可从对应时刻的录像中补取。启用事件截图不会中断正在进行的录像。"
     ]
   }
 }

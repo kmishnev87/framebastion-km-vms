@@ -466,12 +466,6 @@
     <string name="recordings_delete_confirmation">Безвозвратно удалить выбранные записи (%1$d)? Остальные записи сохранятся.</string>
     <string name="widget_alerts">Оповещения</string>
     <string name="widget_title">Виджет оповещений</string>
-    <string name="widget_title_top_center">Виджет оповещений — сверху по центру</string>
-    <string name="widget_title_top_end">Виджет оповещений — сверху справа</string>
-    <string name="widget_name_position">Расположение названия сервера</string>
-    <string name="widget_name_bottom">Снизу по центру</string>
-    <string name="widget_name_top_center">Сверху по центру</string>
-    <string name="widget_name_top_end">Сверху справа</string>
     <string name="widget_description">Быстрые личные оповещения камер выбранного NAS.</string>
     <string name="widget_add">Добавить на рабочий стол</string>
     <string name="widget_choose_server">Выберите NAS для этого виджета.</string>

@@ -19,7 +19,7 @@ from pathlib import Path
 MAX_PENDING = 256
 MAX_JPEG = 128 * 1024
 MAX_QUEUED_EVIDENCE_BYTES = 16 * 1024 * 1024
-EVIDENCE_QUEUE_SECONDS = 2.5
+EVIDENCE_QUEUE_SECONDS = 2.0
 PROGRESS_INTERVAL = 5
 SOURCE_LIMIT = 64
 PTZ_PHOTO_DELAY = 1.0
@@ -58,7 +58,7 @@ def thumbnail(packet):
     return blob if 0 < len(blob) <= MAX_JPEG else b""
 
 
-def isolated_thumbnail(packet):
+def isolated_thumbnail(packet, *, timeout=1.8):
     # Keep a second decode out of the recorder process and its environment.
     data = struct.pack("!II", len(packet.extra), len(packet.data)) + packet.extra + packet.data
     opts = {"user": 65534, "group": 65534, "extra_groups": ()} if os.geteuid() == 0 else {}
@@ -66,9 +66,25 @@ def isolated_thumbnail(packet):
         [sys.executable, "-m", "recorder_core.ai_event_outbox", packet.codec],
         cwd=Path(__file__).resolve().parents[1],
         env={"PATH": os.defpath + ":/usr/local/bin", "PYTHONDONTWRITEBYTECODE": "1", "OMP_NUM_THREADS": "1"},
-        input=data, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=1.8, close_fds=True, **opts,
+        input=data, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=timeout, close_fds=True, **opts,
     )
     return result.stdout if result.returncode == 0 and 0 < len(result.stdout) <= MAX_JPEG else b""
+
+
+def build_evidence(frame, deadline):
+    """A retry uses the very same packet and shares the original deadline."""
+    if frame is None:
+        return b""
+    for cap in (1.4, 1.8):
+        remaining = min(cap, deadline - time.monotonic())
+        if remaining < .12:
+            break
+        try:
+            if jpeg := isolated_thumbnail(frame, timeout=remaining):
+                return jpeg
+        except Exception:
+            pass
+    return b""
 
 
 def _thumbnail_worker(codec):
@@ -256,12 +272,13 @@ class AiEventOutbox:
                     self._write_progress(key, older[1])
                 except (OSError, ValueError):
                     pass
-            try:
-                jpeg = isolated_thumbnail(frame) if frame is not None and time.monotonic() <= evidence_expires else b""
-            except Exception:
-                jpeg = b""  # Detection remains useful without a still.
+            jpeg = build_evidence(frame, evidence_expires)
             header = {"v": 2, "camera_id": key[0], "revision": key[1], "captured": captured,
                       "rule_id": rule_id, "condition": condition, "objects": kinds}
+            if frame is not None:
+                # PTZ scene evidence may deliberately come from a later input
+                # frame. The opening time of the incident never changes.
+                header["photo_at"] = frame.captured
             self._write_start(key, PendingStartWrite(header, jpeg, uuid.uuid4().hex))
         self._flush_progress()
 

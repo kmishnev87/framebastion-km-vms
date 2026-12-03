@@ -503,6 +503,24 @@ def touch_attention(db, *, unread_delta=None, history_delta=None):
     signal_change(db)
 
 
+def touch_event_photo(db):
+    """Make an in-place photo update visible even between two watch requests."""
+    from app.services.mobile_push import signal_change
+
+    db.flush()
+    initialize_attention(db)
+    state = _lock_attention(db)
+    meta = state.event_metadata
+    change = str(uuid.uuid4())
+    state.event_metadata = {
+        **meta, "generation": change,
+        **({"unread_generation": change} if _stored_unread(meta) is not None else {}),
+        **({"history_generation": change} if _stored_history_count(meta) is not None else {}),
+    }
+    db.flush()
+    signal_change(db)  # No unread revision or count change.
+
+
 def _insert_read_markers(db, user_id, rows, *, automatic=False):
     if automatic:
         # These legacy-compatible rows only freeze per-user delivery decisions.
@@ -718,12 +736,14 @@ def record_signal(db, group, camera, signal, *, diagnostics=None):
     revision = camera.get("revision") if camera else None
     if revision:
         from app.services.camera_event_clock import frame_moment, utc
-        from app.services.camera_event_frame_work import stage_archive_frame
+        from app.services.camera_event_frame_work import expects_archive, stage_archive_frame
 
         target, indexed = frame_moment(signal.camera_at, received, getattr(signal, "frame_clock", None))
-        if target is not None and indexed:
-            frame_jobs = stage_archive_frame(db, camera_id=camera["id"], event_id=identifier, revision=revision,
-                                             occurred=target, received=utc(received), segment_minutes=owner.segment_minutes)
+        if target is not None:
+            row.event_metadata = {**row.event_metadata, "photo_fast": True, "photo_pending": True}
+            if indexed and expects_archive(db, owner, target):
+                frame_jobs = stage_archive_frame(db, camera_id=camera["id"], event_id=identifier, revision=revision,
+                                                 occurred=target, received=utc(received), segment_minutes=owner.segment_minutes)
     db.add(row)
     db.flush()
     auto_read_new_event(db, row, received)

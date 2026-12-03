@@ -14,6 +14,7 @@ from app.models.workspace_layout import UserWorkspaceLayout
 from app.models.user import User
 from app.models.storage_operation import StorageWorkerLease
 from app.services import camera_events as events
+from app.services.camera_event_frame_work import FIRST_PUSH_SECONDS
 from app.services.mobile_push_transport import PushDeliveryError, send_push, validate_subscription
 from app.services import mobile_push_store as store
 from app.services import mobile_preview_store as previews
@@ -121,7 +122,7 @@ def event_payload(event, *, update_preview=False):
     if ai and ai.get("condition") in {"presence", "enter", "exit", "dwell", "crossing", "scene"}:
         data["ai_condition"] = ai["condition"]
     ready = event.get("snapshot_available") is True or bool(ai and ai.get("snapshot_available") is True)
-    if event.get("camera_id") and (ready or not ai and (update_preview or not event.get("clock_uncertain"))):
+    if event.get("camera_id") and (ready or update_preview or not ai and not event.get("clock_uncertain")):
         data["preview"] = True  # The phone retrieves only from its saved NAS.
         # A camera snapshot can still be in flight when this single push is sent.
         # Old clients keep working with the original optional preview flag.
@@ -228,8 +229,16 @@ def deliver_one(factory, device_id, owner, *, sender=send_push, defer=None):
                 preference = events.preferences(db, user.id)[0]
                 allowed = cursor >= now - timedelta(hours=DELIVERY_TTL_HOURS) and events.event_notification_allowed(
                     db, user.id, preference, serialized, ctx)
-                remember_preview = bool(allowed and serialized.get("camera_id") and not serialized.get("ai")
-                                        and not serialized.get("snapshot_available") and previews.get(db, row) is not None)
+                data = event.event_metadata or {}
+                missing = not serialized.get("snapshot_available")
+                photo_deadline = event.created_at + timedelta(seconds=FIRST_PUSH_SECONDS)
+                if allowed and missing and data.get("photo_fast") is True and now < photo_deadline:
+                    if defer is not None:
+                        defer(photo_deadline)
+                    return False
+                pending = data.get("photo_pending", not serialized.get("ai"))
+                remember_preview = bool(allowed and serialized.get("camera_id") and missing and pending
+                                        and previews.get(db, row) is not None)
                 payload = event_payload(serialized, update_preview=remember_preview) if allowed else None
             try:
                 subscription = json.loads(decrypt_text(row.subscription_encrypted)) if allowed else None

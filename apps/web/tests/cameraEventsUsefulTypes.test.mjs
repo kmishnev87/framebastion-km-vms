@@ -52,10 +52,12 @@ test("preferences use aligned equal columns and a stationary save action, never 
 
 test("compact time controls stay editable while scheduling is off and selecting a time enables it", () => {
   const form = read("../components/CameraEventPreferences.js"), css = read("../app/styles/35-camera-events.css");
+  const picker = read("../components/ProductDateTimePicker.js"), shared = read("../app/styles/50-cameras-shared-modals.css");
   assert.doesNotMatch(form, /disabled=\{busy \|\| !preference\.hours_enabled\}/);
-  assert.match(css, /\.cameraEventsTimeRange > label\s*\{[^}]*display: inline-flex;[^}]*align-items: center;/);
-  assert.match(css, /\.cameraEventsTimeInput\s*\{\s*width: 62px; min-width: 0; height: 30px;/);
-  assert.match(css, /\.cameraEventsTimeInput::-webkit-calendar-picker-indicator\s*\{\s*display: none;/);
+  assert.match(css, /\.cameraEventsTimeCaption\s*\{[^}]*display: inline-flex;[^}]*align-items: center;/);
+  assert.match(css, /\.cameraEventsCameraPreferences\s*\{[^}]*--product-clock-width: 62px;/);
+  assert.match(shared, /\.productDateTimeField\[data-minute-field\]\s*\{[^}]*width: var\(--product-clock-width\)/);
+  assert.match(form, /<ProductDateTimeField mode="time"[^>]*\sonChange=\{clock => onChange\(minuteValue\(clock\)\)\}/s);
   assert.match(css, /\.cameraEventsSchedule\s*\{[^}]*justify-content: flex-start;/);
   let preference = { hours_enabled: false, start_minute: 0, end_minute: 0 };
   preference = changeCameraNotificationTime(preference, 1, "start_minute", 1335);
@@ -63,6 +65,5 @@ test("compact time controls stay editable while scheduling is off and selecting 
   assert.equal(preference.hours_enabled, true);
   assert.equal(preference.camera_schedules[1].start_minute, 1335);
   assert.equal(preference.camera_schedules[1].end_minute, 390);
-  assert.match(form, /try \{ event.currentTarget.showPicker\?\.\(\); \} catch/);
-  assert.match(form, /event.key === "Escape"\) event.stopPropagation\(\)/);
+  assert.match(picker, /event.key === "Escape"[^\n]*event.stopPropagation\(\)[^\n]*close\(true\)/);
 });

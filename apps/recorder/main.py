@@ -141,6 +141,7 @@ class RecordingJob:
     enabled: bool
     state: str = RecorderState.IDLE
     process: subprocess.Popen | BufferedWriter | None = None
+    photo_relay: RecorderRelay | None = field(default=None, init=False)
     pid: int | None = None
     started_at: float | None = None
     stopped_at: float | None = None
@@ -1684,6 +1685,7 @@ def handle_start_failure(
     exit_code: int | None = None,
 ) -> None:
     job.process = None
+    job.photo_relay = None
     job.pid = None
     update_recording_job(job, state=RecorderState.RESTARTING, last_error=error, last_error_type=error_type, last_exit_code=exit_code)
     log_event(
@@ -1928,6 +1930,7 @@ def start_camera(row) -> None:
         last_exit_code=None,
     )
 
+    relay = None
     try:
         zone = recording_zone(getattr(row, "analysis_timezone", None))
         if job.event_buffer is not None:
@@ -1936,13 +1939,18 @@ def start_camera(row) -> None:
             proc = BufferedWriter(job.event_buffer, output_pattern, segment_duration_seconds_for_row(row),
                                   started_at or time.time(), zone=zone)
         else:
-            relay = None
-            # If the archive had to fall back to a different logical profile,
-            # let Live use its regular path instead of claiming equivalence.
             if AI_EVENT_ROOT:
                 role = selected_source_stream(row)
                 configured = row.rtsp_sub_url if role == "sub" else row.rtsp_main_url
-                relay = RecorderRelay.open(AI_EVENT_ROOT, row.id, role, configured, row.rtsp_transport or "tcp")
+                input_url = choose_input_url(row)
+                if configured != input_url:
+                    # The normal recorder can fall back to the other profile.
+                    # Advertise its actual name, not the unavailable preference.
+                    role = "main" if role == "sub" else "sub"
+                    configured = row.rtsp_sub_url if role == "sub" else row.rtsp_main_url
+                if configured and configured == input_url:
+                    relay = RecorderRelay.open(AI_EVENT_ROOT, row.id, role, input_url, row.rtsp_transport or "tcp",
+                                               still=bool(getattr(row, "events_enabled", False)))
             try:
                 media_args, media_env = media_command(relay.args(cmd) if relay else cmd, read_paths=local_media_inputs(cmd),
                                                       output_dir=Path(output_pattern).parent, timestamp_zone=zone.key)
@@ -1982,6 +1990,7 @@ def start_camera(row) -> None:
         return
 
     job.process = proc
+    job.photo_relay = relay
     job.pid = proc.pid
     job.started_at = time.time()
     group = job.group_window
@@ -2080,6 +2089,7 @@ def stop_camera(camera_id: int, reason: str = "stopped", audit_event: str = "rec
         reason = "recording_format_finalization_failed"
 
     job.process = None
+    job.photo_relay = None
     job.pid = None
     job.stopped_at = time.time()
     job.next_retry_at = None
@@ -2198,8 +2208,10 @@ def reconcile_event_buffer(row, job, policy, *, allowed, suspended=False, enable
                 camera, generation = row.id, job.ai_generation
                 hooks = {"analysis": lambda stream, packet: local_ai.offer(camera, generation, stream, packet),
                          "analysis_switch": lambda stream: local_ai.select_stream(camera, generation, stream)}
-            job.event_buffer = BufferedCamera(event_buffer_budget, row.id, *signature[:7], **hooks)
+            job.event_buffer = BufferedCamera(event_buffer_budget, row.id, *signature[:7],
+                                             still=bool(getattr(row, "events_enabled", False) or job.ai_generation), **hooks)
     if job.event_buffer is not None:
+        job.event_buffer.set_still(bool(getattr(row, "events_enabled", False) or job.ai_generation))
         if job.ai_generation:
             job.event_buffer.prime(job.process if isinstance(job.process, BufferedWriter) else None)
         else:
@@ -2244,6 +2256,8 @@ def sync_camera_writer(row, job, format_choice, low_disk, *, enabled, storage_pr
     route_target = job.storage_route.target.root_id if job.storage_route and job.storage_route.target else None
     following_route = bool(route_target and job.archive_root_id and route_target != job.archive_root_id)
     if job.process and job.process.poll() is None and not (following_route and job.storage_writer_unavailable):
+        if (relay := getattr(job, "photo_relay", None)) is not None:
+            relay.set_still(bool(getattr(row, "events_enabled", False)))
         if not progress_checked:
             sync_segment_metadata_for_job(job)
         else:
@@ -2471,16 +2485,20 @@ def sync_cameras() -> None:
         ai_notification_windows = {}
         ai_notification_gates = {}
         ai_camera_views = {}
+        analysis_now = time.time()
         for row in rows:
             job = get_or_create_job(row)
             job.ai_generation = job.ai_status = None
             policy = ai_policy(row)
-            if policy and camera_present(row):
+            gate = notification_gate(row, policy) if policy else None
+            # With both recording and alerts following these hours, do not
+            # read/decode video solely for AI outside the window.
+            if policy and camera_present(row) and (gate is None or schedule_decision(row, policy, analysis_now).request == "continuous"):
                 ai_camera_views[row.id] = ai_view_kind(row, AI_EVENT_ROOT)
                 if row.enabled:
                     ai_revisions[row.id] = policy["revision"]
                     ai_notification_windows[row.id] = policy["postrecord_minutes"] * 60
-                    if (gate := notification_gate(row, policy)) is not None:
+                    if gate is not None:
                         ai_notification_gates[row.id] = gate
                 job.ai_generation = ai_generation(row, policy)
                 kinds = policy.get("event_kinds")
@@ -2629,6 +2647,7 @@ def check_children() -> None:
             # Catalog failure must not strand a dead process or block other cameras.
             log_event("warning", "segment_recovery_failed", camera_id=job.camera_id, error=redact_text(str(exc)))
         job.process = None
+        job.photo_relay = None
         job.pid = None
         job.stopped_at = time.time()
         log_event(

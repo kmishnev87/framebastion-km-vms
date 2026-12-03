@@ -1,6 +1,7 @@
 """Opted-in silent image updates, isolated from the legacy device document."""
 from datetime import datetime, timedelta
 
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.models.audit_event import AuditEvent
@@ -62,7 +63,8 @@ def next_ready(db, row, now, defer):
     # or re-evaluation of unrelated cameras is needed on a JPEG wake.
     latest = db.query(AuditEvent.id).filter(
         AuditEvent.id.in_(values), AuditEvent.category == CATEGORY,
-        AuditEvent.event_metadata["camera_snapshot"].as_boolean().is_(True),
+        or_(AuditEvent.event_metadata["camera_snapshot"].as_boolean().is_(True),
+            AuditEvent.event_metadata["ai_snapshot"].as_boolean().is_(True)),
     ).order_by(AuditEvent.created_at, AuditEvent.id).first()
     return latest.id if latest else None
 

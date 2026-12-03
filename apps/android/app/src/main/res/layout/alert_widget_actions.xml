@@ -21,9 +21,15 @@
         <ImageView android:id="@+id/alert_widget_bell" android:layout_width="32dp" android:layout_height="32dp"
             android:layout_gravity="center" android:src="@drawable/kmvms_menu_events" android:scaleType="fitCenter" />
     </FrameLayout>
-    <ImageView android:id="@+id/alert_widget_live_icon" android:layout_width="32dp" android:layout_height="32dp"
-        android:layout_centerInParent="true" android:src="@drawable/alert_widget_live_art" android:scaleType="fitCenter"
-        android:importantForAccessibility="no" />
+    <!-- The original Live PNG has 75 visible rows out of 128, versus 100 in the bell.
+         Share the bell's vertical slot and scale Live uniformly inside its own tap
+         area. The count and all touch zones stay put. -->
+    <FrameLayout android:layout_width="match_parent" android:layout_height="32dp"
+        android:layout_alignStart="@id/alert_widget_live" android:layout_alignEnd="@id/alert_widget_live"
+        android:layout_centerVertical="true" android:clipChildren="false" android:importantForAccessibility="noHideDescendants">
+        <ImageView android:id="@+id/alert_widget_live_icon" android:layout_width="42.667dp" android:layout_height="42.667dp"
+            android:layout_gravity="center" android:src="@drawable/kmvms_menu_live" android:scaleType="fitCenter" />
+    </FrameLayout>
     <FrameLayout android:layout_width="45dp" android:layout_height="39dp"
         android:layout_alignParentEnd="true" android:layout_centerVertical="true"
         android:importantForAccessibility="noHideDescendants">

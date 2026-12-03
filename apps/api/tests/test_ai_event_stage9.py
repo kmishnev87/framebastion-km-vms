@@ -9,6 +9,23 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
+
+
+def test_retry_decodes_the_same_ai_packet_without_a_new_frame(monkeypatch):
+    from recorder_core import ai_event_outbox as evidence
+    import time
+
+    frame = object()
+    attempted = []
+    def decode(packet, *, timeout):
+        attempted.append((packet, timeout))
+        if len(attempted) == 1:
+            raise OSError("synthetic encoder failure")
+        return b"fixture-jpeg"
+
+    monkeypatch.setattr(evidence, "isolated_thumbnail", decode)
+    assert evidence.build_evidence(frame, time.monotonic() + 2.0) == b"fixture-jpeg"
+    assert len(attempted) == 2 and all(packet is frame for packet, _ in attempted)
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -300,7 +317,7 @@ def test_real_keyframe_handoff_off_the_recording_thread(api):
 def test_outbox_coalesces_sustained_positives_and_preserves_first_rule(api, monkeypatch):
     from recorder_core import ai_event_outbox as outbox_module
 
-    monkeypatch.setattr(outbox_module, "isolated_thumbnail", lambda _: b"")
+    monkeypatch.setattr(outbox_module, "isolated_thumbnail", lambda _, **kw: b"")
     monkeypatch.setattr(outbox_module, "PROGRESS_INTERVAL", 3600)
     outbox = outbox_module.AiEventOutbox(history.root())
     start = UTC_NOW.timestamp()
@@ -330,7 +347,7 @@ def test_first_ai_trigger_survives_transient_outbox_failure_without_restart(api,
     from threading import Event
     from recorder_core import ai_event_outbox as module
 
-    monkeypatch.setattr(module, "isolated_thumbnail", lambda _: jpeg)
+    monkeypatch.setattr(module, "isolated_thumbnail", lambda _, **kw: jpeg)
     monkeypatch.setattr(module, "OUTBOX_RETRY_DELAYS", (.06, .12, .25))
     monkeypatch.setattr(module, "PROGRESS_INTERVAL", 3600)
     outbox = module.AiEventOutbox(history.root())

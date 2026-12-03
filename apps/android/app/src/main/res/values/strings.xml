@@ -466,12 +466,6 @@
     <string name="system_idle">Idle</string>
     <string name="widget_alerts">Alerts</string>
     <string name="widget_title">Notification widget</string>
-    <string name="widget_title_top_center">Notification widget – top center</string>
-    <string name="widget_title_top_end">Notification widget – top right</string>
-    <string name="widget_name_position">Server name position</string>
-    <string name="widget_name_bottom">Bottom center</string>
-    <string name="widget_name_top_center">Top center</string>
-    <string name="widget_name_top_end">Top right</string>
     <string name="widget_description">Quick personal camera alerts for a selected NAS.</string>
     <string name="widget_add">Add to home screen</string>
     <string name="widget_choose_server">Choose the NAS for this widget.</string>

@@ -14,6 +14,7 @@ DELETE = "camera_frame.delete"
 ARCHIVE = "camera_frame.snapshot_archive"
 ARCHIVE_RETRY_SECONDS = 45
 FAST_CAPTURE_SECONDS = 4
+FIRST_PUSH_SECONDS = 2
 
 
 def _job(kind, event_id, run_after, metadata=None):
@@ -55,14 +56,22 @@ def archive_frame_id(event_id):
     return str(uuid5(NAMESPACE_OID, f"km-vms:{ARCHIVE}:{UUID(str(event_id))}"))
 
 
-def stage_archive_frame(db, *, camera_id, event_id, revision, occurred, received, segment_minutes):
+def expects_archive(db, camera, occurred):
+    from app.services.recording_schedule import recording_window_open
+
+    policy = camera.recording_policy or {}
+    return bool(camera.enabled and (policy.get("mode") != "scheduled" or recording_window_open(db, policy, occurred)))
+
+
+def stage_archive_frame(db, *, camera_id, event_id, revision, occurred, received, segment_minutes, ai=False):
     # Durable even if the bounded fast queue is full. Let the fast path finish
     # first, and keep enough time for a normal recording segment to finalize.
     lifetime = min(60 * 60, max(3 * 60, (segment_minutes or 0) * 60 + 3 * 60))
     expires = received + timedelta(seconds=lifetime)
     run_after = received + timedelta(seconds=FAST_CAPTURE_SECONDS)
     return _stage(db, [_job(ARCHIVE, event_id, run_after.replace(tzinfo=None), {
-        "camera_id": camera_id, "revision": revision, "occurred": occurred.isoformat(),
+        "camera_id": camera_id, "revision": revision, "occurred": occurred.isoformat(timespec="microseconds"),
+        "received": received.isoformat(timespec="microseconds"), "ai": ai,
         "expires": expires.isoformat(),
     })])
 

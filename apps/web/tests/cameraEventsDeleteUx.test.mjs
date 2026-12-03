@@ -82,7 +82,7 @@ test("failed response and an obsolete login never pretend that events were delet
 test("the clip window gets wider rather than jumping, and its list scrolls independently", () => {
   const css = readFileSync(new URL("../app/styles/50-cameras-shared-modals.css", import.meta.url), "utf8");
   assert.match(css, /\.archiveExportModal\.archiveClipDialog\s*\{[^}]*width: min\(860px, calc\(100vw - 32px\)\)/);
-  assert.match(css, /\.archiveClipAnchoredBackdrop .archiveExportModal\.archiveClipDialog\s*\{[^}]*height: min\(492px, calc\(100dvh - var\(--clip-top\) - 8px\)\)/);
+  assert.match(css, /\.archiveClipAnchoredBackdrop .archiveExportModal\.archiveClipDialog\s*\{[^}]*height: calc\(100dvh - var\(--clip-layout-top\) - 8px\);[^}]*max-height: none;/);
   assert.match(css, /\.archiveClipPanel\s*\{[^}]*overflow: auto/);
   assert.match(css, /\.archiveClipListPane\s*\{[^}]*overflow: auto/);
   assert.match(css, /@media \(max-width: 620px\)[\s\S]*height: min\(620px, calc\(100dvh - 32px\)\)/);

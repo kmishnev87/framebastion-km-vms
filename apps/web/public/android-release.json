@@ -2,39 +2,35 @@
   "format": 1,
   "published": true,
   "package_name": "ru.kmvms.mobile",
-  "version_name": "0.9.0",
-  "version_code": 900,
-  "release_tag": "android-v0.9.0",
-  "size_bytes": 8242509,
-  "sha256": "010840d0155c0a1e3c7d5b075c4e6848be2ab21fc31ae1eea969ec9e647d8098",
+  "version_name": "0.9.1",
+  "version_code": 901,
+  "release_tag": "android-v0.9.1",
+  "size_bytes": 8236821,
+  "sha256": "0aaf4bcdec1188d1a6b89b73849b9c12954b97e1b9c9409dfa0cc6d0b7f98de1",
   "certificate_sha256": "2d3a85fdd3b2573be0eceb33aebb05b9cac8cd1f4fb07bc72416899feca1fbff",
   "min_android_sdk": 26,
-  "summary": "Export a time range from several cameras as one ZIP, with a clearer 24-hour limit.",
+  "summary": "Keep one compact notification widget with the original Live artwork.",
   "changelog": [
-    "In Chronology, choose workspace cameras, see which have recordings, and save one ZIP to Downloads. A single camera still exports as MKV.",
-    "See the latest permitted end time before exporting. A later manual entry is set to the exact 24-hour limit.",
-    "Chronology lets you display up to 16 cameras at once. In landscape, the export form sits beside the timeline."
+    "Align the Live and notification icons without redrawing the original Live artwork.",
+    "Use one 2×1 widget with the server name below the controls. Camera preferences and the shared unread count remain available."
   ],
   "summary_i18n": {
-    "en": "Export a time range from several cameras as one ZIP, with a clearer 24-hour limit.",
-    "ru": "Экспортируйте записи за выбранный период с нескольких камер одним ZIP. В форме сразу виден предел в 24 часа.",
-    "zh-CN": "将多台摄像机在指定时段的录像导出为一个 ZIP，并查看明确的 24 小时上限。"
+    "en": "Keep one compact notification widget with the original Live artwork.",
+    "ru": "Оставлен один компактный виджет с исходным значком «Онлайн».",
+    "zh-CN": "保留一个紧凑的通知小组件，并恢复原来的实时画面图标。"
   },
   "changelog_i18n": {
     "en": [
-      "In Chronology, choose workspace cameras, see which have recordings, and save one ZIP to Downloads. A single camera still exports as MKV.",
-      "See the latest permitted end time before exporting. A later manual entry is set to the exact 24-hour limit.",
-      "Chronology lets you display up to 16 cameras at once. In landscape, the export form sits beside the timeline."
+      "Align the Live and notification icons without redrawing the original Live artwork.",
+      "Use one 2×1 widget with the server name below the controls. Camera preferences and the shared unread count remain available."
     ],
     "ru": [
-      "В Хронологии выберите камеры рабочей области, проверьте наличие записей и сохраните один ZIP в «Загрузки». Экспорт одной камеры остаётся MKV.",
-      "Видно максимальное время окончания. Если вручную указать более позднее, приложение подставит точную границу 24 часов.",
-      "В Хронологии одновременно отображаются до 16 камер. В альбомной ориентации форма экспорта расположена рядом со шкалой."
+      "Значки «Онлайн» и оповещений выровнены по размеру и положению. Исходный рисунок «Онлайн» сохранён.",
+      "Остался один виджет 2×1 с названием сервера внизу; настройки камер и общий счётчик непросмотренных сохранены."
     ],
     "zh-CN": [
-      "在时间轴中选择工作区摄像机，查看哪些有录像，并将一个 ZIP 保存到下载目录。单台摄像机仍导出为 MKV。",
-      "导出前可查看最晚结束时间。手动输入更晚的时间将自动调整到准确的 24 小时上限。",
-      "时间轴可同时显示最多 16 台摄像机。横屏时，导出表单位于时间轴旁。"
+      "对齐实时画面与通知图标的大小和位置，保留原来的实时画面图案。",
+      "保留一个 2×1 小组件，服务器名称在控件下方；摄像机偏好和共用的未读计数仍可使用。"
     ]
   }
 }

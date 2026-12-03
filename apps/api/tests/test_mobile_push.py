@@ -114,6 +114,47 @@ def mark_snapshot(factory, identifier):
         db.commit()
 
 
+def test_first_push_leaves_at_two_seconds_and_late_ai_or_onvif_photo_only_updates_same_card(fixture, monkeypatch):
+    _, factory, _, _ = fixture
+    phone = register(fixture, preview=True)
+    stamp = events.now_utc() + timedelta(seconds=.1)
+    clock = [stamp]
+    monkeypatch.setattr(events, "now_utc", lambda: clock[0])
+    sent, wakes = [], []
+    deliver = lambda: push.deliver_one(factory, phone, "two-second-photo",
+        sender=lambda _sub, payload: sent.append(json.loads(payload)), defer=wakes.append)
+    first = event(factory, photo_fast=True, photo_pending=True)
+    assert not deliver() and not sent and wakes[-1] == stamp + timedelta(seconds=2)
+    clock[0] = stamp + timedelta(seconds=1.99)
+    assert not deliver() and not sent
+    clock[0] = stamp + timedelta(seconds=2)
+    assert deliver() and sent[-1]["event_id"] == first and not sent[-1]["preview_ready"]
+    mark_snapshot(factory, first)
+    assert deliver() and sent[-1] == {"v": 1, "type": "snapshot_ready", "event_id": first}
+    clock[0] += timedelta(seconds=1)
+    ai = event(factory, photo_pending=True, origin=events.AI_ORIGIN, ai_snapshot=False, ai_condition="scene", ai_notify=True)
+    assert deliver() and sent[-1]["event_id"] == ai and sent[-1]["preview_update"]
+    with factory() as db:
+        row = db.get(AuditEvent, ai)
+        row.event_metadata = {**row.event_metadata, "ai_snapshot": True, "photo_pending": False}
+        db.commit()
+    assert deliver() and sent[-1] == {"v": 1, "type": "snapshot_ready", "event_id": ai}
+    assert not deliver() and len(sent) == 4
+
+
+def test_ready_photo_is_sent_without_waiting_for_the_deadline(fixture, monkeypatch):
+    _, factory, _, _ = fixture
+    phone = register(fixture, preview=True)
+    stamp = events.now_utc() + timedelta(seconds=.1)
+    monkeypatch.setattr(events, "now_utc", lambda: stamp)
+    identifier = event(factory, photo_fast=True, photo_pending=True)
+    mark_snapshot(factory, identifier)
+    sent = []
+    assert push.deliver_one(factory, phone, "ready-now",
+                            sender=lambda _sub, payload: sent.append(json.loads(payload)))
+    assert sent[0]["event_id"] == identifier and sent[0]["preview_ready"]
+
+
 def test_late_jpegs_are_delivered_to_the_same_opted_in_phone_without_new_events(fixture):
     client, factory, device_id, _ = fixture
     phone = register(fixture, preview=True)

@@ -18,6 +18,7 @@ import ru.kmvms.mobile.R
 import android.widget.TextView
 import android.content.res.Configuration
 import android.widget.ImageView
+import java.io.File
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -90,11 +91,14 @@ class AlertWidgetLayoutTest {
                 val count = root.findViewById<TextView>(R.id.alert_widget_count)
                 val suffix = root.findViewById<TextView>(R.id.alert_widget_count_plus)
                 val bell = visibleArtwork(root, root.findViewById(R.id.alert_widget_bell))
-                val live = visibleArtwork(root, root.findViewById(R.id.alert_widget_live_icon))
+                val liveImage = root.findViewById<ImageView>(R.id.alert_widget_live_icon)
+                val live = visibleArtwork(root, liveImage)
                 val digits = visibleText(root, count)
                 val right = bounds(root, root.findViewById(R.id.alert_widget_count_area))
                 val liveTarget = bounds(root, root.findViewById(R.id.alert_widget_live))
                 val detail = "$number dpi=$dpi scale=$scale width=$width: digits=$digits, live=$live, plus=${visibleText(root, suffix)}, count target=$right"
+                val original = (context.getDrawable(R.drawable.kmvms_menu_live) as BitmapDrawable).bitmap
+                assertTrue(detail, (liveImage.drawable as BitmapDrawable).bitmap.sameAs(original))
                 assertEquals(detail, bell.top, live.top, .65f * density)
                 assertEquals(detail, bell.bottom, live.bottom, .65f * density)
                 assertTrue(detail, digits.height() >= minOf(bell.height(), live.height()) - 6f * density)
@@ -103,7 +107,7 @@ class AlertWidgetLayoutTest {
                 assertEquals(detail, 1f, count.textScaleX, 0.001f)
                 assertTrue(detail, count.paint.measureText(number) <= count.width + .5f)
                 assertEquals(detail, 0, count.layout.getEllipsisCount(0))
-                assertTrue(detail, live.right <= liveTarget.right + 1f)
+                assertTrue(detail, live.left >= liveTarget.left - 1f && live.right <= liveTarget.right + 1f)
                 assertTrue(detail, digits.left >= right.left - 1f && digits.left >= live.right - .5f)
                 if (number == "99") {
                     val plus = visibleText(root, suffix)
@@ -113,7 +117,7 @@ class AlertWidgetLayoutTest {
         }
     }
 
-    @Test fun namePositionsKeepTheSameArtworkAndThreeZonesAtMinimumWidthInAllLanguages() {
+    @Test fun bottomServerNameAndThreeZonesStillFitAtMinimumWidthInAllLanguages() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.runOnMainSync {
             val base = instrumentation.targetContext
@@ -122,8 +126,8 @@ class AlertWidgetLayoutTest {
                     setLocale(Locale.forLanguageTag(language)); fontScale = scale
                 })
                 val density = context.resources.displayMetrics.density
-                for (width in listOf(110, 126, 180)) for (variant in AlertWidgetVariant.entries) {
-                    val root = RemoteViews(context.packageName, variant.layout).apply {
+                for (width in listOf(110, 126, 180)) {
+                    val root = RemoteViews(context.packageName, R.layout.alert_widget_count).apply {
                         setTextViewText(R.id.alert_widget_server, "Дача")
                     }.apply(context, null) as ViewGroup
                     root.measure(View.MeasureSpec.makeMeasureSpec((width * density).toInt(), View.MeasureSpec.EXACTLY),
@@ -137,18 +141,16 @@ class AlertWidgetLayoutTest {
                     val bell = bounds(root, root.findViewById(R.id.alert_widget_bell))
                     val serverBox = bounds(root, server)
                     val digits = bounds(root, root.findViewById(R.id.alert_widget_count))
-                    val detail = "$variant $language scale=$scale width=$width"
+                    val detail = "$language scale=$scale width=$width"
                     assertEquals(detail, "Дача", server.text.toString())
-                    assertEquals(detail, if (variant == AlertWidgetVariant.TOP_END)
-                        android.view.Gravity.END or android.view.Gravity.CENTER_VERTICAL else android.view.Gravity.CENTER, server.gravity)
+                    assertEquals(detail, android.view.Gravity.CENTER, server.gravity)
                     assertEquals(detail, 0, server.layout.getEllipsisCount(0))
                     assertEquals(detail, root.width / 2f, serverBox.centerX(), 1f)
-                    assertEquals(detail, serverBox.centerX(), icon.centerX(), 1f)
+                    assertEquals(detail, bounds(root, live).centerX(), icon.centerX(), 1f)
                     assertEquals(detail, root.height / 2f, icon.centerY(), 1f)
                     assertEquals(detail, icon.centerY(), bell.centerY(), 1f)
                     assertEquals(detail, icon.centerY(), digits.centerY(), 1f)
-                    if (variant == AlertWidgetVariant.COUNT) assertEquals(detail, settings.bottom, server.top)
-                    else assertEquals(detail, server.bottom, settings.top)
+                    assertEquals(detail, settings.bottom, server.top)
                     assertEquals(detail, settings.right, live.left)
                     assertEquals(detail, live.right, count.left)
                     assertEquals(detail, settings.height, live.height)
@@ -163,8 +165,7 @@ class AlertWidgetLayoutTest {
         instrumentation.runOnMainSync {
             val context = instrumentation.targetContext
             val d = context.resources.displayMetrics.density
-            for (variant in AlertWidgetVariant.entries) {
-            val root = RemoteViews(context.packageName, variant.layout).apply {
+            val root = RemoteViews(context.packageName, R.layout.alert_widget_count).apply {
                 setTextViewText(R.id.alert_widget_count, "99")
                 setViewVisibility(R.id.alert_widget_count_plus, View.VISIBLE)
             }.apply(context, null) as ViewGroup
@@ -193,7 +194,6 @@ class AlertWidgetLayoutTest {
                 }
                 assertEquals("touch on ${context.resources.getResourceEntryName(art)}", target, hit)
             }
-            }
         }
     }
     @Test fun largeLauncherCellDoesNotStretchTheVisibleWidgetCard() {
@@ -216,12 +216,14 @@ class AlertWidgetLayoutTest {
     }
     @Test fun counterHasAQuietFullNumberAtMinimumWidth() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val capture = InstrumentationRegistry.getArguments().getString("widgetEvidence") == "true"
         instrumentation.runOnMainSync {
             val context = instrumentation.targetContext
             val density = context.resources.displayMetrics.density
             for (number in listOf("0", "17", "99")) {
                 val root = RemoteViews(context.packageName, R.layout.alert_widget_count).apply {
                     setTextViewText(R.id.alert_widget_count, number)
+                    setTextViewText(R.id.alert_widget_server, "Дача")
                 }.apply(context, null)
                 root.measure(View.MeasureSpec.makeMeasureSpec((110 * density).toInt(), View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec((90 * density).toInt(), View.MeasureSpec.EXACTLY))
@@ -241,6 +243,18 @@ class AlertWidgetLayoutTest {
                 assertEquals(left, count.left)
                 assertEquals(right, count.right)
                 assertEquals("+", suffix.text.toString())
+                if (capture && number == "99") {
+                    val card = root.findViewById<View>(R.id.alert_widget_card)
+                    val preview = Bitmap.createBitmap(card.width, card.height, Bitmap.Config.ARGB_8888)
+                    try {
+                        card.draw(Canvas(preview))
+                        File(context.filesDir, "widget-preview.png").outputStream().use {
+                            assertTrue(preview.compress(Bitmap.CompressFormat.PNG, 100, it))
+                        }
+                    } finally {
+                        preview.recycle()
+                    }
+                }
             }
         }
     }

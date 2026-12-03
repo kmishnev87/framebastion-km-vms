@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from sqlalchemy import text
+from .archive_still_wake import rearm_stills, wake_stills
 
 from .contracts import (
     METADATA_SOURCE_RECORDER, OWNERSHIP_KM_VMS, RECORDER_RECEIPT_CONTRACT_VERSION,
@@ -716,8 +717,11 @@ class SegmentAccounting:
                         revision = storage_work_signals.revision + 1,
                         updated_at = timezone('UTC', NOW())
                 """), {"scope_keys": keys})
+                photo_wake = rearm_stills(conn, camera, started_at, ended_at)
         if finalized_row is None:
             return False
+        if photo_wake:
+            wake_stills()
         return True
 
     def mark_segment_failed(self, job: Any, rel_path: str, error: str) -> None:

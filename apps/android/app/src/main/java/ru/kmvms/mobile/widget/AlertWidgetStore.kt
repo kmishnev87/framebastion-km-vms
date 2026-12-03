@@ -4,7 +4,6 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import org.json.JSONObject
-import ru.kmvms.mobile.R
 import ru.kmvms.mobile.core.ServerAddress
 import ru.kmvms.mobile.data.*
 import java.util.UUID
@@ -29,7 +28,7 @@ internal class AlertWidgetStore(context: Context) {
         preferences.edit().putString("widget.$id", binding.json().toString()).apply()
     }
     fun remove(id: Int) { preferences.edit().remove("widget.$id").apply() }
-    fun pending(binding: AlertWidgetBinding, now: Long = System.currentTimeMillis(), variant: AlertWidgetVariant = AlertWidgetVariant.COUNT): String {
+    fun pending(binding: AlertWidgetBinding, now: Long = System.currentTimeMillis()): String {
         val edit = preferences.edit()
         // Lazy housekeeping, never a background worker or timer.
         preferences.all.filterKeys { it.startsWith("pin.") }.forEach { (key, stored) ->
@@ -37,40 +36,31 @@ internal class AlertWidgetStore(context: Context) {
             if (now - created !in 0..86_400_000) edit.remove(key)
         }
         val nonce = UUID.randomUUID().toString()
-        edit.putString("pin.$nonce", JSONObject().put("binding", binding.json()).put("created", now).put("variant", variant.name).toString()).apply()
+        edit.putString("pin.$nonce", JSONObject().put("binding", binding.json()).put("created", now).put("variant", COUNT_VARIANT).toString()).apply()
         return nonce
     }
-    fun consume(nonce: String, now: Long = System.currentTimeMillis(), variant: AlertWidgetVariant = AlertWidgetVariant.COUNT): AlertWidgetBinding? = synchronized(lock) {
+    fun consume(nonce: String, now: Long = System.currentTimeMillis()): AlertWidgetBinding? = synchronized(lock) {
         if (!nonce.matches(Regex("[a-f0-9-]{36}"))) return@synchronized null
         val stored = preferences.getString("pin.$nonce", null) ?: return@synchronized null
         preferences.edit().remove("pin.$nonce").apply()
         runCatching { JSONObject(stored).let {
             require(now - it.getLong("created") in 0..86_400_000)
-            require(it.optString("variant") == variant.name)
+            // Older receipts without a variant also belonged to the original counter.
+            require(it.optString("variant", COUNT_VARIANT) == COUNT_VARIANT)
             AlertWidgetBinding.from(it.getJSONObject("binding"))
         } }.getOrNull()
     }
-    companion object { private val lock = Any() }
+    companion object {
+        private const val COUNT_VARIANT = "COUNT"
+        private val lock = Any()
+    }
 }
 
-internal enum class AlertWidgetVariant(val provider: Class<out AlertWidgetProvider>, val layout: Int, val caption: Int) {
-    COUNT(AlertCountWidgetProvider::class.java, R.layout.alert_widget_count, R.string.widget_name_bottom),
-    TOP_CENTER(AlertCountTopCenterWidgetProvider::class.java, R.layout.alert_widget_count_top_center, R.string.widget_name_top_center),
-    TOP_END(AlertCountTopEndWidgetProvider::class.java, R.layout.alert_widget_count_top_end, R.string.widget_name_top_end);
-
-    fun component(context: Context) = ComponentName(context, provider)
-}
-
-internal fun alertWidgetVariant(context: Context, id: Int): AlertWidgetVariant? {
-    if (id <= 0) return null
-    val provider = AppWidgetManager.getInstance(context).getAppWidgetInfo(id)?.provider ?: return null
-    return AlertWidgetVariant.entries.firstOrNull { it.component(context) == provider }
-}
-internal fun ownedAlertWidget(context: Context, id: Int) = alertWidgetVariant(context, id) != null
-internal fun widgetIds(context: Context): IntArray {
-    val manager = AppWidgetManager.getInstance(context)
-    return AlertWidgetVariant.entries.flatMap { manager.getAppWidgetIds(it.component(context)).asIterable() }.toIntArray()
-}
+internal fun alertWidgetComponent(context: Context) = ComponentName(context, AlertCountWidgetProvider::class.java)
+internal fun ownedAlertWidget(context: Context, id: Int) =
+    id > 0 && AppWidgetManager.getInstance(context).getAppWidgetInfo(id)?.provider == alertWidgetComponent(context)
+internal fun widgetIds(context: Context): IntArray =
+    AppWidgetManager.getInstance(context).getAppWidgetIds(alertWidgetComponent(context))
 internal fun hasCountWidgets(context: Context, profileId: String): Boolean {
     val profile = ProfileVault(context).profiles().find { it.id == profileId } ?: return false
     return hasCountWidgets(context, profile)

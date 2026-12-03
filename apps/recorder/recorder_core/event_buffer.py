@@ -10,11 +10,13 @@ import traceback
 import uuid
 from collections import OrderedDict, deque
 from dataclasses import dataclass
+import io
 from pathlib import Path
 
 from recorder_core.live_relay import RecorderRelay
 from recorder_core.media_process import local_media_inputs, media_command
 from recorder_core.segment_time import part_name, recording_zone
+from recorder_core.still_source import AFTER_SECONDS, MATCH_SECONDS, MAX_CLIP, PRIORITY_FEED, Window, register
 
 PACKET_OVERHEAD = 512  # Account for Python/AVPacket objects as well as payload.
 MAX_CAMERA_BYTES = 64 * 1024 * 1024
@@ -133,10 +135,14 @@ def capture_command(url, transport):
 class Feed:
     """One subprocess receives a logical RTSP profile; its pipe stays private."""
 
-    def __init__(self, pool, camera_id, url, transport, role, seconds, command=capture_command, *, tap=None):
+    def __init__(self, pool, camera_id, url, transport, role, seconds, command=capture_command, *, tap=None, still=False):
         self.pool, self.camera_id, self.url, self.transport, self.role = pool, camera_id, url, transport, role
         self.command = command
         self.tap = tap
+        self.still = still
+        self.still_guard = threading.Lock()
+        self.still_ready = False
+        self.unregister_still = lambda: None
         self.keep = max(8, seconds + 6)  # Also allow the poll-to-writer handoff and live consumption.
         self.groups = deque()
         self.current = None
@@ -180,6 +186,25 @@ class Feed:
                 relay.done_spawning()
         self.thread = threading.Thread(target=self._read, args=(self.proc, self.serial), daemon=True)
         self.thread.start()
+        with self.still_guard:
+            self.still_ready = True
+            if self.still:
+                self._register_still()
+
+    def _register_still(self):
+        self.unregister_still = register(os.getenv("AI_EVENT_ROOT"), self.camera_id, self.role,
+                                         self.url, self.transport, PRIORITY_FEED, self.still_window)
+
+    def set_still(self, enabled):
+        with self.still_guard:
+            if self.still == enabled:
+                return
+            self.still = enabled
+            if enabled and self.still_ready:
+                self._register_still()
+            elif not enabled:
+                self.unregister_still()
+                self.unregister_still = lambda: None
 
     def _read(self, proc, serial):
         try:
@@ -247,6 +272,10 @@ class Feed:
             return
 
     def close(self):
+        with self.still_guard:
+            self.still_ready = False
+            self.unregister_still()
+            self.unregister_still = lambda: None
         with self.pool.lock:
             self.serial += 1
             self.pool.clear(self)
@@ -265,6 +294,75 @@ class Feed:
             if not self.thread.is_alive():
                 self.proc.stdout.close()
             self.proc = self.thread = None
+
+    def still_window(self, at, *, after=False):
+        """Copy references under the packet lock; mux a short video-only prefix outside it."""
+        with self.pool.lock:
+            if not self.groups or self.latest_at is None or at >= self.latest_at:
+                return None
+            groups = tuple(self.groups)
+            target = at
+            first = groups[0].samples[0].at
+            if at < first:
+                if not after or first - at > AFTER_SECONDS:
+                    return None
+                target = first
+            start = next((index for index in range(len(groups) - 1, -1, -1)
+                          if groups[index].samples[0].at <= target), None)
+            if start is None or target - groups[start].samples[0].at > 8:
+                return None
+            # Include decode-order lookahead so a B-frame near the target is
+            # not lost; this does not retain extra packets in the capture path.
+            horizon = target + MATCH_SECONDS + .5
+            if start + 1 < len(groups) and groups[start + 1].samples[0].at <= horizon:
+                selected = (groups[start], groups[start + 1])
+            else:
+                selected = (groups[start],)
+            packets = []
+            bytes_total = 0
+            for group in selected:
+                for sample in group.samples:
+                    if not sample.video:
+                        continue
+                    if sample.decode_at is not None and sample.decode_at > horizon:
+                        break
+                    bytes_total += sample.packet.size
+                    if bytes_total > MAX_CLIP - 65536 or len(packets) >= 1024:
+                        return None
+                    packets.append(sample.packet)
+            if not packets:
+                return None
+            start_at = selected[0].samples[0].at
+            template = self.streams.get(packets[0].stream.index)
+        if template is None:
+            return None
+        import av
+
+        data = io.BytesIO()
+        time_base = packets[0].time_base
+        original = packets[0].pts * time_base
+        presentation = [round((packet.pts * packet.time_base - original) / time_base) for packet in packets]
+        # A decoder may not know DTS for the first reordered frames. Using
+        # their PTS as DTS can place them after a later packet in decode order.
+        # Repair the mux's decode clock backwards, without moving any PTS.
+        decode = [0] * len(packets)
+        following = None
+        for i in range(len(packets) - 1, -1, -1):
+            packet = packets[i]
+            stamp = presentation[i] if packet.dts is None else round((packet.dts * packet.time_base - original) / time_base)
+            decode[i] = min(stamp, presentation[i]) if following is None else min(stamp, presentation[i], following - 1)
+            following = decode[i]
+        with av.open(data, "w", format="matroska", options={"avoid_negative_ts": "disabled"}) as clip:
+            output = clip.add_stream_from_template(template, opaque=True)
+            for i, packet in enumerate(packets):
+                copy = av.Packet(bytes(packet))
+                copy.stream, copy.time_base = output, time_base
+                copy.pts, copy.dts = presentation[i], decode[i]
+                copy.duration = round((packet.duration or 0) * packet.time_base / time_base)
+                copy.is_keyframe = packet.is_keyframe
+                clip.mux(copy)
+        lower = target - start_at
+        return Window("matroska", lower, lower + MATCH_SECONDS, data.getvalue())
 
     def next_key(self, at, after=0):
         with self.pool.lock:
@@ -607,7 +705,7 @@ class BufferedWriter:
 
 class BufferedCamera:
     def __init__(self, pool, camera_id, recording_url, recording_role, preview_url, preview_role, transport, profile, seconds,
-                 command=capture_command, *, analysis=None, analysis_switch=None):
+                 command=capture_command, *, analysis=None, analysis_switch=None, still=False):
         self.seconds = seconds
         self.warm = profile != "economical"
         self.written_end = 0.0
@@ -618,10 +716,15 @@ class BufferedCamera:
         self.analysis_lock = threading.Lock() if analysis else None
         two_inputs = profile == "balanced" and recording_url != preview_url
         self.primary = Feed(pool, camera_id, preview_url if two_inputs else recording_url, transport,
-                            preview_role if two_inputs else recording_role, seconds, command, tap=self._tap if analysis else None)
+                            preview_role if two_inputs else recording_role, seconds, command, tap=self._tap if analysis else None, still=still)
         self.second = Feed(pool, camera_id, recording_url, transport, recording_role, 0, command,
-                           tap=self._tap if analysis else None) if two_inputs else None
+                           tap=self._tap if analysis else None, still=still) if two_inputs else None
         self.analysis_input = self.primary
+
+    def set_still(self, enabled):
+        self.primary.set_still(enabled)
+        if self.second is not None:
+            self.second.set_still(enabled)
 
     def _stream_token(self, serial):
         return f"{self.analysis_id}:{self.analysis_epoch}:{serial}"

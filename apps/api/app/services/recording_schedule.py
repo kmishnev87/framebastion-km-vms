@@ -28,6 +28,13 @@ def alerts_allowed(db, policy, occurred):
         return True
     if schedule.get("alerts") != "schedule":
         return False
+    return recording_window_open(db, policy, occurred)
+
+
+def recording_window_open(db, policy, occurred):
+    schedule = policy.get("schedule")
+    if policy.get("mode") != "scheduled" or not isinstance(schedule, dict):
+        return False
     windows = schedule.get("windows")
     if occurred is None or not isinstance(windows, list) or not 1 <= len(windows) <= 14:
         return False

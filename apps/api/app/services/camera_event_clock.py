@@ -4,7 +4,6 @@ from datetime import datetime, timedelta, timezone
 
 
 _MAX_OFFSET = timedelta(minutes=5)
-_MAX_EVENT_AGE = timedelta(minutes=1)
 _SECONDS_PRECISION = timedelta(seconds=1)
 _CLOCK_STEP = timedelta(seconds=2)
 _REFERENCE_LIFETIME = 180
@@ -72,12 +71,12 @@ def reply_clock(device_time, started, received, elapsed, sampled, previous=None,
 def frame_moment(camera_at, received, clock=None):
     """Return (NAS time to search, usable for indexed video).
 
-    Receipt is a live-only fallback for unstamped notifications. Do not seek
-    archived video by a materially different, uncalibrated camera clock.
+    For unstamped notifications, use NAS receipt for every evidence source.
+    Do not seek by a materially different, uncalibrated camera clock.
     """
     received = utc(received)
     if camera_at is None:
-        return received, False
+        return received, True
     try:
         camera_at = utc(camera_at)
         if clock is not None:
@@ -85,12 +84,13 @@ def frame_moment(camera_at, received, clock=None):
                 return None, False
             target = camera_at + clock.offset
             reference = clock.received
-            max_age = _MAX_EVENT_AGE
+            max_age = None  # A calibrated delayed alarm can still match retained footage.
         else:
             target, reference, max_age = camera_at, received, _SECONDS_PRECISION
     except (ValueError, OverflowError):
         return None, False
-    if not -_SECONDS_PRECISION <= reference - target <= max_age:
+    age = reference - target
+    if age < -_SECONDS_PRECISION or max_age is not None and age > max_age:
         return None, False
     # Whole-second device time can put a genuine event fractionally ahead of
     # the response. A frame before this NAS-side boundary is never selected.

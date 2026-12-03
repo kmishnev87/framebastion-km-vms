@@ -39,6 +39,13 @@ class StreamManager:
     def _key(self, camera_id: int, stream: str) -> StreamKey:
         return int(camera_id), str(stream or "main").lower()
 
+    def has_camera_input(self, camera_id: int) -> bool:
+        with self.lock:
+            if any(key[0] == camera_id and (item.is_running() or self._viewer_count_locked(*key))
+                   for key, item in self.streams.items()):
+                return True
+        return any(key[0] == camera_id and not item.closed for key, item in tuple(self.mse.streams.items()))
+
     def _get_stream_locked(self, camera_id: int, stream: str) -> StreamInstance:
         key = self._key(camera_id, stream)
         instance = self.streams.get(key)

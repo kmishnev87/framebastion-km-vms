@@ -9,6 +9,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
+import ru.kmvms.mobile.R
 import ru.kmvms.mobile.core.EventAction
 import ru.kmvms.mobile.data.*
 import ru.kmvms.mobile.push.NotificationNavigation
@@ -20,7 +21,7 @@ import ru.kmvms.mobile.push.PushStore
 /** Isolated host IDs; runner grants BIND_APPWIDGET only to the debug package. */
 @RunWith(AndroidJUnit4::class)
 class AlertCountWidgetHostTest {
-    @Test fun eachTwoByOneVariantOpensLiveAndHistoryForItsBoundNas() {
+    @Test fun onlyOriginalTwoByOneWidgetIsAvailableAndOpensItsBoundNas() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val manager = AppWidgetManager.getInstance(context)
         val host = AppWidgetHost(context, 117202611)
@@ -29,38 +30,34 @@ class AlertCountWidgetHostTest {
         val one = ServerProfile(UUID.randomUUID().toString(), "Owned widget A", "http://192.0.2.1", "test-only")
         val two = ServerProfile(UUID.randomUUID().toString(), "Owned widget B", "http://192.0.2.2", "test-only")
         val store = AlertWidgetStore(context)
-        val ids = mutableListOf<Int>()
+        val id = host.allocateAppWidgetId()
         try {
             vault.save(one, "synthetic-only", "synthetic-access")
             vault.save(two, "synthetic-only", "synthetic-access")
             val installed = manager.installedProviders.filter { it.provider.packageName == context.packageName }
-            assertEquals(AlertWidgetVariant.entries.map { it.component(context) }.toSet(), installed.map { it.provider }.toSet())
-            for (variant in AlertWidgetVariant.entries) {
-                val id = host.allocateAppWidgetId().also(ids::add)
-                assertTrue("debug host needs adb appwidget grantbind", manager.bindAppWidgetIdIfAllowed(id, variant.component(context)))
-                store.bind(id, AlertWidgetBinding(one.id, one.username))
-                assertTrue(ownedAlertWidget(context, id))
-                val info = manager.getAppWidgetInfo(id)
-                assertEquals(variant, alertWidgetVariant(context, id))
-                assertEquals(variant.layout, info.initialLayout)
-                assertEquals(2, info.targetCellWidth)
-                assertEquals(1, info.targetCellHeight)
-                for ((action, address, expected) in listOf(
-                    Triple(AlertWidgetProvider.OPEN_LIVE, "live", EventAction.LIVE),
-                    Triple(AlertWidgetProvider.OPEN_EVENTS, "events", EventAction.OPEN),
-                )) {
-                    val intent = Intent(action, Uri.parse("kmvmswidget://$address/$id"))
-                        .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
-                        assertTrue(AlertWidgetProvider.openDestination(context, intent))
-                        assertEquals(one.id, NotificationNavigation.pending.value?.profileId)
-                        assertEquals(expected, NotificationNavigation.pending.value?.action)
-                        assertNull(NotificationNavigation.pending.value?.eventId)
-                        assertEquals(two.id, vault.selectedId())
-                        NotificationNavigation.pending.value?.let { NotificationNavigation.consume(it.key) }
-                }
-                AlertWidgetProvider.render(context, id)
+            assertEquals(listOf("ru.kmvms.mobile.widget.AlertCountWidgetProvider"), installed.map { it.provider.className })
+            assertTrue("debug host needs adb appwidget grantbind", manager.bindAppWidgetIdIfAllowed(id, alertWidgetComponent(context)))
+            store.bind(id, AlertWidgetBinding(one.id, one.username))
+            assertTrue(ownedAlertWidget(context, id))
+            val info = manager.getAppWidgetInfo(id)
+            assertEquals(R.layout.alert_widget_count, info.initialLayout)
+            assertEquals(2, info.targetCellWidth)
+            assertEquals(1, info.targetCellHeight)
+            for ((action, address, expected) in listOf(
+                Triple(AlertWidgetProvider.OPEN_LIVE, "live", EventAction.LIVE),
+                Triple(AlertWidgetProvider.OPEN_EVENTS, "events", EventAction.OPEN),
+            )) {
+                val intent = Intent(action, Uri.parse("kmvmswidget://$address/$id"))
+                    .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+                assertTrue(AlertWidgetProvider.openDestination(context, intent))
+                assertEquals(one.id, NotificationNavigation.pending.value?.profileId)
+                assertEquals(expected, NotificationNavigation.pending.value?.action)
+                assertNull(NotificationNavigation.pending.value?.eventId)
+                assertEquals(two.id, vault.selectedId())
+                NotificationNavigation.pending.value?.let { NotificationNavigation.consume(it.key) }
             }
-            assertTrue(ids.all { it in widgetIds(context) })
+            AlertWidgetProvider.render(context, id)
+            assertTrue(id in widgetIds(context))
             assertTrue(hasCountWidgets(context, one.id))
             assertFalse(hasCountWidgets(context, two.id))
             val value = WidgetUnread(UUID.randomUUID().toString(), 1, 10)
@@ -87,7 +84,7 @@ class AlertCountWidgetHostTest {
                 .setData(Uri.parse("kmvmswidget://events/999999"))
                 .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, 999999)))
         } finally {
-            ids.forEach(store::remove)
+            store.remove(id)
             host.deleteHost()
             WidgetUnreadStore(context).clear(one.id)
             vault.remove(one.id); vault.remove(two.id)

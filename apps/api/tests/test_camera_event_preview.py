@@ -95,9 +95,15 @@ def test_short_clock_sample_is_reused_and_bad_or_discontinuous_clocks_do_not_see
     assert frame_moment(STAMP - timedelta(seconds=5), received, stale) == (None, False)
     step = reply_clock(received, received - timedelta(seconds=20), received, 20, 85, reference=sample)
     assert frame_moment(STAMP - timedelta(seconds=5), received, step) == (None, False)
-    assert frame_moment(None, received) == (received, False)
+    assert frame_moment(None, received) == (received, True)
     assert frame_moment(received - timedelta(seconds=.3), received) == (received - timedelta(seconds=.3), True)
     assert frame_moment(received + timedelta(seconds=7), received) == (None, False)
+
+
+def test_calibrated_delayed_signal_still_searches_its_original_time():
+    received = STAMP + timedelta(seconds=75)
+    clock = reply_clock(received - timedelta(seconds=4), received - timedelta(seconds=50), received, 50, 100)
+    assert frame_moment(STAMP - timedelta(seconds=4), received, clock) == (STAMP, True)
 
 
 def test_old_unavailable_frame_never_opens_a_new_camera_stream(monkeypatch, tmp_path):
@@ -149,6 +155,101 @@ def test_ffmpeg_returns_event_pixels_not_segment_start_or_late_scene(tmp_path):
     target = frames.hls_segment(playlist, STAMP + timedelta(seconds=2.5))
     assert target == (part, 2.5)
     _green(frames._from_timed_file(*target, frames.utc_now() + timedelta(seconds=4), short_segment=True))
+
+
+def test_snapshot_uses_timed_recorder_video_before_online_or_new_rtsp(monkeypatch, tmp_path):
+    from app.core.config import settings
+    from app.services.recorder_event_still import RecorderWindow
+
+    video = tmp_path / "recorder.mkv"
+    _movie(video)
+    data = video.read_bytes()
+    monkeypatch.setattr(settings, "storage_previews", str(tmp_path))
+    monkeypatch.setattr(frames, "hls_segment", lambda *_a, **_kw: pytest.fail("Recorder already has the moment"))
+    monkeypatch.setattr(frames, "event_window", lambda *_a, **_kw: (RecorderWindow("matroska", 2.5, 3.0, data), True))
+    camera = SimpleNamespace(id=1, default_live_stream="sub", rtsp_sub_url="rtsp://192.0.2.10/online",
+                             default_record_stream="main", rtsp_main_url="rtsp://192.0.2.10/recording",
+                             recording_policy={"mode": "continuous"}, rtsp_transport="tcp")
+    now = frames.utc_now()
+    _green(frames.capture(camera, now - timedelta(seconds=3), now + timedelta(seconds=3), received=now))
+
+
+def test_cold_scheduled_snapshot_never_duplicates_an_existing_live_source(monkeypatch, tmp_path):
+    from app.core.config import settings
+    from app.services.live_engine import manager
+    monkeypatch.setattr(settings, "storage_previews", str(tmp_path))
+    monkeypatch.setattr(frames, "utc_now", lambda: STAMP)
+    monkeypatch.setattr(frames, "event_window", lambda *_a, **_kw: (None, False))
+    monkeypatch.setattr(manager, "has_camera_input", lambda _: True)
+    monkeypatch.setattr(frames, "run_ffmpeg", lambda *_a, **_kw: pytest.fail("Never duplicate an open source"))
+    camera = SimpleNamespace(id=1, default_live_stream="sub", rtsp_sub_url="rtsp://192.0.2.10/fixture",
+                             recording_policy={"mode": "scheduled"}, rtsp_transport="tcp")
+    assert not frames.capture(camera, STAMP, STAMP + timedelta(seconds=4), cold=True, received=STAMP)
+
+
+def test_ai_late_photo_updates_same_event_without_new_unread_revision(api, tmp_path, monkeypatch):
+    from app.services import recording_storage
+    from app.services.ai_event_history import ORIGIN
+
+    client, factory, _ = api
+    identifier = str(uuid.uuid4())
+    video = tmp_path / "ai-fallback.mkv"
+    _movie(video)
+    target = STAMP + timedelta(seconds=2.5)
+    received = STAMP + timedelta(seconds=6)
+    monkeypatch.setattr(frames, "utc_now", lambda: received)
+    monkeypatch.setattr(frames, "SessionLocal", factory)
+    segment_id = archive_segment(factory, start=STAMP.replace(tzinfo=None),
+                                 end=(STAMP+timedelta(seconds=8)).replace(tzinfo=None))
+    monkeypatch.setattr(recording_storage, "resolve_segment_file_path",
+                        lambda _db, segment, **_: video if segment.id == segment_id else None)
+    with factory() as db:
+        camera = db.get(Camera, 7)
+        camera.recording_policy = {"schema_version": 1, "revision": 3, "mode": "continuous", "source": "ai", "profile": "none"}
+        db.add(AuditEvent(id=identifier, category=events.CATEGORY, event_type="camera.person",
+                          created_at=received.replace(tzinfo=None), target_type="camera", target_id="7",
+                          severity="info", message_ru="", message_en="",
+                          event_metadata={"origin": ORIGIN, "ai_snapshot": False, "photo_pending": True}))
+        events.touch_attention(db, unread_delta=1, history_delta=1)
+        stage_archive_frame(db, camera_id=7, event_id=identifier, revision="3", occurred=target,
+                            received=received, segment_minutes=5, ai=True)
+        db.commit()
+        before = dict(events.attention_metadata(db))
+        job = db.query(AuditEvent).filter_by(event_type=ARCHIVE).one()
+        request = frames.archive_request(job)
+    frames._work(request)
+    response = client.get(f"/camera-events/{identifier}/snapshot")
+    assert response.status_code == 200
+    _green(response.content)
+    with factory() as db:
+        after = events.attention_metadata(db)
+        assert after["unread_count"] == before["unread_count"]
+        assert after["revision"] == before["revision"]
+        assert after["generation"] != before["generation"]
+        assert events.event_query(db).count() == 1
+        assert db.query(AuditEvent).filter_by(event_type=ARCHIVE).count() == 0
+
+
+def test_finalization_rearms_only_stills_covered_by_this_archive_file(history_database, monkeypatch, tmp_path):
+    from sqlalchemy.orm import Session
+    from recorder_core.archive_still_wake import rearm_stills
+
+    monkeypatch.setenv("AI_EVENT_ROOT", str(tmp_path))
+    now = frames.utc_now()
+    base = now - timedelta(seconds=40)
+    requests = [(7, base + timedelta(seconds=3)), (7, base + timedelta(seconds=30)), (8, base + timedelta(seconds=3))]
+    incoming = [str(uuid.uuid4()) for _ in requests]
+    with Session(history_database) as db:
+        for event_id, (cam, moment) in zip(incoming, requests):
+            stage_archive_frame(db, camera_id=cam, event_id=event_id, revision="rev",
+                                occurred=moment, received=now, segment_minutes=5)
+        db.commit()
+        with history_database.begin() as conn:
+            assert rearm_stills(conn, 7, base.replace(tzinfo=None), (base+timedelta(seconds=10)).replace(tzinfo=None))
+        jobs = {row.target_id: row for row in history._work_items(db).all()}
+        assert jobs[incoming[0]].created_at < now.replace(tzinfo=None) + timedelta(seconds=2)
+        assert all(jobs[event_id].created_at >= now.replace(tzinfo=None) + timedelta(seconds=4)
+                   for event_id in incoming[1:])
 
 
 @pytest.mark.parametrize("fast_capture", [False, True])

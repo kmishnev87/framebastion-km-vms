@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
-    android:minWidth="110dp" android:minHeight="40dp" android:targetCellWidth="2" android:targetCellHeight="1"
-    android:resizeMode="horizontal" android:updatePeriodMillis="0" android:widgetCategory="home_screen"
-    android:initialLayout="@layout/alert_widget_count_top_end" android:previewLayout="@layout/alert_widget_count_top_end"
-    android:description="@string/widget_count_description" android:configure="ru.kmvms.mobile.widget.AlertWidgetConfigureActivity" />
