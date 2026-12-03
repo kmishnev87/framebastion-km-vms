@@ -170,10 +170,7 @@
 }
 .recScheduleDays button[aria-pressed="true"] { color: var(--rec-blue); background: #e1edf8; border-color: #8aa9c7; font-weight: 600; }
 .recScheduleRemove { display: grid; place-items: center; align-self: flex-start; flex: 0 0 28px; }
-.recScheduleTimes label, .recScheduleAlerts label { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; }
-.recScheduleTimes input[type="time"] {
-  color: var(--rec-ink); padding: 3px; border: 1px solid var(--rec-line); border-radius: 5px; font: inherit; font-variant-numeric: tabular-nums;
-}
+.recScheduleTimes label, .recScheduleAlerts label, .recScheduleTimeField { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; }
 .recScheduleTimes small { color: var(--rec-muted); font-size: 11px; }
 .recScheduleForm input { accent-color: var(--rec-blue); }
 .recScheduleForm .recScheduleAdd { align-self: flex-start; width: auto; }
@@ -335,7 +332,7 @@
 .aiShapeActions button svg { width: 16px; height: 16px; }
 .aiShapeActions .compactActionIcon { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .aiRuleFields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); align-items: start; gap: 7px; }
-.aiRuleFields label, .aiPropertyField { display: grid; gap: 4px; min-width: 0; font-size: 12px; color: var(--rec-muted); }
+.aiRuleFields label, .aiPropertyField, .aiRuleFields .aiTimeField { display: grid; gap: 4px; min-width: 0; font-size: 12px; color: var(--rec-muted); }
 .aiRuleFields .aiRuleName { grid-column: 1/-1; }
 .aiRuleFields input { min-width: 0; }
 .aiObjectChips { display: flex; flex-wrap: wrap; gap: 5px; }

@@ -13,7 +13,7 @@ from app.core.version import APP_BUILD_VERSION, APP_VERSION
 from app.models.schema_version import SchemaMigrationHistory, SchemaVersionState
 
 
-CURRENT_SCHEMA_VERSION = 19
+CURRENT_SCHEMA_VERSION = 20
 CURRENT_BASELINE_ID = "chapter06_stage4_baseline"
 CURRENT_MIGRATION_ID = f"{CURRENT_BASELINE_ID}_schema_v{CURRENT_SCHEMA_VERSION}"
 CURRENT_STATE_ID = "current"
@@ -42,6 +42,7 @@ BASELINE_MODEL_TABLES = {
 }
 LEGACY_DB_ONLY_TABLES = {"recorder_runtime_status"}
 KNOWN_OPTIONAL_MODEL_TABLES = {
+    "archive_export_package_jobs",
     "archive_integrity_scans",
     "archive_integrity_findings",
     "archive_integrity_directory_work",

@@ -89,6 +89,9 @@ def read_only_update_preflight(
     """Resolve the exact target path without writing DB or control state."""
 
     context = load_initial_update_context(db)
+    if context.source_schema_version >= 20:
+        from app.services.archive_export_storage import verify_package_store
+        verify_package_store(db)
     history = validate_released_source_history(
         db,
         source_schema_version=context.source_schema_version,

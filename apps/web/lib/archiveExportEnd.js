@@ -1,4 +1,5 @@
-import { chronologyOffsetAt, parseCompactChronologyDate } from "./chronologyTime.js";
+import { chronologyOffsetAt } from "./chronologyTime.js";
+import { nearestPickerChoice, parsePickerField, pickerFieldText } from "./productDateTimePicker.js";
 
 const SECOND = 1000;
 const DAY = 86400 * SECOND;
@@ -42,36 +43,13 @@ export function availableArchiveEndDays(windows) {
   return [...dates].sort();
 }
 
-export function nearestArchiveEnd(windows, first, last, preferred) {
-  let best = null, distance = Infinity;
-  for (const window of windows) {
-    const lo = Math.max(first, window.first), hi = Math.min(last, window.last);
-    if (lo > hi) continue;
-    const wall = Math.min(hi, Math.max(lo, preferred));
-    const candidate = { wall, instant: wall - window.offset };
-    const diff = Math.abs(wall - preferred);
-    if (diff < distance || (diff === distance && candidate.instant < best?.instant)) {
-      distance = diff;
-      best = candidate;
-    }
-  }
-  return best;
-}
-
-export function archiveEndWallText(local) {
-  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2})(?::(\d{2}))?$/.exec(local || "");
-  return match ? `${match[3]}.${match[2]}.${match[1]} ${match[4]}:${match[5] || "00"}` : "";
-}
+export const nearestArchiveEnd = nearestPickerChoice;
+export const archiveEndWallText = local => pickerFieldText(local, "datetime");
 
 export function archiveEndManual(text, calendarDate, windows, max, toInstant) {
-  const raw = text.trim();
-  if (!raw) return { state: "empty" };
-  const parts = /^(\d{4}-\d{2}-\d{2}|\d{1,2}\.\d{1,2}\.(?:\d{2}|\d{4}))[T ](\d{1,2}):(\d{2})(?::(\d{2}))?$/i.exec(raw);
-  if (!parts || Number(parts[2]) > 23 || Number(parts[3]) > 59 || Number(parts[4] || 0) > 59)
-    return { state: "invalid" };
-  const date = parseCompactChronologyDate(parts[1], calendarDate || "");
-  if (!date) return { state: "invalid" };
-  const local = `${date}T${parts[2].padStart(2, "0")}:${parts[3]}:${parts[4] || "00"}`;
+  const local = parsePickerField(text, "datetime", calendarDate);
+  if (local === "") return { state: "empty" };
+  if (!local) return { state: "invalid" };
   const wall = Date.parse(`${local}Z`);
   const choice = nearestArchiveEnd(windows, wall, wall, wall);
   if (choice) return { state: "selected", instant: choice.instant };

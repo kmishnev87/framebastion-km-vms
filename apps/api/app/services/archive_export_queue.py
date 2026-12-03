@@ -1,4 +1,4 @@
-"""Durable FIFO on the existing export jobs table. Idle workers wait for a wake-up."""
+"""One durable FIFO across compatible clip and package stores."""
 import logging
 import threading
 import time
@@ -12,6 +12,7 @@ from app.models.recording import ArchiveExportJob
 from app.models.user import User
 from app.services import archive_exports as exports
 from app.services.archive_export_packages import package_manifest_path, package_output_path, reset_package_items
+from app.services.archive_export_storage import export_job_index, export_job_model, get_export_job
 
 log = logging.getLogger(__name__)
 PENDING = (exports.EXPORT_STATUS_SCHEDULED, exports.EXPORT_STATUS_RENDERING, exports.EXPORT_STATUS_CANCELLING)
@@ -23,8 +24,9 @@ _worker = None
 
 
 class RenderControl:
-    def __init__(self, job_id, session_factory=SessionLocal, stopping=_stop):
+    def __init__(self, job_id, session_factory=SessionLocal, stopping=_stop, *, model=ArchiveExportJob):
         self.job_id, self.session_factory, self.stopping = job_id, session_factory, stopping
+        self.model = model
         self.next_check, self.persisted, self.target = 0.0, 0, 0
 
     def check(self, percent=None):
@@ -37,12 +39,12 @@ class RenderControl:
             return
         self.next_check = now + 1
         with self.session_factory() as db:
-            state = db.query(ArchiveExportJob.status).filter_by(id=self.job_id).scalar()
+            state = db.query(self.model.status).filter_by(id=self.job_id).scalar()
             if state != exports.EXPORT_STATUS_RENDERING:
                 raise RuntimeError("export_cancelled" if state == exports.EXPORT_STATUS_CANCELLING else "export_interrupted")
             if self.target > self.persisted:
-                db.query(ArchiveExportJob).filter_by(id=self.job_id, status=exports.EXPORT_STATUS_RENDERING).update(
-                    {ArchiveExportJob.progress_percent: self.target}, synchronize_session=False)
+                db.query(self.model).filter_by(id=self.job_id, status=exports.EXPORT_STATUS_RENDERING).update(
+                    {self.model.progress_percent: self.target}, synchronize_session=False)
                 db.commit()
                 self.persisted = self.target
 
@@ -54,7 +56,7 @@ def wake_export_worker():
 def change_export_queue(db, job_id, actor, *, retry):
     if retry and db.get_bind().dialect.name == "postgresql":
         db.execute(text("SELECT pg_advisory_xact_lock(:namespace, :actor)"), {"namespace": 814218, "actor": actor.id})
-    job = db.query(ArchiveExportJob).filter_by(id=job_id, actor_user_id=actor.id).with_for_update().one_or_none()
+    job = get_export_job(db, job_id, actor_id=actor.id, lock=True)
     if job is None:
         raise HTTPException(404, "Export job not found")
     if retry:
@@ -84,15 +86,16 @@ def change_export_queue(db, job_id, actor, *, retry):
 
 
 def recover_interrupted(db):
-    for (job_id,) in db.query(ArchiveExportJob.id).filter(
-        ArchiveExportJob.status.in_((exports.EXPORT_STATUS_RENDERING, exports.EXPORT_STATUS_CANCELLING))
+    index = export_job_index("id", "status")
+    for store, job_id in db.query(index.store, index.id).filter(
+        index.status.in_((exports.EXPORT_STATUS_RENDERING, exports.EXPORT_STATUS_CANCELLING))
     ).all():
         lock = exports._generation_lock(job_id)
         if not lock.acquire(blocking=False):
             continue
         try:
             with exports._generation_database_lease(db, job_id):
-                job = db.query(ArchiveExportJob).filter_by(id=job_id).populate_existing().with_for_update().one_or_none()
+                job = db.query(export_job_model(store)).filter_by(id=job_id).populate_existing().with_for_update().one_or_none()
                 if job is None or job.status not in (exports.EXPORT_STATUS_RENDERING, exports.EXPORT_STATUS_CANCELLING):
                     db.rollback()
                     continue
@@ -121,30 +124,31 @@ def recover_interrupted(db):
 
 
 def _process_next(db, session_factory=SessionLocal, stopping=_stop):
-    entry = db.query(ArchiveExportJob.id, ArchiveExportJob.actor_user_id).filter_by(
-        status=exports.EXPORT_STATUS_SCHEDULED).order_by(ArchiveExportJob.updated_at, ArchiveExportJob.created_at,
-                                                       ArchiveExportJob.id).first()
+    index = export_job_index("id", "actor_user_id", "status", "updated_at", "created_at")
+    entry = db.query(index.store, index.id, index.actor_user_id).filter(
+        index.status == exports.EXPORT_STATUS_SCHEDULED).order_by(index.updated_at, index.created_at, index.id).first()
     if entry is None:
         return False
-    job_id, actor_id = entry
+    store, job_id, actor_id = entry
+    model = export_job_model(store)
     actor = db.get(User, actor_id) if actor_id else None
     if actor is None or not actor.is_active or not user_has_permission(actor.role, PERMISSION_EXPORT_RECORDINGS):
         code = "export_permission_revoked"
-        db.query(ArchiveExportJob).filter_by(id=job_id, status=exports.EXPORT_STATUS_SCHEDULED).update({
-            ArchiveExportJob.status: exports.EXPORT_STATUS_FAILED, ArchiveExportJob.error_code: code,
-            ArchiveExportJob.sanitized_error_message: exports._safe_public_message(code),
+        db.query(model).filter_by(id=job_id, status=exports.EXPORT_STATUS_SCHEDULED).update({
+            model.status: exports.EXPORT_STATUS_FAILED, model.error_code: code,
+            model.sanitized_error_message: exports._safe_public_message(code),
         }, synchronize_session=False)
         db.commit()
         return True
     try:
         exports.generate_archive_export_job(db, export_id=job_id, actor=actor,
-                                            monitor=RenderControl(job_id, session_factory, stopping))
+                                            monitor=RenderControl(job_id, session_factory, stopping, model=model))
     except HTTPException as error:
         if error.status_code != 409:
             raise
         db.rollback()
         # A concurrent legacy request or cancellation won admission.
-        if db.query(ArchiveExportJob.status).filter_by(id=job_id).scalar() == exports.EXPORT_STATUS_SCHEDULED:
+        if db.query(model.status).filter_by(id=job_id).scalar() == exports.EXPORT_STATUS_SCHEDULED:
             db.rollback()
             stopping.wait(.5)
     return True

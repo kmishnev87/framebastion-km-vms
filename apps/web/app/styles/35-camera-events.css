@@ -18,7 +18,7 @@
 .cameraEventsFilterActions .cameraEventsCheck { white-space: nowrap; height: 36px; min-height: 36px; line-height: 16px; }
 .cameraEventsFilterActions .cameraEventsCheck > span { display: block; line-height: 16px; }
 .cameraEventsFilters label, .cameraEventsDetectorChooser > label { min-width: 0; display: grid; gap: 5px; color: #64748b; font-size: 12px; }
-.cameraEventsFilters select, .cameraEventsAiFilters select, .cameraEventsDetectorChooser select, .cameraEventsSchedule input[type="time"] { width: 100%; min-width: 0; height: 36px; border: 1px solid #cbd7e4; border-radius: 7px; padding: 6px 8px; font: inherit; font-size: 13px; background: #fff; color: #172238; }
+.cameraEventsFilters select, .cameraEventsAiFilters select, .cameraEventsDetectorChooser select { width: 100%; min-width: 0; height: 36px; border: 1px solid #cbd7e4; border-radius: 7px; padding: 6px 8px; font: inherit; font-size: 13px; background: #fff; color: #172238; }
 .cameraEventsFilters select:focus-visible, .cameraEventsAiFilters select:focus-visible { outline: 2px solid #456f94; outline-offset: 2px; }
 .cameraEventsCheck { display: inline-flex !important; align-items: center; gap: 8px; font-size: 13px; color: #334155; min-height: 34px; }
 .cameraEventsCheck input[type="checkbox"], .cameraEventsRow > input[type="checkbox"], .cameraEventsSelection > input[type="checkbox"] { display: block; margin: 0; padding: 0; width: 16px; height: 16px; min-width: 16px; min-height: 16px; flex: 0 0 16px; accent-color: #456f94; justify-self: center; }
@@ -89,23 +89,25 @@
 .cameraEventsPreferenceIntro { display: grid; grid-template-columns: 160px minmax(0, 1fr); align-items: center; gap: 16px; }
 .cameraEventsPreferenceIntro p { margin: 0; max-width: none; color: #526377; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
 .cameraEventsSchedule { display: flex; align-items: center; justify-content: flex-start; flex-wrap: wrap; gap: 8px 14px; padding-top: 10px; border-top: 1px solid #dce5ee; }
-.cameraEventsTimeRange { display: inline-flex; align-items: center; gap: 6px; }
+.cameraEventsTimeRange { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 6px; }
 .cameraEventsTimeRange.isPlaceholder { visibility: hidden; }
 .cameraEventsTimeRange > label { display: inline-flex; align-items: center; gap: 6px; color: #64748b; font-size: 13px; }
-.cameraEventsTimeRange input[type="time"], .cameraEventsTimeInput { width: 62px; min-width: 0; height: 30px; border: 1px solid #cbd7e4; border-radius: 7px; padding: 3px 4px; background: #fff; color: #172238; font: inherit; font-size: 13px; font-variant-numeric: tabular-nums; text-align: center; }
-.cameraEventsTimeInput:disabled { background: #f4f7fa; color: #8190a2; }
-.cameraEventsTimeInput::-webkit-calendar-picker-indicator { display: none; }
-.cameraEventsTimeInput::-webkit-datetime-edit { padding: 0; }
+.cameraEventsTimeCaption { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.cameraEventsTimeCaption > span { color: #526377; font-size: 11px; line-height: 18px; }
 .cameraEventsTimeSeparator { color: #a0aebe; text-align: center; font-size: 12px; font-weight: 400; line-height: 1; }
 .cameraEventsScheduleMode { width: auto; max-width: 220px; min-width: 0; height: 32px; border: 1px solid #cbd7e4; border-radius: 7px; padding: 4px 6px; background: #fff; color: #334155; font: inherit; font-size: 13px; }
-.cameraEventsCameraPreferences { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 20px; align-items: start; }
+.cameraEventsCameraPreferences { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 20px; align-items: start; --product-clock-width: 62px; }
 .cameraEventsCameraPreferenceGroup { min-width: 0; }
 .cameraEventsCameraPreference, .cameraEventsCameraPreferenceHead { min-width: 0; display: grid; align-items: center; gap: 4px; padding: 4px 0; }
-.hasSchedules .cameraEventsCameraPreference, .cameraEventsCameraPreferenceHead { grid-template-columns: minmax(0, 1fr) 62px 8px 62px; }
+.hasSchedules :is(.cameraEventsCameraPreference, .cameraEventsCameraPreferenceHead) {
+  grid-template-columns: minmax(0, 1fr) var(--product-clock-width) 8px var(--product-clock-width);
+}
+.cameraEventsCameraPreference .cameraEventsTimeField[data-minute-field] { --picker-trigger-size: 16px; --picker-trigger-inset: 2px; }
+.cameraEventsCameraPreference .cameraEventsTimeField[data-minute-field] > input { padding-inline-start: 5px; }
+.cameraEventsCameraPreferences:not(.hasSchedules) .cameraEventsCameraPreferenceHead > span { display: none; }
 .cameraEventsCameraPreferenceHead { min-height: 27px; line-height: 20px; color: #64748b; font-size: 12px; border-bottom: 1px solid #e8eef4; padding: 0 0 6px; }
 .cameraEventsCameraPreferenceHead > strong { color: #172238; font-size: 13px; font-weight: 600; }
-.cameraEventsCameraPreferences:not(.hasSchedules) .cameraEventsCameraPreferenceHead > span { visibility: hidden; }
-.cameraEventsCameraPreferenceHead > span:not(:first-child) { text-align: center; }
+.cameraEventsCameraPreferenceHead > span:not(:first-child) { text-align: center; font-size: 11px; }
 .cameraEventsPreferences .cameraEventsCameraPreference .cameraEventsCheck span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cameraEventsCameraPreference:has(input:focus-visible) { border-radius: 3px; }
 .cameraEventsReceiving { min-height: 0; flex: 1; display: flex; flex-direction: column; padding: 16px 20px; gap: 12px; }
@@ -184,6 +186,7 @@
   .cameraEventsChoices { grid-template-columns: minmax(0, 1fr); }
   .cameraEventsSchedule > .cameraEventsCheck { flex-basis: 100%; justify-content: flex-start; }
   .cameraEventsCameraPreferences { grid-template-columns: minmax(0, 1fr); }
+  .cameraEventsPreferences .hasSchedules .cameraEventsCheck span { white-space: normal; overflow-wrap: anywhere; }
   .cameraEventsReceiving { padding: 14px; }
   .cameraEventsReceivingRow { grid-template-columns: minmax(0, 1fr) 80px; gap: 10px; }
 }
@@ -227,9 +230,10 @@ body:has(.chronologyTile.fullscreen) .eventWorkspaceFeed[data-event-feed="chrono
 .eventFeedHeaderButtons .eventFeedIconButton, .eventFeedPopupActions .eventFeedIconButton { width: 32px; height: 32px; padding: 6px; }
 .eventFeedPopover { position: absolute; z-index: 2; top: 56px; right: 9px; left: 9px; display: grid; gap: 8px;
   padding: 12px; background: #fff; border: 1px solid #dce5ee; border-radius: 8px; box-shadow: 0 7px 24px #10233829; }
-.eventFeedPopover label { display: grid; gap: 4px; color: #526377; font-size: 12px; }
+.eventFeedPopover label, .eventFeedDateFilter { display: grid; gap: 4px; color: #526377; font-size: 12px; }
 .eventFeedPopover input, .eventFeedPopover select { box-sizing: border-box; width: 100%; height: 34px; min-width: 0;
   border: 1px solid #cbd7e4; border-radius: 6px; padding: 5px 8px; color: #172238; background: #fff; font: inherit; font-size: 13px; }
+.eventFeedDateFilter .productDateTimeField > input { min-height: 34px; }
 .eventFeedPopover[data-event-filter-menu="camera"] { max-height: calc(100% - 64px); overflow: auto; overscroll-behavior: contain; padding: 4px; }
 .eventFeedCameraChoices .archiveCameraOption[aria-pressed="true"] { background: #eaf3fb; color: #244d75; }
 .eventFeedPopupActions { display: flex; justify-content: flex-end; gap: 6px; }

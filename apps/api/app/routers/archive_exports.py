@@ -13,7 +13,6 @@ from starlette.datastructures import MutableHeaders
 
 from app.core.permissions import PERMISSION_EXPORT_RECORDINGS
 from app.db.session import get_db
-from app.models.recording import ArchiveExportJob
 from app.models.user import User
 from app.routers.deps import require_permission
 from app.services.timezone_contract import timezone_context
@@ -37,6 +36,7 @@ from app.services.archive_exports import (
     preview_archive_export, public_export_status,
 )
 from app.services import archive_export_queue as queue
+from app.services.archive_export_storage import export_job_index, get_export_job
 from app.services.archive_export_packages import MAX_PACKAGE_CAMERAS, create_export_package, preview_export_package
 from app.services.media_tokens import create_media_token, media_token_response, validate_media_token
 
@@ -190,9 +190,9 @@ def export_activity(ids: str = Query(max_length=1184), db: Session = Depends(get
         requested = {str(UUID(value)) for value in ids.split(",")}
     except ValueError:
         raise HTTPException(422, "Invalid export identifiers") from None
-    rows = db.query(ArchiveExportJob.id, ArchiveExportJob.status, ArchiveExportJob.progress_percent,
-                    ArchiveExportJob.internal_manifest_path, ArchiveExportJob.package_items.is_not(None)).filter(ArchiveExportJob.id.in_(requested),
-                    ArchiveExportJob.actor_user_id == current_user.id).all()
+    index = export_job_index("id", "status", "progress_percent", "internal_manifest_path", "package_items", "actor_user_id")
+    rows = db.query(index.id, index.status, index.progress_percent, index.internal_manifest_path,
+                    index.package_items.is_not(None)).filter(index.id.in_(requested), index.actor_user_id == current_user.id).all()
     return {"items": [{"id": job_id, "status": public_export_status(status), "progress_percent": progress,
                        "download_ready": status == "done" and bool(manifest), "is_package": is_package}
                       for job_id, status, progress, manifest, is_package in rows]}
@@ -249,20 +249,21 @@ def list_exports(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission(PERMISSION_EXPORT_RECORDINGS)),
 ):
-    query = db.query(ArchiveExportJob)
+    index = export_job_index()
+    query = db.query(*index)
     if not include_packages:
-        query = query.filter(ArchiveExportJob.package_items.is_(None))
+        query = query.filter(index.package_items.is_(None))
     if saved_only:
-        query = query.filter(ArchiveExportJob.status.in_(("done", "queued", "scheduled", "running", "rendering",
+        query = query.filter(index.status.in_(("done", "queued", "scheduled", "running", "rendering",
                                                         "cancelling", "cancelled", "failed", "interrupted")))
     if status:
         normalized = status.strip().lower()
         if normalized not in EXPORT_STATUSES:
             raise HTTPException(status_code=422, detail="Invalid export status")
         choices = {"queued": ("queued", "scheduled"), "running": ("running", "rendering")}.get(normalized, (normalized,))
-        query = query.filter(ArchiveExportJob.status.in_(choices))
+        query = query.filter(index.status.in_(choices))
     total = query.count()
-    jobs = query.order_by(ArchiveExportJob.created_at.desc(), ArchiveExportJob.id.asc()).offset(offset).limit(limit).all()
+    jobs = query.order_by(index.created_at.desc(), index.id.asc()).offset(offset).limit(limit).all()
     ctx = timezone_context(db)
     return {"items": [_job_response(job, current_user, ctx) for job in jobs], "total": total,
             "offset": offset, "limit": limit, "has_more": offset + len(jobs) < total}
@@ -304,7 +305,7 @@ def get_export(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission(PERMISSION_EXPORT_RECORDINGS)),
 ):
-    job = db.get(ArchiveExportJob, export_id)
+    job = get_export_job(db, export_id)
     if not job:
         raise HTTPException(status_code=404, detail="Export job not found")
     return {**_job_response(job, current_user, timezone_context(db)), "can_resume": job.status == "running" and not archive_export_generation_active(db, job.id)}
@@ -390,7 +391,7 @@ def issue_export_download_token(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission(PERMISSION_EXPORT_RECORDINGS)),
 ):
-    job = db.get(ArchiveExportJob, export_id)
+    job = get_export_job(db, export_id)
     if not job:
         raise HTTPException(status_code=404, detail="Export job not found")
     metadata = serialize_archive_export_job(job, ctx=timezone_context(db))
@@ -412,7 +413,7 @@ def download_export_file(
     media_token: str | None = Query(default=None),
     db: Session = Depends(get_db),
 ):
-    job = db.get(ArchiveExportJob, export_id)
+    job = get_export_job(db, export_id)
     if not job:
         raise HTTPException(status_code=404, detail="Export job not found")
     actor = validate_media_token(

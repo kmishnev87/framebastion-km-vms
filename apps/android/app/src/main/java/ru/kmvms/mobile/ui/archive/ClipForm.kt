@@ -1,11 +1,9 @@
 package ru.kmvms.mobile.ui.archive
 
-import android.app.DatePickerDialog
 import android.text.format.Formatter
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
@@ -20,13 +18,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.testTagsAsResourceId
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
 import ru.kmvms.mobile.R
+import ru.kmvms.mobile.ui.DateTimePickerMode
+import ru.kmvms.mobile.ui.ProductDateTimeDialog
 import ru.kmvms.mobile.archive.ArchiveCamera
 import ru.kmvms.mobile.archive.ClipLimits
 import ru.kmvms.mobile.archive.ClipPlan
@@ -276,56 +273,18 @@ internal fun clipInstant(value: LocalDateTime, zone: ZoneId): OffsetDateTime? =
     }
 }
 
-@Composable private fun ClipMoment(label: Int, value: LocalDateTime, displayValue: Boolean = true, minDay: LocalDate? = null,
-    maxDay: LocalDate? = null, timeHint: String? = null, accept: (LocalDateTime) -> Boolean, update: (LocalDateTime) -> Unit) {
-    val context=LocalContext.current
-    val prefix=if(label==R.string.from_time)"clip-start" else "clip-end"
-    var editTime by remember { mutableStateOf(false) }
-    var invalid by remember(value) { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-        OutlinedButton(onClick={
-            val device = ZoneId.systemDefault()
-            val day = value.toLocalDate().let { if (minDay != null && it < minDay) minDay else if (maxDay != null && it > maxDay) maxDay else it }
-            DatePickerDialog(context,{_,year,month,date->
-                val next = LocalDate.of(year,month+1,date).atTime(value.toLocalTime())
-                invalid = !accept(next)
-                if (!invalid) update(next)
-            },day.year,day.monthValue-1,day.dayOfMonth).apply {
-                minDay?.let { datePicker.minDate = it.atStartOfDay(device).toInstant().toEpochMilli() }
-                maxDay?.let { datePicker.maxDate = it.atStartOfDay(device).toInstant().toEpochMilli() }
-            }.show()
-        },modifier=Modifier.weight(1.5f).testTag("$prefix-date")) {
-            Text(stringResource(label)+"  "+if(displayValue)value.toLocalDate().format(DateTimeFormatter.ofPattern("dd.MM.yyyy")) else "—")
-        }
-        OutlinedButton(onClick={editTime=true},modifier=Modifier.weight(1f).testTag("$prefix-time")) {
-            Text(if(displayValue)value.toLocalTime().format(DateTimeFormatter.ofPattern("HH:mm:ss")) else "—")
+@Composable private fun ClipMoment(label: Int, value: LocalDateTime, displayValue: Boolean = true,
+    minDay: LocalDate? = null, maxDay: LocalDate? = null, timeHint: String? = null, accept: (LocalDateTime) -> Boolean, update: (LocalDateTime) -> Unit) {
+    val prefix = if (label == R.string.from_time) "clip-start" else "clip-end"
+    var edit by rememberSaveable { mutableStateOf(false) }
+    OutlinedButton(onClick = { edit = true }, modifier = Modifier.fillMaxWidth().testTag(prefix + "-time")) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(label), modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(if (displayValue) value.format(DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm:ss")) else "—", maxLines = 1)
         }
     }
-    if(invalid)Text(stringResource(R.string.clip_invalid_time),color=MaterialTheme.colorScheme.error,style=MaterialTheme.typography.labelSmall)
-    if(editTime) ClipTimeDialog(prefix,value.toLocalTime(),{editTime=false}, { accept(value.toLocalDate().atTime(it)) }, hint=timeHint) { time ->
-        update(value.toLocalDate().atTime(time));editTime=false;invalid=false
+    if (edit) ProductDateTimeDialog(DateTimePickerMode.DateTime, value, prefix, dismiss = { edit = false },
+        minDay = minDay, maxDay = maxDay, hint = timeHint, accept = accept) {
+        update(it); edit = false
     }
-}
-
-/** Clips need second precision: a minute-only picker cannot select a short recording. */
-@Composable internal fun ClipTimeDialog(prefix: String, initial: LocalTime, dismiss: () -> Unit,
-    accept: (LocalTime) -> Boolean = { true }, hint: String? = null, choose: (LocalTime) -> Unit) {
-    var hour by remember { mutableStateOf("%02d".format(initial.hour)) }
-    var minute by remember { mutableStateOf("%02d".format(initial.minute)) }
-    var second by remember { mutableStateOf("%02d".format(initial.second)) }
-    val parsed=try { LocalTime.of(hour.toInt(),minute.toInt(),second.toInt()) } catch(_:Exception) { null }
-    AlertDialog(onDismissRequest=dismiss,modifier=Modifier.semantics{testTagsAsResourceId=true},title={Text(stringResource(R.string.choose_time))},text={
-        Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
-          if(hint!=null) Text(hint,style=MaterialTheme.typography.labelMedium)
-          Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-            listOf(Triple(R.string.hours,hour,{v:String->hour=v}),Triple(R.string.minutes,minute,{v:String->minute=v}),Triple(R.string.seconds,second,{v:String->second=v})).forEachIndexed { index,field ->
-                OutlinedTextField(field.second,{new->if(new.length<=2&&new.all{it.isDigit()})field.third(new)},
-                    label={Text(stringResource(field.first))},singleLine=true,
-                    keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),
-                    modifier=Modifier.weight(1f).testTag("$prefix-"+listOf("hour","minute","second")[index]))
-            }
-          }
-        }
-    },confirmButton={TextButton(onClick={parsed?.takeIf(accept)?.let(choose)},enabled=parsed!=null&&accept(parsed),modifier=Modifier.testTag("$prefix-time-confirm")){Text(stringResource(R.string.apply))}},
-        dismissButton={TextButton(onClick=dismiss){Text(stringResource(R.string.cancel))}})
 }

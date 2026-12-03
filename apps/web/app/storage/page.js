@@ -23,6 +23,7 @@ import {
 import { apiFetch, canAccessPath, forbiddenMessage } from "../../lib/api";
 import { useCurrentUser } from "../../lib/currentUser";
 import { useI18n, useLocaleText } from "../../lib/i18n";
+import { storageCameraPage } from "../../lib/storageCameraPages";
 import {
   boolLabel,
   activationProgressModel,
@@ -721,8 +722,12 @@ function StorageOperationsPageContent() {
     const groups = partitionArchiveCameras(cameraStorageRows(operations.per_camera_usage), row => row.camera_deleted);
     return [...groups.active, ...groups.archived];
   }, [operations.per_camera_usage]);
-  const [cameraRowLimit, setCameraRowLimit] = useState(12);
-  const visibleCameraRows = cameraRows.slice(0, cameraRowLimit);
+  const [cameraPage, setCameraPage] = useState(1);
+  const cameraTable = storageCameraPage(cameraRows, cameraPage);
+  const visibleCameraRows = cameraTable.items;
+  useEffect(() => {
+    if (cameraRows.length && cameraTable.page !== cameraPage) setCameraPage(cameraTable.page);
+  }, [cameraRows.length, cameraPage, cameraTable.page]);
   const autoFreeConfigured = settings?.auto_free_space_cleanup_enabled ?? policy.auto_free_space_cleanup_enabled ?? autoCleanup.enabled;
   const autoFreeEnabled = settings?.auto_free_space_cleanup_effective ?? policy.auto_free_space_cleanup_effective ?? autoCleanup.effective_enabled ?? null;
   const autoFreeTermsVersion = settings?.auto_free_space_terms_version || policy.terms_version || autoCleanup.terms_version || "";
@@ -1569,7 +1574,19 @@ function StorageOperationsPageContent() {
                 </Section>
               </div>
 
-              <Section title={copy.cameras} className="storageOpsSection-cameras storageOpsCompactCameras">
+              <Section title={copy.cameras} className="storageOpsSection-cameras storageOpsCompactCameras"
+                action={cameraTable.count > 1 ? <nav className="storageCameraPages" aria-label={t("storageCameraPager.label")}>
+                  <button type="button" onClick={() => setCameraPage(cameraTable.page - 1)} disabled={cameraTable.page === 1}
+                    aria-label={t("storageCameraPager.previous")}>‹</button>
+                  {cameraTable.numbers.map((number, index, list) => <Fragment key={number}>
+                    {index > 0 && number - list[index - 1] > 1 ? <span aria-hidden="true">…</span> : null}
+                    <button type="button" aria-label={t("storageCameraPager.page", { number })}
+                      aria-current={number === cameraTable.page ? "page" : undefined}
+                      onClick={() => setCameraPage(number)}>{number}</button>
+                  </Fragment>)}
+                  <button type="button" onClick={() => setCameraPage(cameraTable.page + 1)} disabled={cameraTable.page === cameraTable.count}
+                    aria-label={t("storageCameraPager.next")}>›</button>
+                </nav> : null}>
                 {cameraRows.length ? (
                   <>
                     <div className="storageOpsTableWrap storageOpsCameraTable">
@@ -1602,11 +1619,10 @@ function StorageOperationsPageContent() {
                         </tbody>
                       </table>
                     </div>
-                    {cameraRows.length > cameraRowLimit ? (
-                      <button type="button" className="button" onClick={() => setCameraRowLimit((value) => value + 12)}>
-                        {copy.integrityLoadMore} ({Math.min(cameraRowLimit, cameraRows.length)}/{cameraRows.length})
-                      </button>
-                    ) : null}
+                    {cameraTable.count > 1 ? <small className="storageCameraPageRange" role="status">
+                      {t(cameraTable.first === cameraTable.last ? "storageCameraPager.single" : "storageCameraPager.range",
+                        { first: cameraTable.first, last: cameraTable.last, total: cameraRows.length })}
+                    </small> : null}
                   </>
                 ) : <div className="storageOpsEmpty">{copy.noCameraOwned}</div>}
               </Section>

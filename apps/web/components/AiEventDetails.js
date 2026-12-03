@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { apiFetch, apiFetchBlob, captureAuthSession } from "../lib/api";
 import { eventLabelKey, eventObjectLabelKeys } from "../lib/cameraEvents";
 import { formatProductDateTime, productDateTimeInputValue, productInstantInputValue } from "../lib/timezone";
@@ -19,12 +19,20 @@ export default function EventDetails({ event, timezone, canReview, onClose, onCh
   const [changed, setChanged] = useState(null);
   const [error, setError] = useState("");
   const [draft, setDraft] = useState(null);
+  const clipOpen = Boolean(draft);
+  const clipTrigger = useRef(null), returnToClipTrigger = useRef(false);
   const controller = useArchiveExport();
   const path = `/camera-events/${encodeURIComponent(event.id)}`;
   const row = changed || evidence?.event || event;
   const hasPhoto = row.snapshot_available ?? Boolean(row.ai?.snapshot_available);
   const title = row.ai ? copy("details") : t("cameraEvents.cameraEventDetails");
   const state = evidence?.archive?.state;
+
+  useLayoutEffect(() => {
+    if (clipOpen || !returnToClipTrigger.current) return;
+    returnToClipTrigger.current = false;
+    clipTrigger.current?.focus({ preventScroll: true });
+  }, [clipOpen]);
 
   useEffect(() => {
     const request = new AbortController(), current = captureAuthSession();
@@ -67,12 +75,8 @@ export default function EventDetails({ event, timezone, canReview, onClose, onCh
       startTs: clip.start_ts, endTs: clip.end_ts });
   }
 
-  if (draft) return <ArchiveExportDialog draft={draft} onDraftChange={setDraft} source="event"
-    cameras={[{ id: row.camera_id, name: row.camera_name }]} controller={controller}
-    formatInput={value => /(?:Z|[+-]\d{2}:\d{2})$/.test(value) ? productInstantInputValue(value, timezone) : productDateTimeInputValue(value)}
-    onClose={() => setDraft(null)} productTimezone={timezone}/>;
-
-  return <OperationDialog dialog={{
+  return <>
+  <OperationDialog backgrounded={clipOpen} dialog={{
     id: "camera-event-evidence", title, tone: "neutral", className: "cameraAiEvidenceDialog", overlayClassName: "cameraEventsDetailOverlay",
     closeLabel: t("cameraEvents.close"), showFooterClose: false,
     content: <div className="cameraAiEvidence">
@@ -91,7 +95,7 @@ export default function EventDetails({ event, timezone, canReview, onClose, onCh
         <button className="button secondary small" type="button" disabled={busy || !row.camera_id} onClick={() => onOpen("live")}>{t("cameraEvents.watchNow")}</button>
         {state === "ready" ? <button className="button small" type="button" disabled={busy} onClick={() => onOpen("archive")}>{t("cameraEvents.watchEvent")}</button>
           : state !== "forbidden" && state !== "deleted" ? <button className="button secondary small" type="button" onClick={() => setRevision(value => value + 1)}>{copy("check")}</button> : null}
-        {evidence?.archive?.clip ? <button className="button secondary small" type="button" title={copy("clipHelp")} onClick={openClip}>{copy("saveClip")}</button> : null}
+        {evidence?.archive?.clip ? <button ref={clipTrigger} className="button secondary small" type="button" title={copy("clipHelp")} onClick={openClip}>{copy("saveClip")}</button> : null}
       </div>
       {row.ai && (canReview || row.ai.false_positive) ? <div className="cameraAiEvidenceReview">
         <span>{row.ai.false_positive ? copy("falsePositive") : copy("reviewHelp")}</span>
@@ -99,4 +103,9 @@ export default function EventDetails({ event, timezone, canReview, onClose, onCh
       </div> : null}
     </div>,
   }} onClose={onClose}/>;
+  {draft && <ArchiveExportDialog draft={draft} onDraftChange={setDraft} source="event"
+    cameras={[{ id: row.camera_id, name: row.camera_name }]} controller={controller}
+    formatInput={value => /(?:Z|[+-]\d{2}:\d{2})$/.test(value) ? productInstantInputValue(value, timezone) : productDateTimeInputValue(value)}
+    onClose={() => { returnToClipTrigger.current = true; setDraft(null); }} productTimezone={timezone}/>}
+  </>;
 }

@@ -1,6 +1,5 @@
 package ru.kmvms.mobile.ui.recording
 
-import android.app.TimePickerDialog
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
@@ -15,7 +14,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -28,6 +26,7 @@ import ru.kmvms.mobile.R
 import ru.kmvms.mobile.ui.Accent
 import ru.kmvms.mobile.ui.Muted
 import ru.kmvms.mobile.ui.Outline
+import ru.kmvms.mobile.ui.ProductTimeSelection
 import java.time.DayOfWeek
 import java.time.format.TextStyle
 import java.util.Locale
@@ -37,7 +36,6 @@ private fun timeText(value: Int) = String.format(Locale.ROOT, "%02d:%02d", value
 @Composable
 internal fun RecordingScheduleFields(schedule: RecordingScheduleDraft, showAlerts: Boolean, enabled: Boolean,
                                      change: (RecordingScheduleDraft) -> Unit) {
-    val context = LocalContext.current
     val locale = LocalConfiguration.current.locales[0]
     val bands = remember(schedule.windows) { (1..7).map(schedule::bands) }
     fun replace(index: Int, window: RecordingWindow) =
@@ -93,14 +91,14 @@ internal fun RecordingScheduleFields(schedule: RecordingScheduleDraft, showAlert
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 listOf(true, false).forEach { start ->
                     val value = if (start) item.start else item.end
-                    OutlinedButton(onClick = {
-                        TimePickerDialog(context, { _, hour, minute ->
-                            if (start) replace(index, item.copy(start = hour * 60 + minute))
-                            else replace(index, item.copy(end = hour * 60 + minute))
-                        }, value / 60, value % 60, true).show()
-                    }, enabled = enabled && !item.allDay, modifier = Modifier.weight(1f).testTag("recording-window-$index-${if(start) "start" else "end"}"),
-                        contentPadding = PaddingValues(horizontal = 4.dp)) {
-                        Text(stringResource(if (start) R.string.rec_schedule_start else R.string.rec_schedule_end) + " " + timeText(value))
+                    val tag = "recording-window-" + index + (if (start) "-start" else "-end")
+                    ProductTimeSelection(value, tag, change = { next ->
+                        if (start) replace(index, item.copy(start = next)) else replace(index, item.copy(end = next))
+                    }) { open ->
+                        OutlinedButton(onClick = open, enabled = enabled && !item.allDay, modifier = Modifier.weight(1f).testTag(tag),
+                            contentPadding = PaddingValues(horizontal = 4.dp)) {
+                            Text(stringResource(if (start) R.string.rec_schedule_start else R.string.rec_schedule_end) + " " + timeText(value))
+                        }
                     }
                 }
             }

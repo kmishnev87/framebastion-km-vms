@@ -52,8 +52,7 @@
   gap: 6px;
 }
 
-.chronologyShell.systemFullscreen .chronologyDateField,
-.chronologyShell.systemFullscreen .chronologyTimeInput,
+.chronologyShell.systemFullscreen .chronologyMomentField .chronologyMomentInput,
 .chronologyShell.systemFullscreen .chronologyPrimaryButton,
 .chronologyShell.systemFullscreen .chronologySecondaryButton,
 .chronologyShell.systemFullscreen .chronologyIconButton,
@@ -63,7 +62,9 @@
   color: #e2e8f0;
 }
 
-.chronologyShell.systemFullscreen .chronologyTimeInput { color-scheme: dark; }
+.chronologyShell.systemFullscreen .chronologyMomentField .productDateTimeTrigger { color: #b6c8df; }
+.chronologyShell.systemFullscreen .chronologyMomentField .productDateTimeTrigger:hover:not(:disabled),
+.chronologyShell.systemFullscreen .chronologyMomentField .productDateTimeTrigger[aria-expanded="true"] { color: #1d4ed8; }
 
 .chronologyShell.systemFullscreen .chronologyPrimaryButton,
 .chronologyShell.systemFullscreen .chronologySpeedButton.active {
@@ -72,7 +73,7 @@
   color: #1e40af;
 }
 
-.chronologyShell.systemFullscreen :is(.chronologyDateField, .chronologyTimeInput, .chronologyIconButton, .chronologySpeedButton) {
+.chronologyShell.systemFullscreen :is(.chronologyMomentField .chronologyMomentInput, .chronologyIconButton, .chronologySpeedButton) {
   height: 28px;
   min-height: 28px;
 }
@@ -549,69 +550,14 @@
   gap: 6px;
 }
 
-.chronologyDateField,
-.chronologyTimeInput {
-  height: 30px;
-  min-height: 30px;
-  border: 1px solid #cbd5e1;
-  border-radius: 8px;
-  background: #ffffff;
-  color: #0f172a;
-  padding: 0 4px;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
+.chronologyMomentField { flex: 0 0 151px; width: 151px; }
+.chronologyMomentField .chronologyMomentInput {
+  height: 30px; min-height: 30px; border: 1px solid #cbd5e1; border-radius: 8px; padding: 0 28px 0 7px;
+  background: #ffffff; color: #0f172a; font: inherit; font-size: 12px; font-variant-numeric: tabular-nums;
 }
-
-.chronologyDateField {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-}
-
-.chronologyDateInput {
-  inline-size: calc(7ch + 1px);
-  min-inline-size: 0;
-  padding: 0;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  font-variant-numeric: inherit;
-}
-
-.chronologyDateField:focus-within,
-.chronologyTimeInput:focus-visible {
-  outline: 2px solid #60a5fa;
-  outline-offset: 1px;
-}
-.chronologyDateInput[aria-invalid="true"] { color: #b91c1c; }
-.chronologyShell.systemFullscreen .chronologyDateInput[aria-invalid="true"] { color: #fca5a5; }
-
-.chronologyCalendarControl {
-  display: grid;
-  place-items: center;
-  position: relative;
-  width: 16px;
-  height: 100%;
-}
-.chronologyCalendarControl svg { width: 14px; height: 14px; }
-.chronologyCalendarInput {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  min-width: 0;
-  opacity: 0;
-  cursor: pointer;
-}
-.chronologyTimeInput { width: auto; }
-.chronologyTimeInput::-webkit-datetime-edit { padding: 0; }
-.chronologyTimeInput::-webkit-calendar-picker-indicator {
-  padding: 0;
-  margin-inline-start: 2px;
-  width: 13px;
-  height: 13px;
-}
+.chronologyMomentField .chronologyMomentInput[aria-invalid="true"] { border-color: #b91c1c; }
+.chronologyMomentField .chronologyMomentInput:focus-visible { outline: 2px solid #60a5fa; outline-offset: 1px; }
+.chronologyMomentField .productDateTimeTrigger { width: 22px; inset-inline-end: 3px; }
 
 .chronologyPrimaryButton,
 .chronologySecondaryButton,

@@ -9,6 +9,7 @@ import { useAuthSession } from "../lib/useAuthSession";
 import { useI18n } from "../lib/i18n";
 import EventWorkspacePhoto, { EventFeedButton } from "./EventWorkspacePhoto";
 import { OperationToast } from "./OperationFeedback";
+import ProductDateTimeField from "./ProductDateTimePicker";
 
 const EMPTY = { from:"", to:"", camera:"", kind:"", source:"" };
 const CLOSED = { next:null, through:null, timezone:"UTC" };
@@ -254,8 +255,14 @@ export default function EventWorkspaceFeed({
     </div>
     {menu && <div ref={popoverRef} className="eventFeedPopover" data-event-filter-menu={menu}>
       {menu === "date" ? <>
-        <label>{l.from}<input type="date" value={draft.from} onChange={e=>setDraft(v=>({...v,from:e.target.value}))}/></label>
-        <label>{l.to}<input type="date" value={draft.to} min={draft.from || undefined} onChange={e=>setDraft(v=>({...v,to:e.target.value}))}/></label>
+        <div className="eventFeedDateFilter"><span>{l.from}</span>
+          <ProductDateTimeField label={l.from} zone={windowInfo.timezone} value={draft.from} allowEmpty
+            portalRef={popoverRef} onChange={from => setDraft(value => ({ ...value, from }))}/>
+        </div>
+        <div className="eventFeedDateFilter"><span>{l.to}</span>
+          <ProductDateTimeField label={l.to} zone={windowInfo.timezone} value={draft.to} min={draft.from || undefined}
+            allowEmpty portalRef={popoverRef} onChange={to => setDraft(value => ({ ...value, to }))}/>
+        </div>
         {dateInvalid && <small role="alert">{l.invalid}</small>}
         <div className="eventFeedPopupActions">
           <EventFeedButton icon="reset" label={l.reset} onClick={()=>{

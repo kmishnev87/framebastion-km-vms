@@ -39,6 +39,7 @@ from app.models.camera import Camera
 from app.models.recording import ArchiveExportJob, RecordingSegment
 from app.models.user import User
 from app.services.audit_log import create_event, request_ip, request_user_agent
+from app.services.archive_export_storage import export_job_index, export_job_model, get_export_job, lock_export_request_id
 from app.services.archive_timing import indexed_segment_overlap, segment_end as _segment_end, segment_end_sql, segment_interval as _segment_interval
 from app.services.media_process import media_process
 from app.services.recording_storage import resolve_segment_file_path
@@ -840,11 +841,12 @@ def validate_export_range(start_ts: datetime, end_ts: datetime, *, ctx=None) -> 
 
 
 def assert_active_job_limit(db: Session, actor: User) -> None:
+    index = export_job_index("id", "actor_user_id", "status")
     active_count = (
-        db.query(ArchiveExportJob)
+        db.query(index.id)
         .filter(
-            ArchiveExportJob.actor_user_id == getattr(actor, "id", None),
-            ArchiveExportJob.status.in_((EXPORT_STATUS_QUEUED, EXPORT_STATUS_SCHEDULED,
+            index.actor_user_id == getattr(actor, "id", None),
+            index.status.in_((EXPORT_STATUS_QUEUED, EXPORT_STATUS_SCHEDULED,
                                          EXPORT_STATUS_RUNNING, EXPORT_STATUS_RENDERING, EXPORT_STATUS_CANCELLING)),
         )
         .count()
@@ -905,9 +907,11 @@ def create_archive_export_job(
         # Serialize submissions by this account, including duplicate HTTP retries.
         db.execute(text("SELECT pg_advisory_xact_lock(:namespace, :actor)"),
                    {"namespace": 814218, "actor": actor.id})
-    existing = db.get(ArchiveExportJob, job_id) if request_id else None
+    if request_id:
+        lock_export_request_id(db, job_id)
+    existing = get_export_job(db, job_id) if request_id else None
     if existing is not None:
-        if (existing.actor_user_id != actor.id or existing.camera_id != camera_id or existing.start_ts != start_dt
+        if (existing.package_items is not None or existing.actor_user_id != actor.id or existing.camera_id != camera_id or existing.start_ts != start_dt
                 or existing.end_ts != end_dt or existing.title != title_text or existing.reason != reason_text):
             raise _safe_error(409, "Export request identifier already used")
         return existing
@@ -1668,7 +1672,7 @@ def generate_archive_export_job(
         raise _safe_error(409, "Export job is already generating")
     with ExitStack() as leases:
         leases.callback(lock.release)
-        job = db.get(ArchiveExportJob, export_id)
+        job = get_export_job(db, export_id)
         if not _generation_required(job, resume_interrupted, monitor is not None):
             return job
 
@@ -1678,15 +1682,16 @@ def generate_archive_export_job(
         root = _export_root()
         leases.enter_context(_export_volume_write_lease(root))
         leases.enter_context(_generation_database_lease(db, export_id))
-        job = db.get(ArchiveExportJob, export_id)
+        job = get_export_job(db, export_id)
         if not _generation_required(job, resume_interrupted, monitor is not None):
             return job
         if monitor is not None:
             # Compare-and-set before expensive work. A queued cancel cannot
             # be undone by this process, even on a separate API connection.
-            claimed = db.query(ArchiveExportJob).filter(ArchiveExportJob.id == export_id,
-                ArchiveExportJob.status == EXPORT_STATUS_SCHEDULED).update({
-                    ArchiveExportJob.status: EXPORT_STATUS_RENDERING, ArchiveExportJob.updated_at: _utcnow_naive(),
+            model = type(job)
+            claimed = db.query(model).filter(model.id == export_id,
+                model.status == EXPORT_STATUS_SCHEDULED).update({
+                    model.status: EXPORT_STATUS_RENDERING, model.updated_at: _utcnow_naive(),
                 }, synchronize_session=False)
             db.commit()
             if not claimed:
@@ -2146,7 +2151,7 @@ def create_archive_export_manifest(db: Session, *, export_id: str, actor: User, 
 
 
 def _create_archive_export_manifest(db: Session, *, export_id: str, actor: User, request=None) -> dict[str, Any]:
-    job = db.get(ArchiveExportJob, export_id)
+    job = get_export_job(db, export_id)
     if not job:
         raise _safe_error(404, "Export job not found")
     if job.package_items is not None:
@@ -2215,7 +2220,7 @@ def _create_archive_export_manifest(db: Session, *, export_id: str, actor: User,
 
 
 def read_archive_export_manifest(db: Session, *, export_id: str) -> dict[str, Any]:
-    job = db.get(ArchiveExportJob, export_id)
+    job = get_export_job(db, export_id)
     if not job:
         raise _safe_error(404, "Export job not found")
     if job.package_items is not None:
@@ -2246,7 +2251,7 @@ def _read_manifest_for_validated_output(job: ArchiveExportJob, output: dict[str,
 def prepare_archive_export_download(
     db: Session, *, export_id: str, actor: User, request=None,
 ) -> tuple[VerifiedArchiveOutput, str, str]:
-    job = db.get(ArchiveExportJob, export_id)
+    job = get_export_job(db, export_id)
     if not job:
         raise _safe_error(404, "Export job not found")
     with _open_verified_output(job) as (verified, stack):
@@ -2296,7 +2301,7 @@ def prepare_archive_export_download(
 
 
 def prepare_archive_manifest_download(db: Session, *, export_id: str, actor: User, request=None) -> tuple[bytes, str]:
-    job = db.get(ArchiveExportJob, export_id)
+    job = get_export_job(db, export_id)
     if not job:
         raise _safe_error(404, "Export job not found")
     manifest = read_archive_export_manifest(db, export_id=export_id)
@@ -2325,23 +2330,24 @@ def cleanup_archive_export_artifacts(
 ) -> dict[str, Any]:
     now = _utcnow_naive()
     bounded_limit = max(1, min(int(limit or EXPORT_CLEANUP_MAX_JOBS), EXPORT_CLEANUP_MAX_JOBS))
+    index = export_job_index("id", "status", "expires_at", "updated_at", "internal_output_path", "internal_manifest_path")
     jobs = (
-        db.query(ArchiveExportJob)
+        db.query(index.store, index.id)
         .filter(
-            ArchiveExportJob.status != EXPORT_STATUS_DONE,
-            ArchiveExportJob.status.notin_((EXPORT_STATUS_DELETED, EXPORT_STATUS_SCHEDULED,
+            index.status != EXPORT_STATUS_DONE,
+            index.status.notin_((EXPORT_STATUS_DELETED, EXPORT_STATUS_SCHEDULED,
                                            EXPORT_STATUS_RENDERING, EXPORT_STATUS_CANCELLING)),
             or_(
-                ArchiveExportJob.status == EXPORT_STATUS_EXPIRED,
-                ArchiveExportJob.expires_at <= now,
+                index.status == EXPORT_STATUS_EXPIRED,
+                index.expires_at <= now,
             ),
             or_(
-                ArchiveExportJob.status != EXPORT_STATUS_EXPIRED,
-                ArchiveExportJob.internal_output_path.isnot(None),
-                ArchiveExportJob.internal_manifest_path.isnot(None),
+                index.status != EXPORT_STATUS_EXPIRED,
+                index.internal_output_path.isnot(None),
+                index.internal_manifest_path.isnot(None),
             ),
         )
-        .order_by(ArchiveExportJob.updated_at.asc(), ArchiveExportJob.expires_at.asc(), ArchiveExportJob.id.asc())
+        .order_by(index.updated_at.asc(), index.expires_at.asc(), index.id.asc())
         .limit(bounded_limit)
         .all()
     )
@@ -2358,7 +2364,20 @@ def cleanup_archive_export_artifacts(
         "temporary_directories_removed": 0,
     }
 
-    for job in jobs:
+    # Fetch concrete objects in bounded batches (not one query per job).
+    by_store = {}
+    for store, job_id in jobs:
+        by_store.setdefault(store, []).append(job_id)
+    concrete = {}
+    for store, ids in by_store.items():
+        model = export_job_model(store)
+        for job in db.query(model).filter(model.id.in_(ids)):
+            concrete[store, job.id] = job
+    for key in jobs:
+        job = concrete.get(tuple(key))
+        if job is None or job.status in (EXPORT_STATUS_DONE, EXPORT_STATUS_DELETED, EXPORT_STATUS_SCHEDULED,
+                                        EXPORT_STATUS_RENDERING, EXPORT_STATUS_CANCELLING):
+            continue
         if archive_export_generation_active(db, job.id):
             continue
         if job.status != EXPORT_STATUS_EXPIRED and job.expires_at and job.expires_at <= now:
@@ -2459,7 +2478,7 @@ def delete_archive_export_job(db: Session, *, export_id: str, actor: User, reque
         raise _safe_error(409, "Export job is already generating")
     try:
         with _generation_database_lease(db, export_id):
-            job = db.get(ArchiveExportJob, export_id)
+            job = get_export_job(db, export_id)
             if job is None or job.status == EXPORT_STATUS_DELETED:
                 return {"deleted": True, "already_deleted": True}
             paths = []

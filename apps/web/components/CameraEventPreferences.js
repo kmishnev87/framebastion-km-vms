@@ -2,12 +2,11 @@
 import { useI18n } from "../lib/i18n";
 import { minuteLabel, minuteValue } from "../lib/cameraEvents";
 import { toggleEventPreference, changeCameraNotificationTime, notificationCameraGroups } from "../lib/cameraEventPreferences";
+import ProductDateTimeField from "./ProductDateTimePicker";
 
 function TimeField({ value, disabled, label, onChange }) {
-  return <input className="cameraEventsTimeInput" type="time" aria-label={label} value={minuteLabel(value)} disabled={disabled}
-    onClick={event => { try { event.currentTarget.showPicker?.(); } catch {} }}
-    onKeyDown={event => { if (event.key === "Escape") event.stopPropagation(); }}
-    onChange={event => { if (event.target.value) onChange(minuteValue(event.target.value)); }}/>;
+  return <ProductDateTimeField mode="time" className="cameraEventsTimeField" inputClassName="cameraEventsTimeInput"
+    label={label} value={minuteLabel(value)} disabled={disabled} onChange={clock => onChange(minuteValue(clock))}/>;
 }
 
 export default function CameraEventPreferences({ preference, cameras, busy, onChange, onSave }) {
@@ -37,11 +36,11 @@ export default function CameraEventPreferences({ preference, cameras, busy, onCh
             <option value="all">{t("cameraEvents.scheduleAll")}</option><option value="per_camera">{t("cameraEvents.schedulePerCamera")}</option>
           </select>
           <div className={`cameraEventsTimeRange${individual ? " isPlaceholder" : ""}`} aria-hidden={individual}>
-            <label>{t("cameraEvents.from")}<TimeField value={preference.start_minute} disabled={busy} label={t("cameraEvents.from")}
-              onChange={value => patch({ hours_enabled: true, start_minute: value })}/></label>
+            <div className="cameraEventsTimeCaption"><span>{t("cameraEvents.from")}</span><TimeField value={preference.start_minute} disabled={busy} label={t("cameraEvents.from")}
+              onChange={value => patch({ hours_enabled: true, start_minute: value })}/></div>
             <span className="cameraEventsTimeSeparator" aria-hidden="true">–</span>
-            <label>{t("cameraEvents.to")}<TimeField value={preference.end_minute} disabled={busy} label={t("cameraEvents.to")}
-              onChange={value => patch({ hours_enabled: true, end_minute: value })}/></label>
+            <div className="cameraEventsTimeCaption"><span>{t("cameraEvents.to")}</span><TimeField value={preference.end_minute} disabled={busy} label={t("cameraEvents.to")}
+              onChange={value => patch({ hours_enabled: true, end_minute: value })}/></div>
           </div>
         </>
       </div>

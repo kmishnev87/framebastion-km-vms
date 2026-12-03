@@ -1,14 +1,14 @@
 {
   "schema_version": 1,
   "product": "KM VMS",
-  "version": "1.0.23",
-  "tag": "v1.0.23",
-  "title": "FrameBastion — KM VMS 1.0.23",
-  "summary": "Export a time range from several cameras as one ZIP, with a precise 24-hour limit and clearer timeline preview.",
+  "version": "1.0.24",
+  "tag": "v1.0.24",
+  "title": "FrameBastion — KM VMS 1.0.24",
+  "summary": "Restore built-in NAS upgrades from 1.0.22 and 1.0.23 and unify the web date and time controls.",
   "release_channel": "public-github",
   "source_kind": "github-release",
   "source_repo": "kmishnev87/framebastion-km-vms",
-  "source_ref": "v1.0.23",
+  "source_ref": "v1.0.24",
   "evidence_model": "semver_tag_resolves_to_commit",
   "commit_sha": null,
   "published_at": null,
@@ -17,54 +17,42 @@
   "requires_migration": false,
   "schema_update": {
     "mode": "managed",
-    "target_version": 19
+    "target_version": 20
   },
   "changelog": [
-    "Choose cameras in Web or Android Chronology. Preview available footage and download one ZIP with separate MKVs and a manifest. Cameras without footage are skipped.",
-    "Set a range up to 24 hours. The web calendar disables end times outside the permitted range. A later manual entry is set to the exact limit.",
-    "The web clip window uses the space below the timeline without shifting its controls. Selected camera tracks temporarily move to the top during preview.",
-    "Web Live and Chronology offer scrollable two- and three-column layouts. Chronology keeps the first five tracks visible and scrolls the remaining ones within the timeline.",
-    "Android 0.9.0 includes multi-camera export, saves the ZIP to Downloads, and limits the Chronology workspace to 16 cameras.",
-    "Web Live keeps PTZ controls in the tile header outside camera fullscreen. Android offers three layouts for the alerts widget.",
-    "The updater manages the database change. Existing recordings and saved clips remain; no separate manual backup or migration step is required."
+    "The built-in updater automatically backs up the database and preserves recordings, camera settings, and saved clips. No separate migration is required.",
+    "NAS updates keep rollback compatible with the installed version, including existing ZIP packages on 1.0.23.",
+    "Web date and time controls share one calendar. Chronology opens date and time together, and export end times respect the exact 24-hour limit.",
+    "Click a camera name to select just that camera and close the list; use the checkboxes to select several. Storage lists show 16 cameras per page."
   ],
   "title_i18n": {
-    "en": "FrameBastion — KM VMS 1.0.23",
-    "ru": "FrameBastion — KM VMS 1.0.23",
-    "zh-CN": "FrameBastion — KM VMS 1.0.23"
+    "en": "FrameBastion — KM VMS 1.0.24",
+    "ru": "FrameBastion — KM VMS 1.0.24",
+    "zh-CN": "FrameBastion — KM VMS 1.0.24"
   },
   "summary_i18n": {
-    "en": "Export a time range from several cameras as one ZIP, with a precise 24-hour limit and clearer timeline preview.",
-    "ru": "Экспортируйте записи с нескольких камер одним ZIP. На шкале виден выбранный диапазон, а в форме — точный предел в 24 часа.",
-    "zh-CN": "将多台摄像机在指定时段的录像导出为一个 ZIP，可预览时间范围，并查看准确的 24 小时上限。"
+    "en": "Restore built-in NAS upgrades from 1.0.22 and 1.0.23 and unify the web date and time controls.",
+    "ru": "Исправлено штатное обновление NAS с 1.0.22 и 1.0.23. Выбор даты и времени в веб-интерфейсе приведён к единому виду.",
+    "zh-CN": "恢复从 1.0.22 和 1.0.23 执行的 NAS 内置更新，并统一网页日期和时间控件。"
   },
   "changelog_i18n": {
     "en": [
-      "Choose cameras in Web or Android Chronology. Preview available footage and download one ZIP with separate MKVs and a manifest. Cameras without footage are skipped.",
-      "Set a range up to 24 hours. The web calendar disables end times outside the permitted range. A later manual entry is set to the exact limit.",
-      "The web clip window uses the space below the timeline without shifting its controls. Selected camera tracks temporarily move to the top during preview.",
-      "Web Live and Chronology offer scrollable two- and three-column layouts. Chronology keeps the first five tracks visible and scrolls the remaining ones within the timeline.",
-      "Android 0.9.0 includes multi-camera export, saves the ZIP to Downloads, and limits the Chronology workspace to 16 cameras.",
-      "Web Live keeps PTZ controls in the tile header outside camera fullscreen. Android offers three layouts for the alerts widget.",
-      "The updater manages the database change. Existing recordings and saved clips remain; no separate manual backup or migration step is required."
+      "The built-in updater automatically backs up the database and preserves recordings, camera settings, and saved clips. No separate migration is required.",
+      "NAS updates keep rollback compatible with the installed version, including existing ZIP packages on 1.0.23.",
+      "Web date and time controls share one calendar. Chronology opens date and time together, and export end times respect the exact 24-hour limit.",
+      "Click a camera name to select just that camera and close the list; use the checkboxes to select several. Storage lists show 16 cameras per page."
     ],
     "ru": [
-      "Выберите камеры в веб-Хронологии или APK. До запуска видно наличие записей. Скачивается один ZIP с отдельными MKV и паспортом; камеры без записей пропускаются.",
-      "Интервал не превышает 24 часов. В веб-календаре недоступны дни и время вне разрешённого диапазона. Слишком позднее окончание при ручном вводе заменяется точным максимумом.",
-      "Веб-окно экспорта использует свободную высоту под шкалой, не сдвигая кнопки. На предпросмотре выбранные дорожки временно поднимаются наверх.",
-      "В веб-«Онлайне» и «Хронологии» доступны прокручиваемые сетки из двух и трёх колонок. В Хронологии видно до пяти дорожек, остальные прокручиваются отдельно.",
-      "Android 0.9.0 поддерживает многокамерный экспорт, сохраняет ZIP в «Загрузки» и ограничивает рабочую область Хронологии шестнадцатью камерами.",
-      "В веб-«Онлайне» кнопка PTZ остаётся в шапке плитки вне полноэкранного режима камеры. В Android доступны три варианта виджета оповещений.",
-      "Обновление схемы выполнит штатный updater. Записи и готовые клипы сохраняются; отдельное ручное резервное копирование или миграция не нужны."
+      "Обновление само создаёт резервную копию базы. Архив, настройки камер и готовые клипы сохраняются. Ручная миграция не нужна.",
+      "Сохраняется возможность отката к прежней версии. Уже созданные в 1.0.23 ZIP-пакеты не теряются.",
+      "Единый календарь в вебе: в Хронологии дата и время выбираются вместе, а окончание клипа ограничено ровно 24 часами от начала.",
+      "Нажатие на имя выбирает одну камеру и закрывает список; галочки позволяют выбрать несколько. В хранилище выводится 16 камер на страницу."
     ],
     "zh-CN": [
-      "在网页和 Android 时间轴中选择多台工作区摄像机。预览可用录像并下载包含各个 MKV 文件和清单的 ZIP；无录像的摄像机会被跳过。",
-      "时段最长为 24 小时。网页日历会禁用超出范围的结束日期和时间。手动输入过晚的时间将设为准确上限。",
-      "网页片段窗口充分利用时间轴下方空间，控件保持固定。预览期间所选摄像机轨道会暂时移到顶部。",
-      "网页实时监控和时间轴支持可滚动的两列和三列布局。时间轴最多显示五条轨道，其余轨道可在内部滚动。",
-      "Android 0.9.0 支持多摄像机导出，把 ZIP 保存到下载目录，并限制时间轴工作区同时显示最多 16 台摄像机。",
-      "网页实时监控在非摄像机全屏模式下将 PTZ 控件留在图块标题栏。Android 提供三种告警小组件布局。",
-      "更新程序会自动更新数据库结构。已有录像和保存的片段都将保留，不需要手动备份或迁移。"
+      "内置更新程序自动备份数据库，保留录像、摄像机设置和已保存的片段，无需手动迁移。",
+      "更新后仍可回滚到原有版本；1.0.23 中已创建的 ZIP 导出包会保留。",
+      "网页使用统一日历；在时间轴中可同时选日期和时间，导出结束时间遵守精确的 24 小时上限。",
+      "单击摄像机名称可选中单台并关闭列表；使用复选框可多选。存储列表每页显示 16 台摄像机。"
     ]
   }
 }

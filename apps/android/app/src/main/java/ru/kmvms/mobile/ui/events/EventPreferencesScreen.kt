@@ -1,6 +1,5 @@
 package ru.kmvms.mobile.ui.events
 
-import android.app.TimePickerDialog
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -11,7 +10,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -19,6 +17,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ru.kmvms.mobile.R
+import ru.kmvms.mobile.ui.ProductTimeSelection
 import ru.kmvms.mobile.events.*
 import ru.kmvms.mobile.ui.Muted
 import ru.kmvms.mobile.ui.server.Panel
@@ -142,13 +141,13 @@ import ru.kmvms.mobile.data.NasApi
 }
 
 @Composable private fun EventTime(minutes: Int, label: String, enabled: Boolean, modifier: Modifier, tag: String, change: (Int) -> Unit) {
-    val context = LocalContext.current
-    // Compact visible bar; its row retains a 48 dp touch area for the native picker.
+    // Keep the compact field and its touch area independent of the dialog size.
     Box(modifier.height(48.dp), contentAlignment = Alignment.Center) {
-        OutlinedButton(onClick = { TimePickerDialog(context, { _, hour, minute -> change(hour * 60 + minute) }, minutes / 60, minutes % 60, true).show() },
-            enabled = enabled, modifier = Modifier.fillMaxWidth().height(32.dp).testTag(tag).semantics { contentDescription = label },
-            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) {
-            Text("%02d:%02d".format(minutes / 60, minutes % 60), style = MaterialTheme.typography.labelMedium, maxLines = 1)
+        ProductTimeSelection(minutes, tag, change) { open ->
+            OutlinedButton(onClick = open, enabled = enabled, modifier = Modifier.fillMaxWidth().height(32.dp).testTag(tag)
+                .semantics { contentDescription = label }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) {
+                Text("%02d:%02d".format(minutes / 60, minutes % 60), style = MaterialTheme.typography.labelMedium, maxLines = 1)
+            }
         }
     }
 }

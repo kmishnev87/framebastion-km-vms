@@ -24,6 +24,7 @@ import ArchiveTilePlayer from "../../components/ArchiveTilePlayer";
 import ChronologyTimeline from "../../components/ChronologyTimeline";
 import EventWorkspaceFeed, { EventFeedTrigger } from "../../components/EventWorkspaceFeed";
 import ArchiveExportDialog from "../../components/ArchiveExportDialog";
+import ProductDateTimeField from "../../components/ProductDateTimePicker";
 import useArchiveExport from "../../lib/useArchiveExport";
 import { archiveClipOpen } from "../../lib/archiveExportActivity";
 import { reconcilePlaybackMembership, timelineRangeFetchPlan, timelineRangeRetry, timelineRangeWindow, timelineRangeWindowCovers, timelineRangesNeedReload } from "../../lib/workspaceContinuity";
@@ -36,7 +37,6 @@ import {
   startChronologyCurrentRecordingDownload,
 } from "../../lib/archiveExports";
 import { chronologyClockFields, chronologyInputValue, chronologyInstant, chronologyPlayableBoundary,
-  compactChronologyDate, parseCompactChronologyDate,
   chronologyTimestampParam as formatProductTimestampParam } from "../../lib/chronologyTime";
 import { useI18n } from "../../lib/i18n";
 import {
@@ -175,12 +175,6 @@ function formatPlaybackDateTime(dt, timezone) {
   return formatPlaybackClock(chronologyClockFields(dt, timezone));
 }
 
-function showChronologyCalendar(event) {
-  const picker = event.currentTarget;
-  if (typeof picker.showPicker !== "function") return;
-  try { picker.showPicker(); event.preventDefault(); } catch (_) {}
-}
-
 async function resolveCalendarTimestamp(value) {
   const instant = chronologyInstant(value);
   if (Number.isFinite(instant.getTime())) return instant;
@@ -211,6 +205,7 @@ export default function ChronologyPage() {
   const formInstantRef = useRef(initialTs);
   const formEditRevisionRef = useRef(0);
   const [productTimezone, setProductTimezone] = useState("UTC");
+  const [formClockReady, setFormClockReady] = useState(false);
   const tilesRef = useRef([]);
   const isScrubbingRef = useRef(false);
   const rangesRequestIdRef = useRef(0);
@@ -286,8 +281,7 @@ export default function ChronologyPage() {
   const playRequested = Boolean(isPlaying || playPending);
   const playButtonState = playPending ? "isWaiting" : isPlaying ? "isPlaying" : "";
   const [date, setDate] = useState(initialForm.date);
-  const [dateDraft, setDateDraft] = useState(null);
-  const invalidDate = dateDraft !== null && !parseCompactChronologyDate(dateDraft, date);
+  const [invalidDate, setInvalidDate] = useState(false);
   const [time, setTime] = useState(initialForm.time);
   const [zoomKey, setZoomKey] = useState("24h");
   const [fullscreenZoomKey, setFullscreenZoomKey] = useState("15m");
@@ -427,6 +421,7 @@ export default function ChronologyPage() {
     function initialize(timezone) {
       if (cancelled) return;
       setProductTimezone(timezone || "UTC");
+      setFormClockReady(true);
       if (currentTsRef.current === initialTs) {
         const now = getNow();
         currentTsRef.current = now;
@@ -690,17 +685,16 @@ export default function ChronologyPage() {
     const next = chronologyClockFields(nextDate, productTimezone);
     formInstantRef.current = nextDate;
     setDate(next.date);
-    setDateDraft(null);
+    setInvalidDate(false);
     setTime(next.time);
   }
 
-  function editFindDate(value, calendar = false) {
-    const parsed = parseCompactChronologyDate(value, date);
-    if (calendar && !parsed) return;
+  function editFindMoment(value) {
     formInstantRef.current = null;
     formEditRevisionRef.current += 1;
-    setDateDraft(calendar ? null : value);
-    if (parsed) setDate(parsed);
+    const [day, clock] = value.split("T");
+    setDate(day);
+    setTime(clock);
   }
 
   function commitCurrentTimestamp(nextDate) {
@@ -1141,8 +1135,9 @@ export default function ChronologyPage() {
   }, [resizeState]);
 
 
-  async function handleFind() {
-    if (invalidDate) return;
+  async function handleFind(requested) {
+    const typed = typeof requested === "string" && requested !== normalizeTargetTs() ? requested : null;
+    if (invalidDate && !typed) return;
     const action = startSeekAction(false);
     const revision = formEditRevisionRef.current;
     const ownerSession = workspaceSession;
@@ -1153,7 +1148,7 @@ export default function ChronologyPage() {
     setIsTimelinePreviewing(false);
     let targetDate;
     try {
-      targetDate = formInstantRef.current || await resolveCalendarTimestamp(normalizeTargetTs());
+      targetDate = (!typed && formInstantRef.current) || await resolveCalendarTimestamp(typed || normalizeTargetTs());
       if (!Number.isFinite(targetDate.getTime())) throw new Error("Invalid timestamp");
     } catch (_) {
       if (isCurrent()) showWorkspaceError(TEXT.loadError);
@@ -1687,41 +1682,16 @@ export default function ChronologyPage() {
   const timelineToolbar = (
     <div className="chronologyToolbar">
       <div className="chronologySeekGroup">
-        <div className="chronologyDateField">
-          <input
-            className="chronologyDateInput"
-            type="text"
-            aria-label={text("Дата")}
-            aria-invalid={invalidDate || undefined}
-            placeholder="dd.mm.yy"
-            maxLength={10}
-            value={dateDraft ?? compactChronologyDate(date)}
-            onChange={event => editFindDate(event.target.value)}
-            onBlur={() => { if (!invalidDate) setDateDraft(null); }}
-            onKeyDown={event => { if (event.key === "Enter") handleFind(); }}
-          />
-          <span className="chronologyCalendarControl">
-            <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round">
-              <rect x="2.25" y="3.5" width="11.5" height="10" rx="1.5" />
-              <path d="M2.5 6.5h11M5 2.5v2M11 2.5v2m-5.5 5h.5m2 0h.5m2 0h.5" />
-            </svg>
-            <input type="date" className="chronologyCalendarInput" value={date}
-              aria-label={text("Дата")} title={text("Дата")}
-              onClick={showChronologyCalendar}
-              onKeyDown={event => { if (event.key === "Enter" || event.key === " ") showChronologyCalendar(event); }}
-              onChange={event => editFindDate(event.target.value, true)} />
-          </span>
-        </div>
-        <input
-          type="time"
-          step="1"
-          className="chronologyTimeInput"
-          value={time}
+        <ProductDateTimeField mode="datetime" shortYear value={normalizeTargetTs()} zone={productTimezone}
+          className="chronologyMomentField" inputClassName="chronologyMomentInput"
+          disabled={!formClockReady}
+          placeholder="dd.mm.yy hh:mm:ss"
+          data-chronology-moment
           title={isTimelinePreviewing ? TEXT.previewTime : TEXT.currentTime}
-          aria-label={isTimelinePreviewing ? TEXT.previewTime : TEXT.currentTime}
-          onChange={(event) => { formInstantRef.current = null; formEditRevisionRef.current += 1; setTime(event.target.value); }}
-        />
-        <button type="button" className="chronologyPrimaryButton" disabled={invalidDate} onClick={handleFind}>
+          onValidity={valid => setInvalidDate(!valid)}
+          onPending={pending => { if (pending) formEditRevisionRef.current += 1; }}
+          onChange={editFindMoment} onEnter={result => handleFind(result.next)}/>
+        <button type="button" className="chronologyPrimaryButton" disabled={!formClockReady || invalidDate} onClick={handleFind}>
           {TEXT.find}
         </button>
       </div>

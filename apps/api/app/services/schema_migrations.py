@@ -12,7 +12,7 @@ from sqlalchemy import inspect, text
 from sqlalchemy.orm import Session
 
 from app.core.version import APP_BUILD_VERSION, APP_VERSION
-from app.models.recording import RECORDING_INTERVAL_INDEX, RECORDING_LATEST_INDEX
+from app.models.recording import LEGACY_EXPORT_SINGLE_CHECK, RECORDING_INTERVAL_INDEX, RECORDING_LATEST_INDEX
 from app.models.schema_version import SchemaMigrationHistory, SchemaVersionState
 from app.models.storage_operation import StorageOperation, StorageWorkerLease, StorageWorkSignal
 from app.models.archive_integrity import (
@@ -132,6 +132,7 @@ class MigrationRegistry:
         published_variants: (
             list[MigrationDefinition] | tuple[MigrationDefinition, ...]
         ) = (),
+        preferred_edges: tuple[tuple[int, int], ...] = (),
     ):
         self._migrations = tuple(
             sorted(
@@ -153,6 +154,7 @@ class MigrationRegistry:
                 ),
             )
         )
+        self.preferred_edges = frozenset(preferred_edges)
         self._validate()
 
     @property
@@ -187,6 +189,8 @@ class MigrationRegistry:
             if edge in seen_edges:
                 raise MigrationRegistryError(f"conflicting migration edge: {migration.from_version}->{migration.to_version}")
             seen_edges.add(edge)
+        if not self.preferred_edges <= seen_edges or len({left for left, _ in self.preferred_edges}) != len(self.preferred_edges):
+            raise MigrationRegistryError("invalid preferred migration route")
         for migration in self._published_variants:
             if migration.migration_id in seen_ids:
                 raise MigrationRegistryError(
@@ -258,7 +262,9 @@ class MigrationRegistry:
                         "target_schema_version": target,
                     },
                 )
-            migration = sorted(candidates, key=lambda item: (item.to_version, item.migration_id))[0]
+            migration = min(candidates, key=lambda item: (
+                (item.from_version, item.to_version) not in self.preferred_edges, item.to_version, item.migration_id,
+            ))
             pending.append(migration)
             version = migration.to_version
         return pending
@@ -1852,6 +1858,11 @@ def _stage660128_universal_schema_apply(db: Session) -> dict[str, Any]:
 def _stage660128_target_schema_shape_verify(db: Session) -> dict[str, Any]:
     inspector = inspect(db.connection())
     actual_tables = set(inspector.get_table_names())
+    if db.get_bind().dialect.name == "sqlite":
+        # PostgreSQL keeps the package store outside the historical public
+        # table set. SQLite uses a real table for the same ORM contract.
+        from app.services.archive_export_storage import PACKAGE_TABLE
+        actual_tables.discard(PACKAGE_TABLE)
     missing_tables = sorted(STAGE660128_TARGET_TABLES - actual_tables)
     unknown_tables = sorted(actual_tables - STAGE660128_TARGET_TABLES)
     if missing_tables or unknown_tables:
@@ -2045,6 +2056,7 @@ def validate_current_target_schema(db: Session) -> dict[str, Any]:
         (17, _group_recording_verify),
         (18, _archive_interval_index_verify),
         (19, _archive_export_package_verify),
+        (20, _archive_export_isolation_verify),
     )
     evidence = {}
     for version, verify in verifiers:
@@ -2549,6 +2561,71 @@ ARCHIVE_EXPORT_PACKAGES_MIGRATION = MigrationDefinition(
 )
 
 
+def _guarded_export_apply(db: Session) -> dict[str, Any]:
+    result = _archive_export_package_apply(db)
+    if db.get_bind().dialect.name == "postgresql":
+        from app.services.archive_export_storage import single_clip_store_has_guard
+        if not single_clip_store_has_guard(db):
+            db.execute(text(f"ALTER TABLE archive_export_jobs ADD CONSTRAINT {LEGACY_EXPORT_SINGLE_CHECK} CHECK (package_items IS NULL)"))
+    return result
+
+
+def _guarded_export_verify(db: Session) -> dict[str, Any]:
+    from app.services.archive_export_storage import single_clip_store_has_guard
+    if db.get_bind().dialect.name == "postgresql" and not single_clip_store_has_guard(db):
+        raise RuntimeError("legacy_export_store_guard_missing")
+    return _archive_export_package_verify(db)
+
+
+def _archive_export_isolation_apply(db: Session) -> dict[str, Any]:
+    from app.services.archive_export_storage import create_package_store
+    create_package_store(db.connection())
+    return {"isolated_export_packages_created": True}
+
+
+def _archive_export_isolation_verify(db: Session) -> dict[str, Any]:
+    from app.services.archive_export_storage import single_clip_store_has_guard, verify_package_store
+    verify_package_store(db)
+    shape = "isolated" if single_clip_store_has_guard(db) else "legacy_compatible"
+    return {"export_package_queue": shape}
+
+
+ARCHIVE_EXPORT_ISOLATION_MIGRATION = MigrationDefinition(
+    migration_id="archive_export_isolation_schema_v20", from_version=19, to_version=20,
+    description="Add a package queue separate from the single-camera export contract.",
+    risk=RISK_ADDITIVE_SAFE, transaction_mode="session_transaction",
+    preflight=_archive_export_package_verify, apply=_archive_export_isolation_apply, verify=_archive_export_isolation_verify,
+    safe_failure_summary="Isolated package queue migration failed safely.",
+    rollback_note="Previous v19 queue ownership is unchanged; single-clip runtimes require the v19 guard.",
+    runtime_compatibility_floor=17,
+    definition_material={"new_table": "kmvms_exports.archive_export_package_jobs", "single_clip_guard_or_runtime_floor": 19,
+                         "existing_rows_preserved": True},
+)
+
+
+def _guarded_export_isolation_apply(db: Session) -> dict[str, Any]:
+    return {**_guarded_export_apply(db), **_archive_export_isolation_apply(db)}
+
+
+def _guarded_export_isolation_verify(db: Session) -> dict[str, Any]:
+    return {**_guarded_export_verify(db), **_archive_export_isolation_verify(db)}
+
+
+# A distinct edge keeps the published v19 plan/checksum reproducible. It
+# bypasses the mixed-queue schema for installations that never ran that code.
+GUARDED_ARCHIVE_EXPORT_ISOLATION_MIGRATION = MigrationDefinition(
+    migration_id="archive_export_isolation_schema_v18_to_v20", from_version=18, to_version=20,
+    description="Keep single clips visible to the previous runtime; isolate package jobs in their own store.",
+    risk=RISK_ADDITIVE_SAFE, transaction_mode="session_transaction",
+    preflight=_archive_export_package_preflight, apply=_guarded_export_isolation_apply, verify=_guarded_export_isolation_verify,
+    safe_failure_summary="Single-clip compatibility migration failed safely.",
+    rollback_note="The original table retains all single clips and explicitly rejects package writes.",
+    runtime_compatibility_floor=17,
+    definition_material={"column": "archive_export_jobs.package_items JSON NULL", "postgresql_check": "package_items IS NULL",
+                         "new_table": "kmvms_exports.archive_export_package_jobs", "existing_rows_preserved": True},
+)
+
+
 PRODUCTION_MIGRATIONS = MigrationRegistry(
     (
         STAGE4101_STORAGE_FOUNDATION_MIGRATION,
@@ -2569,10 +2646,13 @@ PRODUCTION_MIGRATIONS = MigrationRegistry(
         GROUP_RECORDING_MIGRATION,
         ARCHIVE_INTERVAL_INDEX_MIGRATION,
         ARCHIVE_EXPORT_PACKAGES_MIGRATION,
+        GUARDED_ARCHIVE_EXPORT_ISOLATION_MIGRATION,
+        ARCHIVE_EXPORT_ISOLATION_MIGRATION,
     ),
     published_variants=(
         STAGE410522_INTEGRITY_ITEM_STATE_MIGRATION,
     ),
+    preferred_edges=((18, 20),),
 )
 
 
@@ -2615,6 +2695,8 @@ def migration_registry_fingerprint(
             if registry.canonical_by_id(migration.migration_id) is None
         ],
     }
+    if registry.preferred_edges:
+        payload["preferred_edges"] = sorted(registry.preferred_edges)
     rendered = json.dumps(
         payload,
         sort_keys=True,

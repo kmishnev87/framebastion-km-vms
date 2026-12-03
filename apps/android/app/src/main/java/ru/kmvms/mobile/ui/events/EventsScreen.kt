@@ -1,6 +1,5 @@
 package ru.kmvms.mobile.ui.events
 
-import android.app.DatePickerDialog
 import android.content.Context
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -65,6 +64,8 @@ import ru.kmvms.mobile.ui.Accent
 import ru.kmvms.mobile.ui.Muted
 import ru.kmvms.mobile.ui.archive.ClipDraft
 import ru.kmvms.mobile.ui.archive.ClipsScreen
+import ru.kmvms.mobile.ui.DateTimePickerMode
+import ru.kmvms.mobile.ui.ProductDateTimeDialog
 import ru.kmvms.mobile.widget.WidgetUnreadSync
 import java.time.ZoneId
 import java.time.ZoneOffset
@@ -441,7 +442,7 @@ import java.time.format.DateTimeFormatter
                     EventFilterDate(stringResource(R.string.events_period_from),from,from,Modifier.weight(1f),"events-filter-date-from") {
                         choose(filter.copy(dateFrom=it,dateTo=filter.dateTo?.takeIf { end -> !end.isBefore(it) }))
                     }
-                    EventFilterDate(stringResource(R.string.events_period_to),filter.dateTo,from,Modifier.weight(1f),"events-filter-date-to") {
+                    EventFilterDate(stringResource(R.string.events_period_to),filter.dateTo,from,Modifier.weight(1f),"events-filter-date-to", minDay = from) {
                         choose(filter.copy(dateTo=it))
                     }
                 }
@@ -466,8 +467,8 @@ import java.time.format.DateTimeFormatter
 }
 
 @Composable private fun EventFilterDate(label: String, date: LocalDate?, initial: LocalDate, modifier: Modifier,
-                                        tag: String, choose: (LocalDate) -> Unit) {
-    val context = androidx.compose.ui.platform.LocalContext.current
+                                        tag: String, minDay: LocalDate? = null, choose: (LocalDate) -> Unit) {
+    var open by rememberSaveable { mutableStateOf(false) }
     val shown = date ?: initial
     Surface(modifier, shape=RoundedCornerShape(8.dp), color=MaterialTheme.colorScheme.surfaceVariant) {
         Row(Modifier.fillMaxWidth().padding(start=9.dp),verticalAlignment=Alignment.CenterVertically) {
@@ -475,10 +476,12 @@ import java.time.format.DateTimeFormatter
                 Text(label,style=MaterialTheme.typography.labelSmall,color=Muted,maxLines=1,overflow=TextOverflow.Ellipsis)
                 Text(date?.format(DateTimeFormatter.ofPattern("dd.MM.yyyy")) ?: "—",style=MaterialTheme.typography.bodySmall)
             }
-            IconButton(onClick={
-                DatePickerDialog(context,{_,y,m,d->choose(LocalDate.of(y,m+1,d))},shown.year,shown.monthValue-1,shown.dayOfMonth).show()
-            },modifier=Modifier.testTag(tag)) { Icon(Icons.Filled.DateRange,label,tint=Accent,modifier=Modifier.size(20.dp)) }
+            IconButton(onClick={ open = true },modifier=Modifier.testTag(tag)) { Icon(Icons.Filled.DateRange,label,tint=Accent,modifier=Modifier.size(20.dp)) }
         }
+    }
+    if (open) ProductDateTimeDialog(DateTimePickerMode.Date, shown.atStartOfDay(), tag + "-calendar",
+        dismiss = { open = false }, minDay = minDay) { chosen ->
+        choose(chosen.toLocalDate()); open = false
     }
 }
 

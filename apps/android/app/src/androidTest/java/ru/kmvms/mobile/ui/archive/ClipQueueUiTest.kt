@@ -81,7 +81,7 @@ class ClipQueueUiTest {
         compose.onNodeWithTag("clip-end-time").performClick()
         compose.onNodeWithTag("clip-end-hour").performTextReplacement("03")
         compose.onNodeWithTag("clip-end-time-confirm").assertIsEnabled().performClick()
-        compose.onNodeWithTag("clip-end-time").assertTextContains("01:00:00")
+        compose.onNodeWithTag("clip-end-time").assertTextContains("02.01.2026 01:00:00")
         compose.onNodeWithTag("create-clip").assertIsEnabled().performClick()
         compose.runOnIdle { assertEquals(from.plusHours(24), result.get()) }
     }

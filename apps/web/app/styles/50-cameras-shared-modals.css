@@ -386,6 +386,8 @@
   box-sizing: border-box;
 }
 .modalBackdrop[data-clip-source="chronology"] { background: transparent; backdrop-filter: none; }
+/* A clip opened from event details is a child of the event dialog (layer 1300). */
+.modalBackdrop[data-clip-source="event"] { z-index: 1320; }
 .archiveClipAnchoredBackdrop .archiveExportModal.archiveClipDialog {
   width: min(980px, 100%);
   height: calc(100dvh - var(--clip-layout-top) - 8px);
@@ -430,59 +432,105 @@
 .archiveExportFields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px 16px; }
 .archiveExportField { display: grid; gap: 6px; min-width: 0; color: #475569; font-size: 13px; font-weight: 400; }
 .archiveExportField .input, .archiveExportField .select { min-width: 0; width: 100%; min-height: 38px; box-sizing: border-box; padding: 6px 10px; border-radius: 9px; font: inherit; }
-.archiveClipEndInput { position: relative; }
-.archiveClipEndInput .input { padding-inline-end: 40px; font-variant-numeric: tabular-nums; }
-.archiveClipEndInput input[aria-invalid="true"] { border-color: #b91c1c; }
-.archiveClipEndInput button {
-  position: absolute; inset: 3px 4px 3px auto; display: grid; width: 30px; place-items: center;
+:root { --product-clock-width: 76px; }
+.productDateTimeField {
+  position: relative; min-width: 0; width: 100%; --picker-trigger-size: 24px; --picker-trigger-inset: 4px;
+  --picker-end-padding: calc(var(--picker-trigger-size) + var(--picker-trigger-inset) + 3px);
+}
+.productDateTimeField > input {
+  display: block; box-sizing: border-box; width: 100%; min-width: 0; font-family: inherit; font-variant-numeric: tabular-nums;
+}
+.productDateTimeField > input, .archiveExportField .productDateTimeField > .input { padding-inline-end: var(--picker-end-padding); }
+.productDateTimeField[data-minute-field] { width: var(--product-clock-width); --picker-trigger-size: 20px; --picker-trigger-inset: 3px; }
+.productDateTimeField[data-minute-field] > input {
+  height: 30px; min-height: 30px; padding-block: 3px; padding-inline-start: 7px;
+  border: 1px solid #cbd7e4; border-radius: 7px; background: #fff; color: #172238;
+  font-size: 13px; line-height: 18px;
+}
+.productDateTimeField[data-minute-field] > input:disabled { background: #f4f7fa; color: #64748b; }
+.productDateTimeField input[aria-invalid="true"] { border-color: #b91c1c; }
+.productDateTimeField .productDateTimeTrigger {
+  position: absolute; inset-block: 3px; inset-inline-end: var(--picker-trigger-inset);
+  display: grid; width: var(--picker-trigger-size); place-items: center;
   padding: 0; border: 0; border-radius: 6px; background: transparent; color: #475569; cursor: pointer;
 }
-.archiveClipEndInput button:hover:not(:disabled), .archiveClipEndInput button[aria-expanded="true"] { background: #edf4ff; color: #1d4ed8; }
-.archiveClipEndInput button:disabled { opacity: .44; cursor: default; }
-.archiveClipEndPopup {
-  position: absolute; z-index: 8; top: 8px; inset-inline-start: 8px; box-sizing: border-box;
-  width: min(296px, calc(100% - 16px)); max-height: calc(100% - 16px); overflow: auto;
-  display: grid; gap: 8px; padding: 12px; color: #0f172a; background: #fff;
-  border: 1px solid #dce5ef; border-radius: 10px; box-shadow: 0 6px 20px #17263a24;
-  font: inherit; font-size: 13px; overscroll-behavior: contain;
+.productDateTimeField .productDateTimeTrigger:hover:not(:disabled), .productDateTimeField .productDateTimeTrigger[aria-expanded="true"] { background: #edf4ff; color: #1d4ed8; }
+.productDateTimeField .productDateTimeTrigger:disabled { opacity: .44; cursor: default; }
+.productDateTimeLayer { position: fixed; inset: 0; z-index: 7500; pointer-events: none; }
+.productDateTimeShade { display: none; }
+.productDateTimePopup[data-placement="detached"] + .productDateTimeShade {
+  display: block; position: absolute; inset: 0; background: #0f172a40; pointer-events: auto;
 }
-.archiveClipEndPopup:focus { outline: none; }
-.archiveClipEndMonth { display: grid; grid-template-columns: 28px minmax(0, 1fr) 28px; align-items: center; text-align: center; }
-.archiveClipEndMonth > span { text-transform: capitalize; }
-.archiveClipEndMonth button, .archiveClipEndDays button {
-  min-width: 0; height: 28px; padding: 0; border: 1px solid transparent; border-radius: 5px;
+.productDateTimePopup {
+  position: absolute; z-index: 1; top: 8px; left: 8px; box-sizing: border-box; pointer-events: auto;
+  width: 276px; max-width: calc(100vw - 16px); max-height: calc(100dvh - 16px); overflow: auto;
+  display: grid; gap: 7px; padding: 10px; color: #0f172a; background: #fff; --picker-day-size: 26px;
+  border: 1px solid #dce5ef; border-radius: 10px; box-shadow: 0 6px 20px #17263a24;
+  font: inherit; font-size: 13px; overscroll-behavior: contain; font-variant-numeric: tabular-nums;
+}
+.productDateTimePopup:not([data-placement]) { visibility: hidden; }
+[data-product-picker="time"] { width: 218px; }
+.productDateTimeTrigger svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; }
+.productDateTimeField[data-minute-field] .productDateTimeTrigger svg { width: 14px; height: 14px; }
+.productDateTimePopup:focus { outline: none; }
+.productDateTimeMonth { display: grid; grid-template-columns: 28px minmax(0, 1fr) 28px; align-items: center; text-align: center; }
+.productDateTimeMonth > span::first-letter { text-transform: uppercase; }
+.productDateTimeMonth button, .productDateTimeDays button {
+  min-width: 0; height: var(--picker-day-size); padding: 0; border: 1px solid transparent; border-radius: 5px;
   color: #0f172a; background: #f7fafc; font: inherit; cursor: pointer;
 }
-.archiveClipEndMonth button { font-size: 18px; line-height: 1; }
-.archiveClipEndMonth button:disabled, .archiveClipEndDays button:disabled {
+.productDateTimeMonth button { font-size: 18px; line-height: 1; }
+.productDateTimeMonth button:disabled, .productDateTimeDays button:disabled {
   background: #fff; color: #94a3b8; cursor: default;
 }
-.archiveClipEndDays { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; text-align: center; }
-.archiveClipEndWeekday { min-width: 0; overflow: hidden; color: #64748b; font-size: 11px; }
-.archiveClipEndDays button:enabled:hover, .archiveClipEndMonth button:enabled:hover, .archiveClipEndDays button[aria-pressed="true"] {
+.productDateTimeDays { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; grid-template-rows: 16px repeat(6, var(--picker-day-size)); text-align: center; }
+.productDateTimeDays .productDateTimeWeekday { min-height: 0; align-self: center; }
+.productDateTimeWeekday { min-width: 0; overflow: hidden; color: #64748b; font-size: 11px; }
+.productDateTimeDays button:enabled:hover, .productDateTimeMonth button:enabled:hover, .productDateTimeDays button[aria-pressed="true"] {
   border-color: #b7d1f6; background: #edf4ff; color: #1d4ed8;
 }
-.archiveClipEndTime, .archiveClipEndActions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
-.archiveClipEndTime label { min-width: 0; display: grid; gap: 4px; color: #52657e; font-size: 12px; }
-.archiveClipEndTime .select { width: 100%; min-width: 0; min-height: 31px; font: inherit; color: #0f172a; }
-.archiveClipEndActions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.archiveClipEndPopup .archiveClipEndActions button { height: 31px; padding: 4px 6px; font-size: 12px; }
-.archiveClipEndPopup .archiveClipEndActions .primary { color: #1d4ed8; background: #edf4ff; border-color: #c5dafa; }
+.productDateTimeClock { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.productDateTimeClock label { min-width: 0; display: grid; gap: 4px; color: #52657e; font-size: 12px; }
+.productDateTimeClockSelect {
+  width: 100%; min-width: 0; height: 30px; padding-inline: 8px; border: 1px solid #cbd7e4;
+  border-radius: 6px; background: #fff; color: #0f172a; font: inherit;
+}
+.productDateTimeClock.hasMinutes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.productDateTimeActions { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 6px; padding-top: 6px; border-top: 1px solid #e8eef4; }
+.productDateTimeAction {
+  min-height: 30px; padding: 4px 10px; border: 1px solid #dce5ef; border-radius: 6px;
+  background: #fff; color: #475569; font: inherit; font-size: 12px; line-height: 16px; cursor: pointer;
+}
+.productDateTimeAction.isClear { margin-inline-end: auto; padding-inline: 5px; border-color: transparent; background: transparent; }
+.productDateTimeAction.isApply { color: #1d4ed8; background: #edf4ff; border-color: #c5dafa; }
+.productDateTimeAction:hover:not(:disabled) { background: #e8f1fb; }
+.productDateTimeAction:disabled { opacity: .5; cursor: default; }
+.productDateTimePopup :is(button, select):focus-visible, .productDateTimeTrigger:focus-visible { outline: 2px solid #93c5fd; outline-offset: 1px; }
+@media (pointer: coarse) {
+  .productDateTimePopup { --picker-day-size: 32px; }
+  .productDateTimeAction, .productDateTimeClockSelect { min-height: 36px; }
+}
 .archiveClipCameraPicker { position: relative; }
 .archiveClipPickerTrigger { display: flex; align-items: center; justify-content: space-between; gap: 8px; text-align: left; cursor: pointer; }
 .archiveClipPickerTrigger:disabled { cursor: default; }
-.archiveClipPickerTrigger span, .archiveClipPickerMenu label span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.archiveClipPickerTrigger span, .archiveClipPickerMenu label span, .archiveClipPickOnly { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .archiveClipPickerTrigger svg { flex: 0 0 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; }
 .archiveClipPickerMenu {
   position: absolute; z-index: 4; top: calc(100% + 4px); inset-inline: 0; max-height: min(226px, 30dvh);
   overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable;
   border: 1px solid #cbd5e1; border-radius: 9px; background: #fff; box-shadow: 0 5px 16px #0f172a24; color: #0f172a;
 }
-.archiveClipPickerMenu label {
+.archiveClipPickerMenu :is(label, .archiveClipPickerCamera) {
   display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 4px 10px; cursor: pointer;
 }
-.archiveClipPickerMenu label:hover, .archiveClipPickerMenu label:focus-within { background: #eff6ff; }
-.archiveClipPickerMenu input { margin: 0; accent-color: #2563eb; flex: 0 0 auto; }
+.archiveClipPickerMenu :is(label, .archiveClipPickerCamera):is(:hover, :focus-within) { background: #eff6ff; }
+.archiveClipPickerMenu input { margin: 0; accent-color: #2563eb; flex: 0 0 auto; cursor: pointer; }
+.archiveClipPickerMenu .archiveClipPickerCamera { padding-block: 0; }
+.archiveClipPickOnly {
+  flex: 1 1 0; min-height: 28px; padding: 4px 0; border: 0; border-radius: 4px;
+  background: transparent; color: inherit; font: inherit; line-height: 20px; text-align: start; cursor: pointer;
+}
+.archiveClipPickerMenu :is(input, button):focus-visible { outline: 2px solid #93c5fd; outline-offset: -2px; }
 .archiveClipPickerMenu .archiveClipPickerAll { position: sticky; top: 0; background: #f7fafc; border-bottom: 1px solid #dce5ef; font-weight: 700; }
 .archiveClipPlan { flex: 0 0 auto; padding: 10px 12px; border: 1px solid #dce5ef; border-radius: 10px; background: #f7fafc; }
 .archiveClipPlan dl { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 0 0 8px; }

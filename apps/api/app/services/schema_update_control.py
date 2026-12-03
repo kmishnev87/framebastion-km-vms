@@ -85,7 +85,7 @@ JWT_SECRET = str(os.getenv("JWT_SECRET") or "")
 MAX_CONTROL_BYTES = 64 * 1024
 MAX_DETAILS_BYTES = 8 * 1024
 MAX_TIMESTAMP_LENGTH = 80
-TARGET_SCHEMA_VERSION = 19
+TARGET_SCHEMA_VERSION = 20
 REQUEST_RE = re.compile(r"^(?:update|stage609)-[0-9a-f]{32}$")
 ATTEMPT_RE = re.compile(r"^migration-attempt-[0-9a-f]{32}$")
 COMMIT_RE = re.compile(r"^[0-9a-f]{40}$", re.IGNORECASE)
@@ -355,17 +355,16 @@ SOURCE_SHAPE_FINGERPRINT_ALTERNATES: dict[str, frozenset[str]] = {
     for version, values in _UPDATE_LINEAGE["shape_alternates"].items()
 }
 TARGET_SHAPE_FINGERPRINT = (
-    "e3e182858e69406333cf7fad99fa14553"
-    "c4723d3074811e0f78b40a809678e8b"
+    "730eb6ee347255a5ea004e4603dea927fabe176c4b5458ab87c407895405e324"
 )
-# Exact schema-v19 shapes from the additive migration on PostgreSQL.
-# Upgraded installations may retain the harmless retired system_name column;
-# current fresh installations omit it. Published source hashes stay in lineage.
-# Unknown target fingerprints remain fail-closed.
+# Exact v20 shapes: guarded (fresh/upgraded from <=18) or v19-compatible,
+# with or without the harmless retired system_name column. No other shapes
+# are admissible, even if they have the same schema metadata version.
 TARGET_SHAPE_FINGERPRINT_ALTERNATES = frozenset(
     {
-        "dbf720cbbd031c417cbd834748a6404c"
-        "621f27499ff680ec884e3604512f2804",
+        "fe0b5378f20e2dd252766ab110e0bf93e8ccacc9514568a23bc8d4cb7bfa811b",
+        "e3e182858e69406333cf7fad99fa14553c4723d3074811e0f78b40a809678e8b",
+        "dbf720cbbd031c417cbd834748a6404c621f27499ff680ec884e3604512f2804",
     }
 )
 TARGET_SHAPE_FINGERPRINTS = frozenset(

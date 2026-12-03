@@ -8,6 +8,7 @@ import AiCanvasStage from "./AiCanvasStage";
 import { TrashIcon } from "./CompactActionIcons";
 import { RecordingUiIcon } from "./RecordingUiIcons";
 import { useModalBodyScrollLock } from "./OperationFeedback";
+import ProductDateTimeField from "./ProductDateTimePicker";
 
 const newId = () => "rule-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2,9);
 const keyScheme = (kind) => "rule_kind_" + kind;
@@ -112,10 +113,10 @@ function Properties({ rule, patch, t, r, locale }) {
             onClick={()=>patch({schedule:{...rule.schedule,days:rule.schedule.days.includes(day)
               ?rule.schedule.days.filter(value=>value!==day):[...rule.schedule.days,day]}})}>{weekday}</button>;
         })}</div>
-        <div className="aiRuleFields aiTimeFields">{["start","end"].map(key=><label key={key}>{r("rule_"+key)}
-          <input className="recCellChoice" type="time" value={timeLabel(rule.schedule[key])}
-            onChange={e=>e.target.value&&patch({schedule:{...rule.schedule,[key]:timeMinute(e.target.value)}})}/>
-        </label>)}</div>
+        <div className="aiRuleFields aiTimeFields">{["start","end"].map(key=><div className="aiTimeField" key={key}><span>{r("rule_"+key)}</span>
+          <ProductDateTimeField mode="time" label={r("rule_"+key)} inputClassName="recCellChoice" value={timeLabel(rule.schedule[key])}
+            onChange={value=>patch({schedule:{...rule.schedule,[key]:timeMinute(value)}})}/>
+        </div>)}</div>
         <small>{r("rule_local_time")}</small>
       </> : null}
     </details>

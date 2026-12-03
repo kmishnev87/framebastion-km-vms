@@ -38,6 +38,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
+          fetch-depth: 0 # Previous signed release tags are inputs to the upgrade gate.
           persist-credentials: false
       - name: Build and upload commit-addressed Docker images
         shell: bash

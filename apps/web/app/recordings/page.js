@@ -7,6 +7,7 @@ import { OperationDialog, OperationToast, useModalBodyScrollLock } from "../../c
 import { installModalKeyboard } from "../../lib/modalKeyboard";
 import VideoZoomPanSurface from "../../components/VideoZoomPanSurface";
 import ArchiveExportDialog from "../../components/ArchiveExportDialog";
+import ProductDateTimeField from "../../components/ProductDateTimePicker";
 import ArchiveCameraSelect from "../../components/ArchiveCameraSelect";
 import EventWorkspaceFeed, { EventFeedTrigger } from "../../components/EventWorkspaceFeed";
 import { eventRecordingItems } from "../../lib/eventWorkspace";
@@ -1456,13 +1457,8 @@ export default function RecordingsPage() {
             <ArchiveCameraSelect items={cameraItems} value={selectedCamera} onChange={setSelectedCamera}
               allLabel={t.allCameras} retainedLabel={dictionary("archiveCameraGroups.retained")} deletedLabel={dictionary("archiveCameraGroups.deleted")}/>
 
-            <input
-              type="date"
-              className="input recordingsFilterDate"
-              value={selectedDate}
-              onChange={(e) => setSelectedDate(e.target.value)}
-              aria-label={t.date}
-            />
+            <ProductDateTimeField className="recordingsFilterDate" label={t.date} zone={productTimezone}
+              value={selectedDate} allowEmpty placeholder={t.date} onChange={setSelectedDate}/>
 
             {canExport ? (
               <button

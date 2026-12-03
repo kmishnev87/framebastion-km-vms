@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import String, Integer, DateTime, BigInteger, Boolean, ForeignKey, Index, Text, JSON, case, func, literal_column
+from sqlalchemy import String, Integer, DateTime, BigInteger, Boolean, CheckConstraint, ForeignKey, Index, Text, JSON, case, func, literal_column
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.session import Base
@@ -155,9 +155,7 @@ RECORDING_LATEST_INDEX = Index(
 ).ddl_if(dialect="postgresql")
 
 
-class ArchiveExportJob(Base):
-    __tablename__ = "archive_export_jobs"
-
+class _ArchiveExportFields:
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     actor_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True, nullable=True)
     camera_id: Mapped[int | None] = mapped_column(ForeignKey("cameras.id", ondelete="SET NULL"), index=True, nullable=True)
@@ -188,3 +186,17 @@ class ArchiveExportJob(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, index=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     expires_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+
+
+LEGACY_EXPORT_SINGLE_CHECK = "ck_archive_export_jobs_no_packages"
+
+
+class ArchiveExportJob(_ArchiveExportFields, Base):
+    __tablename__ = "archive_export_jobs"
+    __table_args__ = (CheckConstraint("package_items IS NULL", name=LEGACY_EXPORT_SINGLE_CHECK).ddl_if(dialect="postgresql"),)
+
+
+class ArchiveExportPackageJob(_ArchiveExportFields, Base):
+    __tablename__ = "archive_export_package_jobs"
+    __table_args__ = (CheckConstraint("package_items IS NOT NULL AND camera_id IS NULL",
+                                     name="ck_archive_export_package_jobs_is_package"),)

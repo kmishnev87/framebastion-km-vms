@@ -97,7 +97,7 @@ SENSITIVE_RE = re.compile(
 )
 RELEASE_NOTE_LOCALES = {"en", "ru", "zh-CN"}
 MAX_PATCH_VERSION = 29
-CURRENT_PRODUCT_DB_SCHEMA_VERSION = 19
+CURRENT_PRODUCT_DB_SCHEMA_VERSION = 20
 OUT_OF_BAND_UPDATE_FLAGS = ("requires_backup", "requires_manual_action", "requires_migration")
 VERSION_FILES = [
     Path("apps/api/app/core/version.py"),
@@ -249,7 +249,7 @@ def versions() -> dict[str, str]:
     }
 
 
-def validate_descriptor() -> dict:
+def validate_descriptor(*, preparing=False) -> dict:
     descriptor = load_json(Path("release/km-vms-release.json"))
     if descriptor.get("schema_version") != 1:
         fail("release descriptor schema_version must be 1")
@@ -294,7 +294,8 @@ def validate_descriptor() -> dict:
         or set(schema_update) != {"mode", "target_version"}
         or schema_update.get("mode") != "managed"
         or type(schema_update.get("target_version")) is not int
-        or schema_update["target_version"] != CURRENT_PRODUCT_DB_SCHEMA_VERSION
+        or not 1 <= schema_update["target_version"] <= CURRENT_PRODUCT_DB_SCHEMA_VERSION
+        or (not preparing and schema_update["target_version"] != CURRENT_PRODUCT_DB_SCHEMA_VERSION)
         or descriptor["requires_migration"] is not False
     ):
         fail("release descriptor managed schema update contract is invalid")
@@ -531,7 +532,7 @@ def prepare(version: str) -> None:
     current = versions()["release_descriptor"]
     if parse_version(version) <= parse_version(current):
         fail(f"target version {version} must be greater than current {current}")
-    descriptor = validate_descriptor()
+    descriptor = validate_descriptor(preparing=True)
     lineage = register_current_release(
         current,
         descriptor,
@@ -564,6 +565,8 @@ def prepare(version: str) -> None:
     descriptor["source_ref"] = f"v{version}"
     descriptor["commit_sha"] = None
     descriptor["published_at"] = None
+    if descriptor.get("schema_update") or lineage["schema_versions"][current] != CURRENT_PRODUCT_DB_SCHEMA_VERSION:
+        descriptor["schema_update"] = {"mode": "managed", "target_version": CURRENT_PRODUCT_DB_SCHEMA_VERSION}
     descriptor["title"] = ""
     descriptor["summary"] = ""
     descriptor["changelog"] = []

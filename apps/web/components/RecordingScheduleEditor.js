@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef } from "react";
 import { RecordingUiIcon } from "./RecordingUiIcons";
+import ProductDateTimeField from "./ProductDateTimePicker";
 import { clockMinutes, clockText, MAX_SCHEDULE_WINDOWS, newWindow, weekBands, WEEK_DAYS } from "../lib/recordingSchedule.js";
 
 export default function RecordingScheduleEditor({ draft, update, busy, problem, r, locale }) {
@@ -66,10 +67,14 @@ export default function RecordingScheduleEditor({ draft, update, busy, problem, 
             </button>
           </div>
           <div className="recScheduleTimes">
-            <label>{r("schedule_start")}<input type="time" disabled={allDay} value={clockText(item.start)}
-              onChange={e => replace(index, { start: clockMinutes(e.target.value) })}/></label>
-            <label>{r("schedule_end")}<input type="time" disabled={allDay} value={clockText(item.end)}
-              onChange={e => replace(index, { end: clockMinutes(e.target.value) })}/></label>
+            <div className="recScheduleTimeField"><span>{r("schedule_start")}</span>
+              <ProductDateTimeField mode="time" label={r("schedule_start")} disabled={busy || allDay} value={clockText(item.start)}
+                onChange={value => replace(index, { start: clockMinutes(value) })}/>
+            </div>
+            <div className="recScheduleTimeField"><span>{r("schedule_end")}</span>
+              <ProductDateTimeField mode="time" label={r("schedule_end")} disabled={busy || allDay} value={clockText(item.end)}
+                onChange={value => replace(index, { end: clockMinutes(value) })}/>
+            </div>
             <label className="recScheduleAllDay"><input type="checkbox" checked={allDay}
               onChange={() => replace(index, allDay ? {start:480,end:1080} : {start:0,end:0})}/>{r("schedule_all_day")}</label>
             {Number.isInteger(item.start) && Number.isInteger(item.end) && item.end < item.start

@@ -1,6 +1,5 @@
 package ru.kmvms.mobile.ui.recording
 
-import android.app.TimePickerDialog
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -23,7 +22,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
@@ -34,6 +32,7 @@ import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import ru.kmvms.mobile.R
+import ru.kmvms.mobile.ui.ProductTimeSelection
 import ru.kmvms.mobile.data.NasException
 import ru.kmvms.mobile.events.CameraEventKind
 import ru.kmvms.mobile.ui.Muted
@@ -271,10 +270,10 @@ internal fun AiRuleEditor(
 }
 
 @Composable private fun RuleTime(@StringRes label: Int, value: Int, change: (Int) -> Unit) {
-    val context = LocalContext.current
-    OutlinedButton(onClick = {
-        TimePickerDialog(context, { _, hour, minute -> change(hour*60+minute) }, value/60, value%60, true).show()
-    }) { Text(stringResource(label) + "  " + String.format(Locale.ROOT, "%02d:%02d", value/60, value%60)) }
+    val tag = if (label == R.string.ai_rule_start) "ai-rule-start" else "ai-rule-end"
+    ProductTimeSelection(value, tag, change) { open ->
+        OutlinedButton(onClick = open) { Text(stringResource(label) + "  " + String.format(Locale.ROOT, "%02d:%02d", value/60, value%60)) }
+    }
 }
 
 @Composable private fun RuleImage(

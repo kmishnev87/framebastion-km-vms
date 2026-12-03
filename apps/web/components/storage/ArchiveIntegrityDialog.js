@@ -2,6 +2,7 @@
 
 import { Fragment, useEffect, useRef, useState } from "react";
 import { useModalBodyScrollLock } from "../OperationFeedback";
+import ProductDateTimeField from "../ProductDateTimePicker";
 import { useI18n } from "../../lib/i18n";
 import { archiveIntegrityFindingPresentation, archiveIntegrityScanModel, formatBytes } from "../../lib/storageOperations";
 import { formatProductDateTime } from "../../lib/timezone";
@@ -93,8 +94,18 @@ export default function ArchiveIntegrityDialog({ controller: c, copy, language, 
             {["active", "acknowledged", "resolved", "all"].map((state) => <option key={state} value={state}>{t(`archiveReview.states.${state}`)}{state !== "all" ? ` (${page.review_counts[state] || 0})` : ""}</option>)}
           </select></label>
           <label className="archiveReviewSearch">{t("archiveReview.search")}<input value={filters.search || ""} onChange={(e) => filter("search", e.target.value)} placeholder={t("archiveReview.searchPlaceholder")} disabled={c.integrityBusy || working} /></label>
-          <label>{t("archiveReview.dateFrom")}<input type="date" value={filters.date_from || ""} onChange={(e) => filter("date_from", e.target.value)} disabled={c.integrityBusy || working} /></label>
-          <label>{t("archiveReview.dateTo")}<input type="date" value={filters.date_to ? (() => { const date = new Date(`${filters.date_to}T12:00:00Z`); date.setUTCDate(date.getUTCDate() - 1); return date.toISOString().slice(0, 10); })() : ""} onChange={(e) => filter("date_to", nextDay(e.target.value))} disabled={c.integrityBusy || working} /></label>
+          <div className="archiveReviewDateFilter"><span>{t("archiveReview.dateFrom")}</span>
+            <ProductDateTimeField label={t("archiveReview.dateFrom")} value={filters.date_from || ""}
+              zone={page.display_timezone} portalRef={dialog} allowEmpty disabled={c.integrityBusy || working}
+              onChange={value => filter("date_from", value)}/>
+          </div>
+          <div className="archiveReviewDateFilter"><span>{t("archiveReview.dateTo")}</span>
+            <ProductDateTimeField label={t("archiveReview.dateTo")} value={filters.date_to ? (() => {
+              const date = new Date(filters.date_to + "T12:00:00Z"); date.setUTCDate(date.getUTCDate() - 1);
+              return date.toISOString().slice(0, 10);
+            })() : ""} zone={page.display_timezone} portalRef={dialog} allowEmpty disabled={c.integrityBusy || working}
+              onChange={value => filter("date_to", nextDay(value))}/>
+          </div>
           {page.roots.length > 1 ? <label>{copy.integrityRootLabel}<select value={filters.root_id || ""} onChange={(e) => filter("root_id", e.target.value)} disabled={c.integrityBusy || working}><option value="">{t("archiveReview.allRoots")}</option>{page.roots.map((root) => <option key={root.id} value={root.id}>{root.name}</option>)}</select></label> : null}
         </div>
         <div className="archiveReviewSelection">

@@ -1,7 +1,6 @@
 package ru.kmvms.mobile.ui.archive
 
 import android.Manifest
-import android.app.DatePickerDialog
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.BackHandler
@@ -24,6 +23,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import ru.kmvms.mobile.ui.DateTimePickerMode
+import ru.kmvms.mobile.ui.ProductDateTimeDialog
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -52,6 +53,7 @@ import kotlinx.coroutines.launch
     val state by browser.state.collectAsStateWithLifecycle()
     var camera by rememberSaveable { mutableStateOf<String?>(null) }
     var date by rememberSaveable { mutableStateOf<String?>(null) }
+    var chooseDate by rememberSaveable { mutableStateOf(false) }
     var cameraMenu by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<Recording?>(null) }
     var deletion by remember { mutableStateOf<List<RecordingDeleteRequest>?>(null) }
@@ -136,15 +138,15 @@ import kotlinx.coroutines.launch
                         }
                     }
                 }
-                OutlinedButton(onClick = {
-                    val day = date?.let(LocalDate::parse) ?: LocalDate.now(state.zone)
-                    DatePickerDialog(context, { _, year, month, dayOfMonth -> date=LocalDate.of(year,month+1,dayOfMonth).toString() },
-                        day.year, day.monthValue-1, day.dayOfMonth).apply {
-                        setButton(android.content.DialogInterface.BUTTON_NEUTRAL, context.getString(R.string.all_dates)) { _, _ -> date=null }
-                    }.show()
-                }, Modifier.weight(1f).height(48.dp).testTag("recording-date-picker")) {
-                    Text(date ?: stringResource(R.string.all_dates), maxLines=1, modifier=Modifier.fillMaxWidth(), textAlign=TextAlign.Center)
+                OutlinedButton(onClick = { chooseDate = true }, Modifier.weight(1f).height(48.dp).testTag("recording-date-picker")) {
+                    val dateText = date?.let { it.substring(8) + "." + it.substring(5, 7) + "." + it.substring(0, 4) }
+                    Text(dateText ?: stringResource(R.string.all_dates), maxLines=1, modifier=Modifier.fillMaxWidth(), textAlign=TextAlign.Center)
                 }
+            }
+            if (chooseDate) ProductDateTimeDialog(DateTimePickerMode.Date,
+                (date?.let(LocalDate::parse) ?: LocalDate.now(state.zone)).atStartOfDay(), "recording-filter-date",
+                dismiss = { chooseDate = false }, clear = if (date != null) ({ date = null; chooseDate = false }) else null) {
+                date = it.toLocalDate().toString(); chooseDate = false
             }
             RecordingsSelectionBar(state.total, zoneLabel(state.zone), deleteSelection.size, state.loading, canDelete, deleting,
                 deleteSelected = { deletion = deleteSelection.map(::RecordingDeleteRequest) })

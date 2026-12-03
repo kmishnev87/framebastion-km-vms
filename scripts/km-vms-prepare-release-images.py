@@ -6,6 +6,7 @@ import argparse
 import json
 import re
 import subprocess
+import sys
 import tarfile
 import tempfile
 import time
@@ -56,7 +57,7 @@ def push_platform(*, platform: str, ref: str, run=command, pause=time.sleep) -> 
     raise AssertionError("push retry did not terminate")
 
 
-def build_release(source: Path, *, commit: str, version: str, platform: str, publish: bool, run=command) -> dict:
+def build_release(source: Path, *, commit: str, version: str, platform: str, publish: bool, verify_upgrade=False, run=command) -> dict:
     architecture = platform.split("/", 1)[1]
     tag = f"sha-{commit}-{architecture}"
     built = {}
@@ -70,6 +71,10 @@ def build_release(source: Path, *, commit: str, version: str, platform: str, pub
             raise ValueError(f"Missing Docker image ID for {role}.")
         images.inspect_image(payload, role=role, platform=platform, commit=commit, version=version, image_id=image_id)
         built[role] = image_id
+
+    if verify_upgrade and platform == "linux/amd64":
+        run(sys.executable, str(Path(__file__).with_name("km-vms-check-release-upgrade.py")),
+            "--commit", commit, "--image", built["api"])
 
     published = {}
     if publish:
@@ -115,7 +120,7 @@ def main() -> None:
                 raise ValueError("Release descriptor has no version.")
             tag = images.target_tag(directory, version)
             published = build_release(directory, commit=args.commit, version=version, platform=args.platform,
-                                      publish=args.publish_to_ghcr)
+                                      publish=args.publish_to_ghcr, verify_upgrade=args.publish_to_ghcr)
         if args.output:
             data = (json.dumps({"schema_version": 1, "source_repo": images.OFFICIAL_REPO, "source_commit": args.commit,
                                 "version": version, "tag": tag, "platforms": {args.platform: published}},

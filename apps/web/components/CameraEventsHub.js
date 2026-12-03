@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { usePathname, useRouter } from "next/navigation";
 import { apiFetch, captureAuthSession } from "../lib/api";
@@ -59,6 +59,7 @@ export default function CameraEventsHub({ currentUser }) {
   const [ruleLabel, setRuleLabel] = useState("");
   const [ruleRefresh, setRuleRefresh] = useState(0);
   const [detail, setDetail] = useState(null);
+  const detailTrigger = useRef(null);
   const [offset, setOffset] = useState(0);
   const [history, setHistory] = useState(null);
   const [cameras, setCameras] = useState([]);
@@ -113,6 +114,13 @@ export default function CameraEventsHub({ currentUser }) {
   function showError(error) {
     setErrorToast({ id: `camera-events-${Date.now()}`, title: t(`cameraEvents.errors.${eventErrorKey(error)}`), tone: "error" });
   }
+
+  useLayoutEffect(() => {
+    if (detail || !detailTrigger.current) return;
+    const target = detailTrigger.current;
+    detailTrigger.current = null;
+    if (open && target.isConnected && !target.disabled) target.focus({ preventScroll: true });
+  }, [detail, open]);
 
   useEffect(() => {
     setOpen(false); setDetail(null); setEventToast(null); setHistory(null); setPreference(null); clearSelection(); setDeleteTarget(null); setBusy(false);
@@ -264,7 +272,8 @@ export default function CameraEventsHub({ currentUser }) {
     return pending.get(event.id);
   }
 
-  function openPhoto(event) {
+  function openPhoto(event, trigger) {
+    detailTrigger.current = trigger;
     setDetail(event);
     void markOpened(event);
   }
@@ -364,7 +373,7 @@ export default function CameraEventsHub({ currentUser }) {
   }, [open, tab]);
   function rowActions(row, allowPhoto = false) {
     return <div className="cameraEventsRowActions">
-      {allowPhoto ? <button type="button" className="cameraEventsIconButton" data-event-action="photo" title={t("cameraEvents.openPhoto")} aria-label={`${t("cameraEvents.openPhoto")}: ${row.camera_name}`} disabled={busy} onClick={() => openPhoto(row)}><EventActionIcon action="photo"/></button> : null}
+      {allowPhoto ? <button type="button" className="cameraEventsIconButton" data-event-action="photo" title={t("cameraEvents.openPhoto")} aria-label={`${t("cameraEvents.openPhoto")}: ${row.camera_name}`} disabled={busy} onClick={event => openPhoto(row, event.currentTarget)}><EventActionIcon action="photo"/></button> : null}
       <button type="button" className="cameraEventsIconButton" data-event-action="live" title={t("cameraEvents.watchNow")} aria-label={`${t("cameraEvents.watchNow")}: ${row.camera_name}`} disabled={busy || !row.camera_id} onClick={() => openEvent(row, "live")}><EventActionIcon action="live"/></button>
       {archive ? <button type="button" className="cameraEventsIconButton" data-event-action="archive" title={t("cameraEvents.watchEvent")} aria-label={`${t("cameraEvents.watchEvent")}: ${row.camera_name}`} disabled={busy || !row.camera_id} onClick={() => openEvent(row, "archive")}><EventActionIcon action="archive"/></button> : null}</div>;
   }
@@ -414,7 +423,7 @@ export default function CameraEventsHub({ currentUser }) {
         <input aria-label={t("cameraEvents.selectEvent", { camera: row.camera_name })} type="checkbox" checked={selectedHere(row.id)} disabled={busy || loading || Boolean(selectionSnapshot && !selectionSnapshot.visible_ids.includes(row.id))} title={selectionSnapshot && !selectionSnapshot.visible_ids.includes(row.id) ? t("cameraEvents.selectionFrozen") : undefined} onChange={e => toggleRow(row.id, e.target.checked)}/>
         <span className="cameraEventsReadIndicator" role="img" aria-label={t(row.read ? "cameraEvents.viewed" : "cameraEvents.newEvent")} title={t(row.read ? "cameraEvents.viewed" : "cameraEvents.newEvent")}/>
         <div className="cameraEventsDescription"><strong>{row.camera_name}</strong><div className="cameraEventsKindLine"><span>{t(eventLabelKey(row))}{eventObjectLabelKeys(row).map(key => ` · ${t(key)}`).join("")}</span>{row.ai ? <span className="cameraEventsAiTag">AI</span> : null}</div>{row.ai?.rule_name ? <small>{row.ai.rule_name}{row.ai.false_positive ? ` · ${t("cameraEvents.ai.falsePositive")}` : ""}</small> : row.ai?.false_positive ? <small>{t("cameraEvents.ai.falsePositive")}</small> : null}{row.state_unconfirmed ? <small>{t("cameraEvents.stateUnconfirmed")}</small> : null}{row.source_ambiguous ? <small>{t("cameraEvents.ambiguous")}</small> : null}{row.clock_uncertain ? <small>{t("cameraEvents.clockUncertain")}</small> : null}</div>
-        {photoRows && <button type="button" className="eventFeedPhotoButton cameraEventsRowPhoto" disabled={busy || !row.snapshot_available} aria-label={t("cameraEvents.openPhoto")} onClick={()=>openPhoto(row)}>
+        {photoRows && <button type="button" className="eventFeedPhotoButton cameraEventsRowPhoto" disabled={busy || !row.snapshot_available} aria-label={t("cameraEvents.openPhoto")} onClick={event => openPhoto(row, event.currentTarget)}>
           <EventWorkspacePhoto event={row} label={t("cameraEvents.openPhoto")}/>
         </button>}
         <time dateTime={row.occurred_at}>{formatEventFeedTimestamp(row.occurred_at, history?.timezone, locale)}</time>

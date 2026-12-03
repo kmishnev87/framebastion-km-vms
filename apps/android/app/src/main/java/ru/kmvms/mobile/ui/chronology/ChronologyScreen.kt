@@ -1,7 +1,6 @@
 package ru.kmvms.mobile.ui.chronology
 
 import android.app.Activity
-import android.app.DatePickerDialog
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -63,7 +62,8 @@ import ru.kmvms.mobile.ui.Accent
 import ru.kmvms.mobile.ui.Muted
 import ru.kmvms.mobile.ui.Outline
 import ru.kmvms.mobile.ui.SoftAccent
-import ru.kmvms.mobile.ui.archive.ClipTimeDialog
+import ru.kmvms.mobile.ui.DateTimePickerMode
+import ru.kmvms.mobile.ui.ProductDateTimeDialog
 import ru.kmvms.mobile.ui.archive.ClipDraft
 import ru.kmvms.mobile.ui.archive.ClipSelection
 import ru.kmvms.mobile.ui.archive.ClipsScreen
@@ -97,7 +97,7 @@ import kotlinx.coroutines.delay
     var cameraSelection by rememberSaveable { mutableStateOf(listOf<Long>()) }
     val chosen = cameraSelection.take(ChronologyWorkspaceLimit)
     var chooseCameras by remember { mutableStateOf(false) }
-    var chooseTime by remember { mutableStateOf(false) }
+    var chooseMoment by rememberSaveable { mutableStateOf(false) }
     var fullscreen by rememberSaveable { mutableStateOf<Long?>(null) }
     var clipDraft by remember { mutableStateOf<ClipDraft?>(null) }
     var clipSelection by remember { mutableStateOf<ClipSelection?>(null) }
@@ -172,12 +172,9 @@ import kotlinx.coroutines.delay
                     IconButton(onClick = controller::refreshRanges, enabled = !state.loadingRanges) { Icon(Icons.Default.Refresh, stringResource(R.string.refresh)) }
                 }
                 if (clipDraft == null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedButton(onClick = {
-                        val day = state.day
-                        DatePickerDialog(context, { _, year, month, date -> controller.day(LocalDate.of(year, month + 1, date)) }, day.year, day.monthValue - 1, day.dayOfMonth).show()
-                    }, modifier = (if (compact) Modifier.width(120.dp) else Modifier.weight(1f)).testTag("timeline-date")) { Text(state.day.format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))) }
-                    OutlinedButton(onClick = { chooseTime = true }, modifier = (if (compact) Modifier.width(120.dp) else Modifier.weight(1f)).testTag("timeline-time")) {
-                        Text(moment.format(DateTimeFormatter.ofPattern("HH:mm:ss")), maxLines = 1)
+                    OutlinedButton(onClick = { chooseMoment = true },
+                        modifier = (if (compact) Modifier.width(168.dp) else Modifier.weight(1f)).testTag("timeline-moment")) {
+                        Text(moment.format(DateTimeFormatter.ofPattern("dd.MM.yy HH:mm:ss")), maxLines = 1)
                     }
                     if (compact) {
                         TimelineControls(controller, state, Modifier.weight(1f))
@@ -225,8 +222,11 @@ import kotlinx.coroutines.delay
         includeRetained = true, tagPrefix = "timeline", maximum = ChronologyWorkspaceLimit) { selected ->
         cameraSelection = selected; chooseCameras = false
     }
-    if (chooseTime) ClipTimeDialog("timeline", moment.toLocalTime(), { chooseTime = false }) { time ->
-        controller.seek(state.day.atTime(time).atZone(state.zone).toInstant().toEpochMilli()); chooseTime = false
+    if (chooseMoment) ProductDateTimeDialog(DateTimePickerMode.DateTime, moment.toLocalDateTime(), "timeline", { chooseMoment = false },
+        accept = { state.zone.rules.getValidOffsets(it).isNotEmpty() }) { chosenMoment ->
+        val target = chosenMoment.atZone(state.zone).withEarlierOffsetAtOverlap()
+        val instant = if (chosenMoment == moment.toLocalDateTime().withNano(0)) moment.toInstant() else target.toInstant()
+        controller.seek(instant.toEpochMilli()); chooseMoment = false
     }
 }
 

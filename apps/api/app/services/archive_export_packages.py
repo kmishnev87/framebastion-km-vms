@@ -17,6 +17,7 @@ from sqlalchemy import text
 from app.models.camera import Camera
 from app.models.recording import ArchiveExportJob, RecordingSegment
 from app.services import archive_exports as exports
+from app.services.archive_export_storage import get_export_job, lock_export_request_id, package_write_model
 
 MAX_PACKAGE_CAMERAS = 16
 PACKAGE_MANIFEST_TYPE = "archive_export_package"
@@ -105,7 +106,9 @@ def create_export_package(db, *, actor, camera_ids, start_ts, end_ts, request_id
     job_id = str(request_id or uuid.uuid4())
     if db.get_bind().dialect.name == "postgresql":
         db.execute(text("SELECT pg_advisory_xact_lock(:namespace, :actor)"), {"namespace": 814218, "actor": actor.id})
-    existing = db.get(ArchiveExportJob, job_id) if request_id else None
+    if request_id:
+        lock_export_request_id(db, job_id)
+    existing = get_export_job(db, job_id) if request_id else None
     if existing is not None:
         if (existing.actor_user_id != actor.id or existing.package_items is None
                 or [item["camera_id"] for item in existing.package_items] != camera_ids or existing.start_ts != start
@@ -123,7 +126,7 @@ def create_export_package(db, *, actor, camera_ids, start_ts, end_ts, request_id
     except (OSError, RuntimeError):
         raise exports._safe_error(409, "insufficient_export_space") from None
     now = exports._utcnow_naive()
-    job = ArchiveExportJob(id=job_id, actor_user_id=actor.id, camera_id=None, camera_label_snapshot="package",
+    job = package_write_model(db)(id=job_id, actor_user_id=actor.id, camera_id=None, camera_label_snapshot="package",
         start_ts=start, end_ts=end, duration_seconds=duration, title=title, reason=reason,
         status=exports.EXPORT_STATUS_SCHEDULED, progress_percent=0, package_items=items,
         source_segment_count=sum(len(item.get("source_ids", ())) for item in items),
@@ -286,7 +289,7 @@ def generate_export_package(db, job, actor, root):
                 handle.flush()
                 os.fsync(handle.fileno())
             exports._render_checkpoint(98)
-            job = db.query(ArchiveExportJob).filter_by(id=job_id).populate_existing().with_for_update().one()
+            job = get_export_job(db, job_id, lock=True, required=True)
             if job.status != exports.EXPORT_STATUS_RENDERING:
                 raise RuntimeError("export_cancelled")
             output.parent.mkdir(parents=True, exist_ok=True)
@@ -309,7 +312,7 @@ def generate_export_package(db, job, actor, root):
         if published:
             raise
         db.rollback()
-        job = db.query(ArchiveExportJob).filter_by(id=job_id).populate_existing().with_for_update().one()
+        job = get_export_job(db, job_id, lock=True, required=True)
         code = "export_cancelled" if job.status == exports.EXPORT_STATUS_CANCELLING else str(error)
         if code in _INTERRUPT_CODES:
             job.package_items = reset_package_items(items)

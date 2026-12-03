@@ -117,6 +117,14 @@ def publish_runtime_compatibility(db: Session) -> dict[str, Any] | None:
     if state is None or state.schema_version != CURRENT_SCHEMA_VERSION:
         raise RuntimeCompatibilityBlocked("schema_compatibility_target_invalid")
     floor = target_compatibility_floor(PRODUCTION_MIGRATIONS, CURRENT_SCHEMA_VERSION)
+    # Published v19 could store packages in the original queue, and that
+    # runtime can do so again during rollback. Only the DB-enforced single
+    # clip contract can certify schema 18 or older. Never infer it from an
+    # empty table, or from the version string of the installed application.
+    if floor < 19 <= CURRENT_SCHEMA_VERSION:
+        from app.services.archive_export_storage import single_clip_store_has_guard
+        if not single_clip_store_has_guard(db):
+            floor = 19
     if floor == CURRENT_SCHEMA_VERSION:
         return None
     validate_current_target_schema(db)

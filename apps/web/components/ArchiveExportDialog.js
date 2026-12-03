@@ -10,6 +10,7 @@ import { productInstantInputValue } from "../lib/timezone";
 import { archiveClipOpen } from "../lib/archiveExportActivity";
 import ArchiveExportResult from "./ArchiveExportResult";
 import ArchiveExportEndField from "./ArchiveExportEndField";
+import ProductDateTimeField from "./ProductDateTimePicker";
 import { ArchiveCameraPicker, ArchivePackageCameras, packageLabel, packageReadyLabel } from "./ArchiveExportCameras";
 import { OperationDialog, useModalBodyScrollLock } from "./OperationFeedback";
 
@@ -38,9 +39,13 @@ export default function ArchiveExportDialog({ draft, onDraftChange, onClose, cam
   const [previewState, setPreviewState] = useState(null);
   const [endFeedback, setEndFeedback] = useState("");
   const [endPending, setEndPending] = useState(false);
+  const [startPending, setStartPending] = useState(false);
+  const [startInvalid, setStartInvalid] = useState(false);
   const infoId = useId();
+  const startId = useId();
   const [top, setTop] = useState(null);
   const modalRef = useRef(null);
+  const headerRef = useRef(null);
   const clipListRef = useRef(null);
   const closeRef = useRef(onClose);
   const deleteTriggerRef = useRef(null);
@@ -64,11 +69,11 @@ export default function ArchiveExportDialog({ draft, onDraftChange, onClose, cam
   const selectionKey = validRange && cameraKey ? `${cameraKey}|${start}|${end}` : "";
   const preview = previewState?.key === selectionKey ? previewState.data : null;
   const previewError = previewState?.key === selectionKey ? previewState.error : "";
-  const canCreate = Boolean(!endPending && validRange && (isPackage ? preview?.exportable_count : preview?.recorded_seconds)
+  const canCreate = Boolean(!startPending && !startInvalid && !endPending && validRange && (isPackage ? preview?.exportable_count : preview?.recorded_seconds)
     && preview?.can_start !== false && !previewError);
   const formatField = draft ? formatInput : value => productInstantInputValue(value, productTimezone) || (value || "");
   const limitLabel = Number.isFinite(maxEnd) ? archiveEndWallText(productInstantInputValue(new Date(maxEnd), productTimezone)) : "";
-  const limitCopy = endFeedback ? copy[endFeedback] : limitLabel ? copy.endLatest : copy.range;
+  const limitCopy = startInvalid ? copy.invalidTime : endFeedback ? copy[endFeedback] : limitLabel ? copy.endLatest : copy.range;
 
   useModalBodyScrollLock(true);
 
@@ -118,6 +123,7 @@ export default function ArchiveExportDialog({ draft, onDraftChange, onClose, cam
       if (event.key === "Escape" && event.target instanceof Element && event.target.closest('[data-clip-picker-open="true"]')) return;
       if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); closeRef.current?.(); }
       if (event.key !== "Tab") return;
+      if (event.target instanceof Element && event.target.closest("[data-product-picker]")) return;
       const elements = Array.from(modalRef.current?.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), summary') || []).filter((element) => element.getClientRects().length);
       const first = elements[0], last = elements[elements.length - 1];
       if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
@@ -126,7 +132,8 @@ export default function ArchiveExportDialog({ draft, onDraftChange, onClose, cam
     document.addEventListener("keydown", handleKey, true);
     window.addEventListener(archiveClipOpen, show);
     return () => { active = false; window.removeEventListener(archiveClipOpen, show);
-      document.removeEventListener("keydown", handleKey, true); if (previous?.isConnected) previous.focus?.({ preventScroll: true }); };
+      document.removeEventListener("keydown", handleKey, true);
+      if (source !== "event" && previous?.isConnected) previous.focus?.({ preventScroll: true }); };
   }, []);
 
   useEffect(() => {
@@ -162,6 +169,7 @@ export default function ArchiveExportDialog({ draft, onDraftChange, onClose, cam
     if (busy || deleteBusy) return;
     if (next === "saved") onPreviewChange?.(null);
     if (next === "new") selectReady("");
+    setStartPending(false); setStartInvalid(false);
     setEndPending(false);
     setMode(next);
   }
@@ -217,7 +225,7 @@ export default function ArchiveExportDialog({ draft, onDraftChange, onClose, cam
   <div ref={bindClipBackdrop} className={`modalBackdrop${top != null ? " archiveClipAnchoredBackdrop" : ""}`} data-clip-source={source}
     style={top != null ? { "--clip-top": `${top}px` } : undefined}>
     <div className="modal archiveExportModal archiveClipDialog" role="dialog" aria-modal={confirmingDelete ? undefined : true} aria-labelledby="archive-clip-title" data-source={source} ref={modalRef}>
-      <header className="modalHeader">
+      <header className="modalHeader" ref={headerRef}>
         <div><h2 className="archiveExportTitle" id="archive-clip-title">{copy.title}</h2>{source && <span className="archiveClipSource">{source === "event" ? copy.fromEvent : source === "chronology" ? copy.fromChronology : copy.fromRecordings}</span>}</div>
         <details className="archiveClipHelp">
           <summary className="archiveClipHeaderIcon" aria-label={copy.help} title={copy.help}>
@@ -242,9 +250,16 @@ export default function ArchiveExportDialog({ draft, onDraftChange, onClose, cam
                 <option value="">{copy.pickCamera}</option>{cameras.map((camera) => <option key={camera.id} value={camera.id}>{camera.name}{camera.deleted ? ` (${copy.cameraDeletedMark})` : ""}</option>)}
               </select></label>}
             <label className="archiveExportField"><span>{copy.reason}</span><input className="input" value={fields.reason} onChange={(event) => change("reason", event.target.value)} disabled={busy} maxLength={500} /></label>
-            <label className="archiveExportField"><span>{copy.start}</span><input className="input" type="datetime-local" step="1" value={formatField(fields.startTs)} onChange={(event) => change("startTs", event.target.value)} disabled={busy} /></label>
+            <div className="archiveExportField">
+              <label htmlFor={startId}>{copy.start}</label>
+              <ProductDateTimeField mode="datetime" value={formatField(fields.startTs)} label={copy.start} zone={productTimezone}
+                fieldId={startId} disabled={busy} allowEmpty portalRef={modalRef} headerRef={headerRef} aria-describedby={infoId}
+                placeholder={copy.endPlaceholder} onValidity={valid => setStartInvalid(!valid)} onPending={setStartPending}
+                validate={value => Number.isFinite(archiveExportInstant(value, productTimezone))}
+                onChange={value => change("startTs", value)}/>
+            </div>
             <ArchiveExportEndField start={start} end={end} max={maxEnd} zone={productTimezone} locale={locale}
-              disabled={busy} copy={copy} descriptionId={infoId} containerRef={modalRef} onCommit={commitEnd}
+              disabled={busy} copy={copy} descriptionId={infoId} containerRef={modalRef} headerRef={headerRef} onCommit={commitEnd}
               onPending={setEndPending} invalid={endFeedback === "endInvalidInput" || endFeedback === "endEarlier"} />
           </div>
           <p id={infoId} className="archiveClipLimit" role="status" data-end-feedback={endFeedback || undefined}>

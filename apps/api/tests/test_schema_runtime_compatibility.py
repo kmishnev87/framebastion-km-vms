@@ -8,7 +8,10 @@ import pytest
 
 from app.services import schema_runtime_compatibility as compat
 from app.services import schema_update_pipeline as pipeline
-from app.services.schema_migrations import MigrationRegistry, STAGE13721_CAMERA_SUB_PROFILE_TOKEN_MIGRATION, MigrationRegistryError
+from app.services.schema_migrations import (
+    ARCHIVE_EXPORT_PACKAGES_MIGRATION, ARCHIVE_EXPORT_ISOLATION_MIGRATION, GUARDED_ARCHIVE_EXPORT_ISOLATION_MIGRATION,
+    PRODUCTION_MIGRATIONS, MigrationRegistry, STAGE13721_CAMERA_SUB_PROFILE_TOKEN_MIGRATION, MigrationRegistryError,
+)
 from app.services.schema_update_compatibility import SchemaTransitionCompatibility
 from app.services.schema_update_types import SchemaControlError
 
@@ -40,6 +43,13 @@ def test_summary_uses_declaration_not_a_growing_list_of_future_ids(monkeypatch):
     assert summary["previous_runtime_compatibility"]["status"] == "compatible"
     assert summary["previous_runtime_compatibility"]["required_previous_runtime_protocol"] == 1
     assert pipeline._migration_summary([migration(floor=None)])["previous_runtime_compatibility"]["status"] == "blocked"
+
+
+def test_package_repair_keeps_the_published_path_and_bypasses_it_for_new_updates():
+    assert PRODUCTION_MIGRATIONS.path(18, 19) == [ARCHIVE_EXPORT_PACKAGES_MIGRATION]
+    assert PRODUCTION_MIGRATIONS.path(18, 20) == [GUARDED_ARCHIVE_EXPORT_ISOLATION_MIGRATION]
+    assert PRODUCTION_MIGRATIONS.path(19, 20) == [ARCHIVE_EXPORT_ISOLATION_MIGRATION]
+    assert PRODUCTION_MIGRATIONS.path(17, 20)[-1] is GUARDED_ARCHIVE_EXPORT_ISOLATION_MIGRATION
 
 
 @pytest.fixture

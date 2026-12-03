@@ -5,7 +5,7 @@ import uuid
 from datetime import datetime, timedelta
 from zipfile import ZIP_STORED, ZipFile
 
-from app.models.recording import ArchiveExportJob
+from app.models.recording import ArchiveExportJob, ArchiveExportPackageJob
 from test_archive_export_stage11 import api_db, client, add_user, add_camera, add_media_segment, add_segment, auth_headers
 from test_archive_export_pro_queue import render_next, utc
 
@@ -31,7 +31,11 @@ def test_three_camera_package_with_one_missing_and_one_unreadable(client, api_db
     assert queued.status_code == 200 and queued.json()["status"] == "queued"
     job = queued.json()["id"]
     assert client.post("/archive/exports/package", json=payload, headers=headers).json()["id"] == job
-    assert db.query(ArchiveExportJob).count() == 1
+    assert db.query(ArchiveExportJob).count() == 0
+    assert db.query(ArchiveExportPackageJob).count() == 1
+    assert client.post("/archive/exports", headers=headers, json={"camera_id": member.id,
+        "start_ts": selection["start_ts"], "end_ts": selection["end_ts"], "request_id": job,
+        "background": True}).status_code == 409
     assert not client.get("/archive/exports?saved_only=true", headers=headers).json()["items"]
 
     render_next(db)

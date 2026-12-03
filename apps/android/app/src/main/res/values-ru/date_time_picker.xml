@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="picker_choose_date">Выбрать дату</string>
+    <string name="picker_choose_date_time">Выбрать дату и время</string>
+    <string name="picker_previous_month">Предыдущий месяц</string>
+    <string name="picker_next_month">Следующий месяц</string>
+</resources>

@@ -24,7 +24,11 @@ def init_db() -> None:
     validate_schema_version_pre_bootstrap(engine, pre_bootstrap_shape)
     fresh_install = not pre_bootstrap_shape.tables
     if fresh_install:
-        Base.metadata.create_all(bind=engine)
+        from app.services.archive_export_storage import PACKAGE_TABLE, create_package_store
+        with engine.begin() as conn:
+            tables = [table for table in Base.metadata.sorted_tables if table.name != PACKAGE_TABLE]
+            Base.metadata.create_all(bind=conn, tables=tables)
+            create_package_store(conn)
         migrate_user_table()
         migrate_camera_table()
         migrate_system_settings_table()
