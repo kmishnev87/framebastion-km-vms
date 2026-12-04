@@ -52,6 +52,7 @@ function pageControls(sources, targetMs) {
     tilesRef: sources.tilesRef, workspaceSession: "test-session", workspaceGenerationRef: { current: 1 },
     getAuthToken: () => context.workspaceSession, eventPlaybackRef: { current: null },
     activeSeekActionRef: { current: null }, seekActionIdRef: { current: 0 }, playRequested: false,
+    recordingJumpRef: { current: null }, setRecordingJumpDirection: noop,
     playbackResolverRef: sources.h.result.playbackResolverRef, playbackMapRef: sources.h.result.playbackMapRef,
     resolvePlaybackForTimestamp: (...args) => sources.h.result.resolvePlaybackForTimestamp(...args),
     formatProductTimestampParam: date => date.toISOString(),
@@ -62,7 +63,7 @@ function pageControls(sources, targetMs) {
     setEventPreparing(value) { context.eventPreparing = value; },
   };
   vm.runInNewContext(section("  function isWorkspaceCurrent(", "  async function loadCameras(")
-    + section("  function startSeekAction(", "  function addTile(")
+    + section("  function cancelRecordingJump(", "  function addTile(")
     + section("  function handlePlay(", "  function formatDateTimeLocalInput(")
     + section("  async function handleTimelineSelect(", "  function handleZoomOut("), context);
   sources.update({ getEventPlaybackAt: ms => context.getEventPlaybackAt(ms),
@@ -267,7 +268,7 @@ test("a server without the batch route falls back once without losing camera ide
   resolveInitial(a.requests.slice(3), 30); await seek; a.h.unmount();
 });
 
-test("the player uses a fresh batch grant once and asks for a new one on recovery", async () => {
+test("the player uses windowed reads with either grant and leaves the download URL unwindowed", async () => {
   const source = read("components/ArchiveTilePlayer.js");
   const start = source.indexOf("  async function buildMediaUrl(");
   const end = source.indexOf("  async function handleUnsupportedDownload(", start);
@@ -276,11 +277,18 @@ test("the player uses a fresh batch grant once and asks for a new one on recover
     batchGrant: { token: "fixture-batch", expiresAt: Date.now() + 60_000 } };
   const context = { playback, URLSearchParams, issueChronologyMediaToken: async () => "fixture-refreshed-" + ++issued };
   vm.runInNewContext(source.slice(start, end) + "\nthis.build = buildMediaUrl;", context);
-  assert.match(await context.build(undefined, true), /media_token=fixture-batch/);
+  const first = new URL(await context.build(undefined, { useBatchGrant: true, windowed: true }), "https://fixture.test");
+  assert.equal(first.searchParams.get("media_token"), "fixture-batch");
+  assert.equal(first.searchParams.get("browser_window"), "true");
   assert.equal(issued, 0);
-  assert.match(await context.build(undefined, false), /media_token=fixture-refreshed-1/);
+  const recovered = new URL(await context.build(undefined, { windowed: true }), "https://fixture.test");
+  assert.equal(recovered.searchParams.get("media_token"), "fixture-refreshed-1");
+  assert.equal(recovered.searchParams.get("browser_window"), "true");
   playback.batchGrant.expiresAt = Date.now();
-  assert.match(await context.build(undefined, true), /media_token=fixture-refreshed-2/);
+  assert.match(await context.build(undefined, { useBatchGrant: true, windowed: true }), /media_token=fixture-refreshed-2/);
+  const download = new URL(await context.build(), "https://fixture.test");
+  assert.equal(download.searchParams.get("media_token"), "fixture-refreshed-3");
+  assert.equal(download.searchParams.has("browser_window"), false);
 });
 
 test("a confirmed historical gap does not poll per tick and warms its next file without starting early", async () => {

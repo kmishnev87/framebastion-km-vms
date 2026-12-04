@@ -10,7 +10,7 @@ from starlette.background import BackgroundTask
 CHUNK_SIZE = 1024 * 1024
 
 
-def _single_byte_range(range_header: str, file_size: int) -> tuple[int, int]:
+def _single_byte_range(range_header: str, file_size: int, *, open_range_limit: int | None = None) -> tuple[int, int]:
     try:
         units, range_spec = range_header.split("=", 1)
         if units.strip().lower() != "bytes" or "," in range_spec:
@@ -24,7 +24,9 @@ def _single_byte_range(range_header: str, file_size: int) -> tuple[int, int]:
             end = file_size - 1
         else:
             start = int(start_value)
-            end = int(end_value) if end_value else file_size - 1
+            end = int(end_value) if end_value else (
+                start + open_range_limit - 1 if open_range_limit else file_size - 1
+            )
     except (TypeError, ValueError, AttributeError) as exc:
         raise HTTPException(status_code=400, detail="Invalid Range header") from exc
 
@@ -43,6 +45,7 @@ def stream_video(
     media_type: str = "application/octet-stream",
     *,
     filename: str | None = None,
+    open_range_limit: int | None = None,
 ) -> StreamingResponse:
     target = Path(file_path)
     # Open before sending headers. A verified move may unlink the source after
@@ -64,7 +67,7 @@ def stream_video(
         start = 0
         end = file_size - 1
         if range_header:
-            start, end = _single_byte_range(range_header, file_size)
+            start, end = _single_byte_range(range_header, file_size, open_range_limit=open_range_limit)
     except BaseException:
         source.close()
         raise
@@ -107,13 +110,14 @@ def stream_video(
     )
 
 
-def stream_archive_file(db, request, segment, *, resolve_path, media_type, get_filename=None):
+def stream_archive_file(db, request, segment, *, resolve_path, media_type, get_filename=None, open_range_limit=None):
     for attempt in range(2):
         previous_root = segment.archive_root_id
         try:
             path = resolve_path(segment)
             return stream_video(request, path, media_type(segment, path) or "application/octet-stream",
-                                filename=get_filename(segment, path) if get_filename else None)
+                                filename=get_filename(segment, path) if get_filename else None,
+                                open_range_limit=open_range_limit)
         except (HTTPException, FileNotFoundError) as exc:
             if isinstance(exc, HTTPException) and exc.status_code not in (404, 409):
                 raise

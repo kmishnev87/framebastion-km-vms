@@ -1,14 +1,14 @@
 {
   "schema_version": 1,
   "product": "KM VMS",
-  "version": "1.0.26",
-  "tag": "v1.0.26",
-  "title": "FrameBastion — KM VMS 1.0.26",
-  "summary": "Export a multicamera incident as one ZIP with separate videos and an offline timeline.",
+  "version": "1.0.27",
+  "tag": "v1.0.27",
+  "title": "FrameBastion — KM VMS 1.0.27",
+  "summary": "Fix synchronized playback across up to 16 recordings in web and offline Chronology.",
   "release_channel": "public-github",
   "source_kind": "github-release",
   "source_repo": "kmishnev87/framebastion-km-vms",
-  "source_ref": "v1.0.26",
+  "source_ref": "v1.0.27",
   "evidence_model": "semver_tag_resolves_to_commit",
   "commit_sha": null,
   "published_at": null,
@@ -20,35 +20,35 @@
     "target_version": 20
   },
   "changelog": [
-    "Multicamera export creates one ZIP with separate playable MP4 files and an offline Chronology viewer. The timeline shows gaps; individual videos contain only recorded footage.",
-    "The export copies video as-is when possible. If compatibility or the cut requires encoding, it uses high-quality settings without reducing frame size or frame rate.",
-    "Web Chronology adds Previous recording, which jumps to the start of the preceding recording. Earlier exports remain available."
+    "Web Chronology no longer gets stuck waiting for other recordings when paused players occupy the browser's HTTP connections.",
+    "The offline player prepares local videos in groups for a synchronized start. It preserves gaps and retries a stalled file.",
+    "Use fullscreen for the entire offline workspace and hide either panel independently. Export again to get the new player in your ZIP."
   ],
   "title_i18n": {
-    "en": "FrameBastion — KM VMS 1.0.26",
-    "ru": "FrameBastion — KM VMS 1.0.26",
-    "zh-CN": "FrameBastion — KM VMS 1.0.26"
+    "en": "FrameBastion — KM VMS 1.0.27",
+    "ru": "FrameBastion — KM VMS 1.0.27",
+    "zh-CN": "FrameBastion — KM VMS 1.0.27"
   },
   "summary_i18n": {
-    "en": "Export a multicamera incident as one ZIP with separate videos and an offline timeline.",
-    "ru": "Многокамерный экспорт скачивается одним ZIP с отдельными видео и автономной Хронологией.",
-    "zh-CN": "将多摄像机事件导出为一个 ZIP，内含独立视频和离线时间轴。"
+    "en": "Fix synchronized playback across up to 16 recordings in web and offline Chronology.",
+    "ru": "Исправлено синхронное воспроизведение до 16 записей в веб-Хронологии и в автономном HTML.",
+    "zh-CN": "修复网页和离线时间轴中最多 16 路录像的同步播放。"
   },
   "changelog_i18n": {
     "en": [
-      "Multicamera export creates one ZIP with separate playable MP4 files and an offline Chronology viewer. The timeline shows gaps; individual videos contain only recorded footage.",
-      "The export copies video as-is when possible. If compatibility or the cut requires encoding, it uses high-quality settings without reducing frame size or frame rate.",
-      "Web Chronology adds Previous recording, which jumps to the start of the preceding recording. Earlier exports remain available."
+      "Web Chronology no longer gets stuck waiting for other recordings when paused players occupy the browser's HTTP connections.",
+      "The offline player prepares local videos in groups for a synchronized start. It preserves gaps and retries a stalled file.",
+      "Use fullscreen for the entire offline workspace and hide either panel independently. Export again to get the new player in your ZIP."
     ],
     "ru": [
-      "Многокамерный экспорт — один ZIP с отдельными MP4 и автономной Хронологией. Шкала показывает пропуски; в отдельных роликах только записанное видео.",
-      "Видео копируется как есть, когда это возможно. Если перекодирование необходимо, используются настройки высокого качества без снижения разрешения и частоты кадров.",
-      "В веб-Хронологии есть переход к началу предыдущей записи. Ранее созданные клипы остаются доступны."
+      "Веб-Хронология больше не застревает на ожидании других записей, когда загрузки остановленных плиток занимают подключения браузера.",
+      "Автономный плеер готовит ролики группами и запускает их синхронно. Он сохраняет пропуски и пробует переоткрыть зависший файл.",
+      "В автономной Хронологии есть общий полный экран и отдельное скрытие обеих панелей. Чтобы получить новый плеер в ZIP, сформируйте экспорт заново."
     ],
     "zh-CN": [
-      "新的多摄像机导出提供一个 ZIP，内含独立可播放的 MP4 和离线时间轴。时间轴保留原始空白，独立视频仅包含有录像的内容。",
-      "源编码和剪切边界允许时直接复制视频；必须转换时使用高质量编码，不降低分辨率或帧率。",
-      "网页时间轴增加上一段和下一段录像控件；向前返回时从上一段录像的开头播放。以前导出的片段仍可使用。"
+      "暂停的视频占用浏览器 HTTP 连接时，网页时间轴不再一直等待其他录像。",
+      "新导出的离线播放器分批准备本地视频，并从同一时间点开始播放。保留录像空白，单个文件停止加载时可重试，不丢弃其他录像。",
+      "离线时间轴支持工作区全屏，可分别隐藏摄像机面板和时间轴。旧 ZIP 内的播放器不会更新；请重新导出以获取新版。"
     ]
   }
 }

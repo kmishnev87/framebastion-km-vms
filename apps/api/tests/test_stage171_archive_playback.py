@@ -4,7 +4,8 @@ from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request
+from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import QueuePool
@@ -30,6 +31,33 @@ def test_real_media_routes_release_db_before_streaming(router, path):
     route = next(value for value in router.routes if value.path == path)
     dependency = next(value for value in route.dependant.dependencies if value.call is get_db)
     assert dependency.scope == "function"
+
+
+def test_browser_window_finishes_open_ranges_without_truncating_the_recording(tmp_path):
+    source = tmp_path / "synthetic-video.mp4"
+    content = b"0123456789"
+    source.write_bytes(content)
+    app = FastAPI()
+
+    @app.get("/stream")
+    def route(request: Request, windowed: bool = False):
+        return stream_video(request, source, "video/mp4", open_range_limit=4 if windowed else None)
+
+    with TestClient(app) as client:
+        chunks = [client.get("/stream?windowed=true", headers={"Range": f"bytes={start}-"})
+                  for start in (0, 4, 8)]
+        assert [response.status_code for response in chunks] == [206, 206, 206]
+        assert [response.headers["Content-Range"] for response in chunks] == [
+            "bytes 0-3/10", "bytes 4-7/10", "bytes 8-9/10",
+        ]
+        assert [int(response.headers["Content-Length"]) for response in chunks] == [4, 4, 2]
+        assert b"".join(response.content for response in chunks) == content
+        assert client.get("/stream", headers={"Range": "bytes=1-"}).content == content[1:]
+        assert client.get("/stream?windowed=true", headers={"Range": "bytes=1-8"}).content == content[1:9]
+        assert client.get("/stream?windowed=true", headers={"Range": "bytes=-8"}).content == content[-8:]
+        assert client.get("/stream?windowed=true").content == content
+        beyond = client.get("/stream?windowed=true", headers={"Range": "bytes=10-"})
+        assert beyond.status_code == 416 and beyond.headers["Content-Range"] == "bytes */10"
 
 
 def test_range_stream_does_not_need_the_db_after_admission(tmp_path):

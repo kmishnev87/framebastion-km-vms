@@ -247,7 +247,7 @@ export default function ArchiveTilePlayer({
     tick();
   }
 
-  async function buildMediaUrl(signal, useBatchGrant = false) {
+  async function buildMediaUrl(signal, { useBatchGrant = false, windowed = false } = {}) {
     if (!playback?.cameraId || !playback?.relPath) return "";
     const grant = playback.batchGrant;
     const mediaToken = useBatchGrant && grant?.expiresAt > Date.now() + 5000
@@ -261,6 +261,7 @@ export default function ArchiveTilePlayer({
       params.set("rel_path", playback.relPath);
     }
     params.set("media_token", mediaToken);
+    if (windowed) params.set("browser_window", "true");
     return (
       `/api/chronology/file?${params.toString()}`
     );
@@ -509,7 +510,7 @@ export default function ArchiveTilePlayer({
       const timeout = setTimeout(() => controller.abort(), 12000);
       tokenTimeout = timeout;
       try {
-        const src = await buildMediaUrl(controller.signal, refreshAttempts === 0);
+        const src = await buildMediaUrl(controller.signal, { useBatchGrant: refreshAttempts === 0, windowed: true });
         if (cancelled || sequence !== loadSequence) return;
         currentSourceRef.current = {
           playbackKey: playback?.playbackKey || "",

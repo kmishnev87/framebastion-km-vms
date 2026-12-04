@@ -173,21 +173,24 @@
   }
   const chosen = new Set(index.entries.map(camera=>camera.id));
   const tiles = new Map(), cards = new Map();
+  const openingFiles = new Set();
+  const FILES_OPENING_LIMIT = 4, FILE_WAIT_MS = 5000;
   const camerasById = new Map(index.entries.map(camera => [camera.id,camera]));
   let audible = null, position = index.from, layout = "auto", shouldPlay = false;
   let fullTile = null, wasNativeFullscreen = false, focusOnExit = null, draggedCamera = null;
   let workspaceFullscreen = false, sidebarCollapsed = false, timelineCollapsed = false;
-  let clockAt = performance.now(), clockWall = position, speed = 1, frame = 0, stamp = 0;
+  let clockAt = performance.now(), clockWall = position, clockRunning = false, speed = 1, frame = 0, stamp = 0;
+  let repaintQueued = false;
   let lastRenderedSecond = null;
   const empty = make("div","chronologyEmpty");
   empty.append(make("span","chronologyEmptyTitle",text.empty));
 
   function point(now=performance.now()) {
-    return shouldPlay ? Math.min(index.to,clockWall + (now-clockAt)*speed) : position;
+    return clockRunning ? Math.min(index.to,clockWall + (now-clockAt)*speed) : position;
   }
   function navigate(when) {
     position = clamp(when,index.from,index.to);
-    clockAt = performance.now(); clockWall = position; stamp++;
+    clockRunning=false; stamp++;
     if (position === index.to) shouldPlay = false;
     paint(true);
     schedule();
@@ -363,7 +366,7 @@
     node.tabIndex = -1;
     node.setAttribute("aria-label",camera.name);
     video.muted = audible!==camera.id;
-    video.playsInline=true; video.preload="metadata";
+    video.playsInline=true;
     full.type=close.type="button";
     labelButton(full,`${text.full}: ${camera.name}`);
     labelButton(close,`${text.remove}: ${camera.name}`);
@@ -374,7 +377,8 @@
     head.append(full,close);
     viewport.append(video,placeholder);
     node.append(head,viewport);
-    const tile={node,video,viewport,placeholder,placeholderFull,placeholderShort,camera,full,failed:false,part:null,stamp:-1,pendingPlay:false,lastSeek:0};
+    const tile={node,video,viewport,placeholder,placeholderFull,placeholderShort,camera,full,failed:false,retried:false,
+      part:null,stamp:-1,pendingPlay:null,lastSeek:0,wait:null};
     full.onclick=()=>toggleTileFullscreen(tile);
     viewport.ondblclick=event=> {
       if (event.target.closest(".chronologyFullscreenPanel")) return;
@@ -382,56 +386,112 @@
       toggleTileFullscreen(tile);
     };
     tiles.set(camera.id,tile);
-    const repaint = () => { if (tiles.get(camera.id)===tile) renderTile(tile,point()); };
-    for (const name of ["loadedmetadata","loadeddata","canplay","seeked","waiting"]) video.addEventListener(name,repaint);
-    video.addEventListener("error",()=>{ if (video.error) { tile.failed=true; repaint(); } });
-    video.src=new URL(camera.file.split("/").map(encodeURIComponent).join("/"),location.href).href;
+    for (const name of ["loadedmetadata","loadeddata","canplay","seeked","waiting"]) video.addEventListener(name,refreshMedia);
+    video.addEventListener("error",()=>{
+      if (tiles.get(camera.id)!==tile || !video.error || !video.hasAttribute("src")) return;
+      failMedia(tile,[2,3].includes(video.error.code));
+      refreshMedia();
+    });
     return node;
+  }
+  function refreshMedia() {
+    if (repaintQueued || frame) return; // A running (or waiting) group already has a frame scheduled.
+    repaintQueued=true;
+    queueMicrotask(()=>{
+      repaintQueued=false;
+      if (!frame) paint();
+    });
+  }
+  function stopWaiting(tile) {
+    if (tile.wait!==null) clearTimeout(tile.wait);
+    tile.wait=null;
+  }
+  function closeMedia(tile) {
+    stopWaiting(tile);
+    openingFiles.delete(tile);
+    tile.pendingPlay=null; tile.part=null; tile.stamp=-1; tile.lastSeek=0;
+    tile.video.pause();
+    if (tile.video.hasAttribute("src")) {
+      tile.video.removeAttribute("src");
+      tile.video.load();
+    }
+  }
+  function failMedia(tile,retry) {
+    closeMedia(tile);
+    if (!retry || tile.retried) tile.failed=true;
+    else tile.retried=true;
+  }
+  function waitForMedia(tile) {
+    if (tile.wait===null && tile.video.hasAttribute("src")) {
+      tile.wait=setTimeout(()=>{
+        failMedia(tile,true);
+        refreshMedia();
+      },FILE_WAIT_MS);
+    }
+    return "loading";
+  }
+  function openMedia(tile) {
+    if (openingFiles.size>=FILES_OPENING_LIMIT) return;
+    openingFiles.add(tile);
+    tile.video.preload="auto";
+    tile.video.src=new URL(tile.camera.file.split("/").map(encodeURIComponent).join("/"),location.href).href;
   }
   function removeTile(camera) {
     const tile=tiles.get(camera.id);
     if (!tile) return;
     if (fullTile === tile) leaveTileFullscreen(true,false);
     tiles.delete(camera.id);
-    tile.video.pause();
-    tile.video.removeAttribute("src");
-    tile.video.load();
+    closeMedia(tile);
     tile.node.remove();
     if (audible===camera.id) audible=null;
   }
-  function renderTile(tile,when) {
+  function prepareTile(tile,when,now) {
     const mapped=at(tile.camera.parts,when), video=tile.video;
     if (!mapped) {
-      video.pause();
+      if (openingFiles.has(tile)) closeMedia(tile);
+      else stopWaiting(tile);
       tile.part=null;
-      state(tile,"gap"); return;
+      return "gap";
     }
-    if (tile.failed || video.error || (video.readyState>=1 && (!Number.isFinite(video.duration)
-      || Math.abs(video.duration-tile.camera.duration)>.20))) {
-      tile.failed=true;
-      video.pause();
-      state(tile,"error"); return;
+    if (tile.failed) return "error";
+    if (!video.hasAttribute("src")) openMedia(tile);
+    if (video.error) return waitForMedia(tile); // Let the media error handler classify the failed open.
+    if (video.readyState<1) return waitForMedia(tile);
+    if (!Number.isFinite(video.duration) || Math.abs(video.duration-tile.camera.duration)>.20) {
+      failMedia(tile,false);
+      return "error";
     }
-    if (video.readyState<1) { state(tile,"loading"); return; }
     const target=Math.min(mapped.media, Math.max(mapped.part.lo, video.duration-.01));
     const changed=tile.part!==mapped.part || tile.stamp!==stamp;
-    const now=performance.now();
-    if (!video.seeking && (changed || (shouldPlay && Math.abs(video.currentTime-target)>.28 && now-tile.lastSeek>650))) {
+    const drift=Math.abs(video.currentTime-target);
+    const resync=shouldPlay && (clockRunning ? drift>.28 && now-tile.lastSeek>650 : drift>.08);
+    if (!video.seeking && (changed || resync)) {
       tile.part=mapped.part; tile.stamp=stamp; tile.lastSeek=now;
-      if (Math.abs(video.currentTime-target)>.002) {
+      if (drift>.002) {
         video.pause(); video.currentTime=target;
       }
     }
-    const ready=video.readyState>=2 && !video.seeking;
-    state(tile,ready?"ready":"loading");
-    if (!shouldPlay || !ready) video.pause();
-    else if (video.paused && !tile.pendingPlay) {
-      tile.pendingPlay=true;
-      video.playbackRate=speed;
-      video.play().catch(()=>{}).finally(()=>{tile.pendingPlay=false;});
-    } else if (video.playbackRate!==speed) video.playbackRate=speed;
+    // At the last frame there may be no future frame to buffer.
+    const required=shouldPlay && video.duration-target>.12 ? 3 : 2;
+    if (video.seeking || video.readyState<required) return waitForMedia(tile);
+    stopWaiting(tile);
+    tile.retried=false;
+    openingFiles.delete(tile);
+    return "ready";
   }
-  function paint(force=false) {
+  function playTile(tile) {
+    const video=tile.video;
+    if (video.playbackRate!==speed) video.playbackRate=speed;
+    if (!video.paused || video.ended || tile.pendingPlay) return;
+    const attempt=video.play();
+    tile.pendingPlay=attempt;
+    attempt.catch(error=>{
+      if (tile.pendingPlay!==attempt || tiles.get(tile.camera.id)!==tile || error.name==="AbortError") return;
+      failMedia(tile,false);
+      refreshMedia();
+    }).finally(()=>{if (tile.pendingPlay===attempt) tile.pendingPlay=null;});
+  }
+  function paint(force=false,now=performance.now()) {
     const second = Math.floor(position/1000);
     if (force || second!==lastRenderedSecond) {
       const label=timeFormat.format(position);
@@ -442,7 +502,22 @@
     }
     seek.value=String(Math.round(position-index.from));
     $("ruler-cursor").style.left=((position-index.from)/span*100)+"%";
-    for (const tile of tiles.values()) renderTile(tile,position);
+    let loading=false;
+    for (const tile of tiles.values()) {
+      const prepared=prepareTile(tile,position,now);
+      state(tile,prepared);
+      loading ||= prepared==="loading";
+    }
+    // Keep real gaps on the timeline; only a camera with expected media can
+    // hold the clock. A file that fails explicitly must not stall the rest.
+    const run=shouldPlay&&!loading;
+    if (clockRunning!==run) {
+      clockRunning=run; clockAt=now; clockWall=position;
+    }
+    for (const tile of tiles.values()) {
+      if (run && tile.viewport.dataset.state==="ready") playTile(tile);
+      else if (!tile.video.paused) tile.video.pause();
+    }
     if (play.getAttribute("aria-pressed") !== String(shouldPlay) || !play.title) {
       play.firstElementChild.textContent=shouldPlay?"❚❚":"▶";
       labelButton(play,shouldPlay?text.pause:text.play);
@@ -456,7 +531,7 @@
     frame=0;
     position=point(now);
     if (position===index.to) shouldPlay=false;
-    paint();
+    paint(false,now);
     schedule();
   }
   function schedule() {
@@ -606,7 +681,6 @@
     position=point();
     if (!shouldPlay && position===index.to) navigate(index.from);
     shouldPlay=!shouldPlay;
-    clockAt=performance.now(); clockWall=position;
     paint(true); schedule();
   };
   const rates=[...$("rate").querySelectorAll("[data-rate]")];

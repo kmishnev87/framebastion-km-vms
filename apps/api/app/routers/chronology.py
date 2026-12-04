@@ -858,6 +858,7 @@ def chronology_file(
     archive_root_id: str | None = Query(default=None),
     playback_ref: str | None = Query(default=None),
     media_token: str = Query(...),
+    browser_window: bool = False,
     db: Session = Depends(get_db, scope="function"),
     request: Request = None,
 ):
@@ -880,5 +881,9 @@ def chronology_file(
         media_area="chronology",
     )
 
+    # A browser can stop reading mid-response once a paused video has buffered
+    # enough. Finish open-ended ranges before one tile can keep an HTTP/1.1
+    # connection from the rest of the group. Downloads/other clients opt out.
     return stream_archive_file(db, request, segment, resolve_path=_resolve_segment_path,
-                               media_type=lambda item, path: _segment_media_metadata(item, path)["mime_type"])
+                               media_type=lambda item, path: _segment_media_metadata(item, path)["mime_type"],
+                               open_range_limit=2 * 1024 * 1024 if browser_window else None)
