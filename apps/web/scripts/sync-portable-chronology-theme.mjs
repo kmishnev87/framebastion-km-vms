@@ -23,6 +23,7 @@ const base = /^(?::root|html|body|\*|button|input|select|textarea|\.layoutShell|
 const timeline = /^\.(?:chronologyTimeline\w+|archiveCenterHint)(?:$|[. :>])/;
 const gridIcon = /^\.workspaceAlignGridIcon(?:Line)?(?:$|\.)/;
 const soundIcon = /^\.liveWorkspaceAudio(?:Button|Icon|Speaker|Wave)(?:$|[. :>])/;
+const fullscreenTabs = /^\.(?:chronologySystemFullscreenBody|chronologySidebarTab|chronologyTimelineTab)(?:$|[. :>])/;
 const workspace = /^\.(?:chronologyLayout|chronologyShell|chronologyMain|chronologyTimelinePanel|chronologyPanelHeader|chronologyPanelTitle|chronologyPanelActions|chronologyCameraPanel|chronologyCameraList|chronologyCameraItem|chronologyCameraName|chronologyCameraMeta|chronologyAlignButton|chronologyToolbar|chronologyTransportGroup|chronologyIconButton|chronologySpeedGroup|chronologySpeedButton|chronologyPlayButton|chronologyPlayGlyph|chronologyTimelineWrap|chronologyWorkspace|chronologyTile|chronologyTileBar|chronologyTileTitle|chronologyTileButton|chronologyTileVideo|chronologyFullscreen\w+|chronologyEmpty(?:Title)?|workspaceGridHeader)(?:$|[. :>])/;
 
 const sources = [
@@ -30,7 +31,7 @@ const sources = [
   ["60-responsive-shared.css", s => base.test(s)],
   ["80-chronology-timeline.css", s => timeline.test(s)],
   ["90-live-workspace.css", s => gridIcon.test(s) || soundIcon.test(s)],
-  ["100-chronology-workspace.css", s => (workspace.test(s) && !s.includes("systemFullscreen"))
+  ["100-chronology-workspace.css", s => workspace.test(s) || fullscreenTabs.test(s)
     || s.startsWith(".fullscreenScrubber ") || s.startsWith(":is(.liveWorkspacePanelHeader, .chronologyPanelHeader).workspaceGridHeader")],
 ];
 

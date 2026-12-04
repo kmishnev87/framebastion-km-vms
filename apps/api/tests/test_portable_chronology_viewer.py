@@ -50,6 +50,16 @@ class PortableViewerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             video_member("file:///somewhere", 7, "Ворота", "a" * 64)
 
+    def test_workspace_fullscreen_has_independent_panel_controls_and_product_styles(self):
+        html = viewer_html({"viewer_version": 1}).decode()
+        self.assertIn('id="workspace-fullscreen" data-workspace-action="fullscreen"', html)
+        self.assertIn('id="workspace-sidebar-toggle" aria-controls="camera-panel"', html)
+        self.assertIn('id="workspace-timeline-toggle" aria-controls="timeline-home"', html)
+        self.assertIn('id="workspace-exit" hidden', html)
+        self.assertIn('id="fullscreen-exit"', html)  # Separate per-camera mode.
+        self.assertIn(".chronologySidebarTab,", html)
+        self.assertIn(".chronologyShell.systemFullscreen .chronologyCameraPanel", html)
+
     def test_non_finite_offset_is_not_exported_as_json(self):
         with self.assertRaises(ValueError):
             viewer_html({"offset": float("inf")})

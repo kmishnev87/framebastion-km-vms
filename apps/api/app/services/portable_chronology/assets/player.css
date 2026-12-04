@@ -18,10 +18,15 @@
 .portableChronology .chronologyCameraItem {
   width: 100%;
   text-align: left;
+  transition-property: border-color, box-shadow;
 }
-.portableChronology .chronologyCameraItem:hover {
+.portableChronology .portableShell:not(.systemFullscreen) .chronologyCameraItem:hover {
   border-color: #93c5fd;
   background: #eff6ff;
+}
+.portableChronology .portableShell.systemFullscreen .chronologyCameraItem:hover {
+  border-color: #60a5fa;
+  background: #1e3a5f;
 }
 .portableChronology .chronologyCameraItem:focus-visible { outline-offset: -2px; }
 .portableChronology .chronologyCameraPanel { scrollbar-gutter: auto; transition: none; }
@@ -101,6 +106,41 @@
   .portableHintShort { display: block; }
 }
 
+html.portableWorkspaceFullscreen {
+  overflow: hidden;
+  scrollbar-gutter: auto;
+}
+.portableChronology.chronologySystemFullscreenBody { overflow: hidden; }
+.portableChronology .portableShell.systemFullscreen {
+  width: 100dvw;
+  height: 100dvh;
+}
+.portableChronology .portableShell.systemFullscreen .chronologyMain { min-height: 0; }
+.portableChronology .portableShell.systemFullscreen .portableWorkspace {
+  flex: 1 1 0;
+  height: auto;
+}
+.portableChronology .portableShell.systemFullscreen.sidebarCollapsed.timelineCollapsed {
+  padding: 0;
+  gap: 0;
+}
+.portableChronology .portableShell.systemFullscreen.sidebarCollapsed.timelineCollapsed .portableWorkspace {
+  border: 0;
+  border-radius: 0;
+}
+.portableShell .portableWorkspaceExit {
+  position: absolute;
+  z-index: 5101;
+  top: 8px;
+  right: 8px;
+  margin: 0;
+  width: 32px;
+  height: 30px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+}
+.portableShell.timelineCollapsed .portableWorkspaceExit { top: 42px; }
 .portableShell:fullscreen { background: #020617; }
 .portableShell[data-tile-fullscreen="true"] .chronologyWorkspace { z-index: 31; }
 .portableShell[data-tile-fullscreen="true"] .chronologyTile:not(.fullscreen) { visibility: hidden; }
@@ -144,6 +184,14 @@
   .portableChronology .chronologyTimelineFrame { --chronology-axis-left: 108px; }
   .portableChronology .chronologyWorkspace { flex: 0 0 auto; height: clamp(360px, 62dvh, 620px); }
   .portableChronology .chronologyFullscreenPanel { width: calc(100dvw - 32px); }
+  /* The product camera drawer overlays the narrow workspace. Leave the
+     timeline tab in the uncovered strip so either panel can close first. */
+  .portableChronology .portableShell.systemFullscreen.sidebarOpen .chronologyTimelineTab {
+    left: auto;
+    right: 0;
+    width: clamp(36px, calc(100% - 278px), 56px);
+    transform: none;
+  }
 }
 @media (max-width: 520px) {
   .portableChronology .chronologyTimelineFrame { --chronology-axis-left: 95px; }

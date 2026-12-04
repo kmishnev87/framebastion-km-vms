@@ -733,6 +733,33 @@ textarea {
   gap: 8px;
 }
 
+.chronologySystemFullscreenBody .topNav {
+  display: none;
+}
+
+.chronologySystemFullscreenBody .mainContent {
+  padding: 0;
+}
+
+.chronologyShell.systemFullscreen,
+.chronologyShell.systemFullscreen:fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 5000;
+  width: 100vw;
+  height: 100vh;
+  min-height: 0;
+  padding: 8px;
+  background: #020617;
+  gap: 6px;
+  overflow: hidden;
+}
+
+.chronologyShell.systemFullscreen .chronologyMain {
+  position: relative;
+  gap: 6px;
+}
+
 .chronologyTimelinePanel {
   position: relative;
   z-index: 20;
@@ -742,6 +769,223 @@ textarea {
   flex: 0 0 auto;
   min-height: 0;
   transition: flex-basis 140ms ease, opacity 140ms ease, transform 140ms ease;
+}
+
+.chronologyShell.systemFullscreen .chronologyTimelinePanel {
+  gap: 6px;
+}
+
+.chronologyShell.systemFullscreen .chronologyMomentField .chronologyMomentInput,
+.chronologyShell.systemFullscreen .chronologyPrimaryButton,
+.chronologyShell.systemFullscreen .chronologySecondaryButton,
+.chronologyShell.systemFullscreen .chronologyIconButton,
+.chronologyShell.systemFullscreen .chronologySpeedButton {
+  border-color: rgba(148, 163, 184, 0.38);
+  background: rgba(248, 250, 252, 0.08);
+  color: #e2e8f0;
+}
+
+.chronologyShell.systemFullscreen .chronologyMomentField .productDateTimeTrigger { color: #b6c8df; }
+.chronologyShell.systemFullscreen .chronologyMomentField .productDateTimeTrigger:hover:not(:disabled),
+.chronologyShell.systemFullscreen .chronologyMomentField .productDateTimeTrigger[aria-expanded="true"] { color: #1d4ed8; }
+
+.chronologyShell.systemFullscreen .chronologyPrimaryButton,
+.chronologyShell.systemFullscreen .chronologySpeedButton.active {
+  border-color: #93c5fd;
+  background: #dbeafe;
+  color: #1e40af;
+}
+
+.chronologyShell.systemFullscreen :is(.chronologyMomentField .chronologyMomentInput, .chronologyIconButton, .chronologySpeedButton) {
+  height: 28px;
+  min-height: 28px;
+}
+
+.chronologyShell.systemFullscreen .chronologyTimelineWrap .chronologyTimelineCard {
+  padding: 5px 8px 7px;
+  border-color: rgba(148, 163, 184, 0.32);
+  background: rgba(15, 23, 42, 0.96);
+  color: #e2e8f0;
+}
+
+.chronologyShell.systemFullscreen .chronologyTimelineWrap .chronologyTimelineBody {
+  min-height: 74px;
+  border-color: rgba(51, 65, 85, 0.96);
+  background: linear-gradient(180deg, rgba(15, 23, 42, 0.98) 0%, rgba(2, 6, 23, 0.94) 100%);
+}
+
+.chronologyShell.systemFullscreen .chronologyTimelineAxis {
+  border-bottom-color: rgba(71, 85, 105, 0.72);
+  background: linear-gradient(180deg, rgba(15, 23, 42, 0.96), rgba(15, 23, 42, 0.88));
+}
+
+.chronologyShell.systemFullscreen .chronologyTimelineAxisLine {
+  background: rgba(148, 163, 184, 0.28);
+}
+
+.chronologyShell.systemFullscreen .chronologyTimelineAxisMark.major .chronologyTimelineAxisLine {
+  background: rgba(203, 213, 225, 0.44);
+}
+
+.chronologyShell.systemFullscreen .chronologyTimelineAxisLabel,
+.chronologyShell.systemFullscreen .chronologyTimelineTrackEmpty,
+.chronologyShell.systemFullscreen .chronologyTimelineEmpty {
+  color: #94a3b8;
+}
+
+.chronologyShell.systemFullscreen .chronologyTimelineTrackLabel {
+  color: #e2e8f0;
+}
+
+.chronologyShell.systemFullscreen .chronologyTimelineTrackLane {
+  border-color: rgba(71, 85, 105, 0.82);
+  background: rgba(15, 23, 42, 0.78);
+}
+
+.chronologyShell.systemFullscreen .chronologyTimelineCenterLine {
+  background: #60a5fa;
+  box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.84), 0 0 12px rgba(37, 99, 235, 0.3);
+}
+
+.chronologyShell.systemFullscreen .chronologyTimelineCenterLabel,
+.chronologyShell.systemFullscreen .chronologyTimelineCenterLabel.preview {
+  border-color: rgba(96, 165, 250, 0.58);
+  background: rgba(15, 23, 42, 0.94);
+  color: #bfdbfe;
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.24);
+}
+
+.chronologyShell.systemFullscreen .chronologyTimelineStateText {
+  color: #64748b;
+}
+
+.chronologyShell.systemFullscreen .chronologyTimelineCommittedLine {
+  background: rgba(226, 232, 240, 0.58);
+}
+
+.chronologyShell.systemFullscreen .chronologyTimelineCommittedLabel,
+.chronologyShell.systemFullscreen .chronologyTimelineStatus {
+  border-color: rgba(71, 85, 105, 0.72);
+  background: rgba(15, 23, 42, 0.9);
+  color: #cbd5e1;
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.22);
+}
+
+.chronologyShell.systemFullscreen .chronologyTimelineStatus.error {
+  border-color: rgba(248, 113, 113, 0.48);
+  background: rgba(69, 10, 10, 0.76);
+  color: #fecaca;
+}
+
+.chronologyShell.systemFullscreen .chronologyWorkspace {
+  border-color: rgba(96, 165, 250, 0.45);
+  border-radius: 8px;
+  min-height: 0;
+}
+
+.chronologyShell.systemFullscreen .chronologyCameraPanel {
+  border-color: rgba(96, 165, 250, 0.34);
+  background: rgba(15, 23, 42, 0.96);
+  box-shadow: 0 20px 46px rgba(0, 0, 0, 0.34);
+}
+
+.chronologyShell.systemFullscreen.timelineCollapsed .chronologyTimelinePanel {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  z-index: 5100;
+  flex-basis: auto;
+  height: 0;
+  gap: 0;
+  opacity: 1;
+  transform: none;
+  pointer-events: none;
+}
+
+.chronologyShell.systemFullscreen.timelineCollapsed .chronologyToolbar,
+.chronologyShell.systemFullscreen.timelineCollapsed .chronologyTimelineWrap {
+  display: none;
+}
+
+.chronologyShell.systemFullscreen.timelineCollapsed .chronologyWorkspace {
+  flex: 1 1 auto;
+}
+
+.chronologyShell.systemFullscreen.sidebarCollapsed .chronologyCameraPanel {
+  width: 0;
+  flex-basis: 0;
+  padding: 0;
+  border-width: 0;
+  overflow: hidden;
+  opacity: 0;
+  transform: translateX(-12px);
+  pointer-events: none;
+}
+
+.chronologyShell.systemFullscreen.sidebarOpen .chronologyCameraPanel {
+  width: 204px;
+  flex-basis: 204px;
+  opacity: 1;
+  transform: translateX(0);
+}
+
+.chronologySidebarTab,
+.chronologyTimelineTab {
+  position: absolute;
+  z-index: 5100;
+  width: 30px;
+  height: 56px;
+  border: 1px solid rgba(148, 163, 184, 0.44);
+  border-radius: 0 8px 8px 0;
+  background: rgba(15, 23, 42, 0.94);
+  color: #e2e8f0;
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.chronologySidebarTab {
+  left: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.chronologyShell.systemFullscreen.sidebarOpen .chronologySidebarTab {
+  left: 212px;
+}
+
+.chronologyTimelineTab {
+  left: var(--chronology-timeline-tab-left, 50%);
+  right: auto;
+  bottom: -30px;
+  width: 56px;
+  height: 30px;
+  border-radius: 0 0 8px 8px;
+  font-size: 17px;
+  transform: translateX(-50%);
+  pointer-events: auto;
+}
+
+@media (max-width: 1100px) {
+  .chronologyTimelineTab {
+    left: var(--chronology-timeline-tab-left, 50%);
+  }
+}
+
+.chronologyShell.systemFullscreen.timelineCollapsed .chronologyTimelineTab {
+  top: 0;
+  bottom: auto;
+}
+
+.chronologySidebarTab:hover,
+.chronologySidebarTab:focus-visible,
+.chronologyTimelineTab:hover,
+.chronologyTimelineTab:focus-visible {
+  border-color: #60a5fa;
+  color: #ffffff;
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(96, 165, 250, 0.18);
 }
 
 .chronologyCameraPanel {
@@ -770,6 +1014,27 @@ textarea {
   color: #0f172a;
   font-size: 15px;
   font-weight: 800;
+}
+
+.chronologyShell.systemFullscreen .chronologyPanelTitle,
+.chronologyShell.systemFullscreen .chronologyCameraName {
+  color: #f8fafc;
+}
+
+.chronologyShell.systemFullscreen .chronologyCameraMeta {
+  color: #94a3b8;
+}
+
+.chronologyShell.systemFullscreen .chronologyAlignButton {
+  border-color: rgba(148, 163, 184, 0.38);
+  background: rgba(248, 250, 252, 0.08);
+  color: #e2e8f0;
+}
+
+.chronologyShell.systemFullscreen .chronologyAlignButton:hover {
+  border-color: rgba(147, 197, 253, 0.78);
+  background: rgba(37, 99, 235, 0.28);
+  color: #ffffff;
 }
 
 .chronologyAlignButton {
@@ -847,6 +1112,12 @@ textarea {
   outline-offset: 2px;
 }
 
+.chronologyShell.systemFullscreen .chronologyAlignButton[aria-pressed="true"] {
+  border-color: #60a5fa;
+  color: #f8fafc;
+  background: rgba(37, 99, 235, .28);
+}
+
 .chronologyAlignButton:hover {
   background: #eff6ff;
   border-color: #bfdbfe;
@@ -876,6 +1147,11 @@ textarea {
   touch-action: pan-y;
   user-select: none;
   transition: border-color 150ms ease, background 150ms ease, box-shadow 150ms ease;
+}
+
+.chronologyShell.systemFullscreen .chronologyCameraItem {
+  border-color: rgba(71, 85, 105, 0.88);
+  background: rgba(30, 41, 59, 0.86);
 }
 
 .chronologyCameraItem.isReorderDragging {
@@ -1316,6 +1592,11 @@ textarea {
   border-color: #bfdbfe;
   color: #1e40af;
 }
+.chronologyShell.systemFullscreen .chronologyPlayButton[aria-pressed="true"] {
+  background: #dbeafe;
+  border-color: #93c5fd;
+  color: #1e40af;
+}
 
 .chronologyPlayGlyph {
   display: inline-block;
@@ -1383,6 +1664,36 @@ textarea {
 
   .chronologyWorkspace {
     height: 680px;
+  }
+
+  .chronologyShell.systemFullscreen {
+    flex-direction: row;
+    height: 100vh;
+    padding: 6px;
+  }
+
+  .chronologyShell.systemFullscreen.sidebarOpen .chronologyCameraPanel {
+    position: absolute;
+    left: 6px;
+    top: 6px;
+    bottom: 6px;
+    z-index: 5050;
+    width: min(270px, calc(100vw - 52px));
+    flex-basis: auto;
+    max-height: none;
+    box-shadow: 0 20px 48px rgba(0, 0, 0, 0.36);
+  }
+
+  .chronologyShell.systemFullscreen.sidebarOpen .chronologySidebarTab {
+    left: min(276px, calc(100vw - 46px));
+  }
+
+  .chronologyShell.systemFullscreen .chronologyTimelineWrap .chronologyTimelineBody {
+    min-height: 92px;
+  }
+
+  .chronologyShell.systemFullscreen .chronologyWorkspace {
+    height: auto;
   }
 
   .chronologyFullscreenControlsLayer {

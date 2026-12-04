@@ -10,6 +10,8 @@
       gap: "No recording at this time", loading: "Loading recording…", broken: "This export’s video file is missing or cannot be played", audio: "Sound",
       gapShort: "No recording", loadingShort: "Loading…", brokenShort: "Video unavailable",
       full: "Fullscreen", exit: "Exit fullscreen", empty: "Add a camera from the list.", invalid: "The export index is invalid.",
+      fullWorkspace: "Fullscreen workspace", exitWorkspace: "Exit workspace fullscreen",
+      hideCameras: "Hide camera panel", showCameras: "Show camera panel", hideTimeline: "Hide timeline", showTimeline: "Show timeline",
       local: "Extract the entire ZIP and open this HTML from the extracted folder.",
     },
     ru: {
@@ -19,6 +21,8 @@
       gap: "Нет записи на это время", loading: "Загрузка записи…", broken: "Файл из этого экспорта отсутствует или не воспроизводится", audio: "Звук",
       gapShort: "Нет записи", loadingShort: "Загрузка…", brokenShort: "Видео недоступно",
       full: "Во весь экран", exit: "Выйти из полноэкранного режима", empty: "Добавьте камеру из списка.", invalid: "Паспорт экспорта не читается.",
+      fullWorkspace: "Рабочая область во весь экран", exitWorkspace: "Выйти из общего полноэкранного режима",
+      hideCameras: "Скрыть панель камер", showCameras: "Открыть панель камер", hideTimeline: "Скрыть таймлайн", showTimeline: "Показать таймлайн",
       local: "Распакуйте ZIP целиком и откройте этот HTML из распакованной папки.",
     },
     zh: {
@@ -28,6 +32,8 @@
       gap: "此时没有录像", loading: "正在加载录像…", broken: "此导出包中的视频缺失或无法播放", audio: "声音",
       gapShort: "没有录像", loadingShort: "正在加载…", brokenShort: "视频不可用",
       full: "全屏", exit: "退出全屏", empty: "从列表添加摄像机。", invalid: "无法读取导出信息。",
+      fullWorkspace: "全屏工作区", exitWorkspace: "退出工作区全屏",
+      hideCameras: "隐藏摄像机面板", showCameras: "显示摄像机面板", hideTimeline: "隐藏时间轴", showTimeline: "显示时间轴",
       local: "请解压整个 ZIP 文件，然后打开解压目录中的此 HTML。",
     },
   };
@@ -156,6 +162,8 @@
   packageTime.title = index.zone;
   packageTime.hidden = false;
   const span = index.to-index.from, seek = $("seek"), play = $("play"), grid = $("tiles"), shell = $("shell");
+  const workspaceButton = $("workspace-fullscreen"), workspaceExit = $("workspace-exit");
+  const sidebarTab = $("workspace-sidebar-toggle"), timelineTab = $("workspace-timeline-toggle");
   seek.max = String(span);
   for (let i=0;i<5;i++) {
     const mark = make("div",`chronologyTimelineAxisMark major${i===0?" first":i===4?" last":""}`);
@@ -168,6 +176,7 @@
   const camerasById = new Map(index.entries.map(camera => [camera.id,camera]));
   let audible = null, position = index.from, layout = "auto", shouldPlay = false;
   let fullTile = null, wasNativeFullscreen = false, focusOnExit = null, draggedCamera = null;
+  let workspaceFullscreen = false, sidebarCollapsed = false, timelineCollapsed = false;
   let clockAt = performance.now(), clockWall = position, speed = 1, frame = 0, stamp = 0;
   let lastRenderedSecond = null;
   const empty = make("div","chronologyEmpty");
@@ -240,35 +249,96 @@
     for (const button of rates) button.classList.toggle("chronologyFullscreenControlButton",full);
   }
 
+  function applyWorkspaceFullscreen() {
+    const showTabs = workspaceFullscreen && !fullTile;
+    shell.classList.toggle("systemFullscreen",workspaceFullscreen);
+    shell.classList.toggle("sidebarCollapsed",workspaceFullscreen && sidebarCollapsed);
+    shell.classList.toggle("sidebarOpen",workspaceFullscreen && !sidebarCollapsed);
+    shell.classList.toggle("timelineCollapsed",workspaceFullscreen && timelineCollapsed);
+    document.documentElement.classList.toggle("portableWorkspaceFullscreen",workspaceFullscreen);
+    document.body.classList.toggle("chronologySystemFullscreenBody",workspaceFullscreen);
+    $("top-nav").inert = Boolean(fullTile);
+    $("camera-panel").hidden = Boolean(fullTile) || showTabs && sidebarCollapsed;
+    $("timeline-panel").hidden = Boolean(fullTile);
+    $("timeline-home").hidden = workspaceFullscreen && timelineCollapsed;
+    sidebarTab.hidden = timelineTab.hidden = !showTabs;
+    workspaceExit.hidden = !showTabs || !sidebarCollapsed;
+    sidebarTab.textContent = sidebarCollapsed ? "›" : "‹";
+    timelineTab.textContent = timelineCollapsed ? "▾" : "▴";
+    sidebarTab.setAttribute("aria-expanded",String(!sidebarCollapsed));
+    timelineTab.setAttribute("aria-expanded",String(!timelineCollapsed));
+    workspaceButton.setAttribute("aria-pressed",String(workspaceFullscreen));
+    workspaceButton.querySelector("path").setAttribute("d",workspaceFullscreen
+      ? "M3 8h5V3m8 0v5h5M3 16h5v5m8 0v-5h5" : "M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5");
+    labelButton(workspaceButton,workspaceFullscreen ? text.exitWorkspace : text.fullWorkspace);
+    labelButton(workspaceExit,text.exitWorkspace);
+    labelButton(sidebarTab,sidebarCollapsed ? text.showCameras : text.hideCameras);
+    labelButton(timelineTab,timelineCollapsed ? text.showTimeline : text.hideTimeline);
+  }
+
+  function refreshWorkspaceLayout() {
+    applyWorkspaceFullscreen();
+    alignRuler();
+    setLayout();
+  }
+
+  function requestNativeFullscreen() {
+    if (document.fullscreenElement) return;
+    // The full-window CSS mode still works if native fullscreen is refused.
+    try { shell.requestFullscreen?.()?.catch(()=>{}); } catch {}
+  }
+
+  function exitNativeFullscreen() {
+    if (document.fullscreenElement !== shell) return;
+    wasNativeFullscreen = false;
+    try { document.exitFullscreen?.()?.catch(()=>{}); } catch {}
+  }
+
+  function enterWorkspaceFullscreen() {
+    if (workspaceFullscreen || fullTile) return;
+    workspaceFullscreen = true;
+    sidebarCollapsed = timelineCollapsed = false;
+    refreshWorkspaceLayout();
+    requestNativeFullscreen();
+  }
+
+  function leaveWorkspaceFullscreen(exitNative=true) {
+    if (!workspaceFullscreen) return;
+    workspaceFullscreen = sidebarCollapsed = timelineCollapsed = false;
+    if (fullTile) leaveTileFullscreen(false,false);
+    else refreshWorkspaceLayout();
+    if (exitNative) exitNativeFullscreen();
+    workspaceButton.focus({preventScroll:true});
+  }
+
   let gridScrollBeforeFullscreen = 0;
-  function leaveFullscreen(exitNative=true, restoreFocus=true) {
+  function leaveTileFullscreen(exitNative=true, restoreFocus=true) {
     if (!fullTile) return;
     const focused = focusOnExit;
     fullTile.node.classList.remove("fullscreen");
     fullTile = focusOnExit = null;
-    wasNativeFullscreen = false;
     shell.removeAttribute("data-tile-fullscreen");
-    $("top-nav").inert = $("camera-panel").inert = false;
     $("fullscreen-controls").hidden = true;
     document.body.append($("fullscreen-controls"));
     $("timeline-home").append($("timeline"));
     $("timeline-header").prepend($("toolbar"));
     $("timeline").classList.remove("fullscreenScrubber");
     useFullscreenTransport(false);
+    applyWorkspaceFullscreen();
     renderTracks(); setLayout(); paint(true);
     grid.scrollTop = gridScrollBeforeFullscreen;
-    if (exitNative && document.fullscreenElement === shell) document.exitFullscreen?.()?.catch(()=>{});
+    if (exitNative && !workspaceFullscreen) exitNativeFullscreen();
     if (restoreFocus && focused?.isConnected) focused.focus({preventScroll:true});
   }
 
-  function toggleFullscreen(tile) {
+  function toggleTileFullscreen(tile) {
     if (!tiles.has(tile.camera.id) || fullTile && fullTile !== tile) return;
-    if (fullTile) { leaveFullscreen(); return; }
+    if (fullTile) { leaveTileFullscreen(); return; }
     focusOnExit = tile.full;
     gridScrollBeforeFullscreen = grid.scrollTop;
     fullTile = tile;
     shell.dataset.tileFullscreen = "true";
-    $("top-nav").inert = $("camera-panel").inert = true;
+    applyWorkspaceFullscreen();
     tile.node.classList.add("fullscreen");
     $("fullscreen-camera").textContent = tile.camera.name;
     $("fullscreen-actions").prepend($("toolbar"));
@@ -279,9 +349,7 @@
     $("fullscreen-controls").hidden = false;
     renderTracks(); paintSound(); paint(true);
     $("fullscreen-exit").focus({preventScroll:true});
-    // Keep the same fullscreen fallback as the web chronology if the browser
-    // cannot grant native fullscreen to the local file.
-    if (!document.fullscreenElement) shell.requestFullscreen?.()?.catch(()=>{});
+    requestNativeFullscreen();
   }
 
   function addTile(camera) {
@@ -307,11 +375,11 @@
     viewport.append(video,placeholder);
     node.append(head,viewport);
     const tile={node,video,viewport,placeholder,placeholderFull,placeholderShort,camera,full,failed:false,part:null,stamp:-1,pendingPlay:false,lastSeek:0};
-    full.onclick=()=>toggleFullscreen(tile);
+    full.onclick=()=>toggleTileFullscreen(tile);
     viewport.ondblclick=event=> {
       if (event.target.closest(".chronologyFullscreenPanel")) return;
       event.preventDefault();
-      toggleFullscreen(tile);
+      toggleTileFullscreen(tile);
     };
     tiles.set(camera.id,tile);
     const repaint = () => { if (tiles.get(camera.id)===tile) renderTile(tile,point()); };
@@ -323,7 +391,7 @@
   function removeTile(camera) {
     const tile=tiles.get(camera.id);
     if (!tile) return;
-    if (fullTile === tile) leaveFullscreen(true,false);
+    if (fullTile === tile) leaveTileFullscreen(true,false);
     tiles.delete(camera.id);
     tile.video.pause();
     tile.video.removeAttribute("src");
@@ -511,12 +579,28 @@
   $("forward").onclick=()=>navigate(point()+10000);
   appendAudioIcon($("fullscreen-audio"));
   $("fullscreen-audio").onclick=()=> { if (fullTile) toggleSound(fullTile.camera); };
-  $("fullscreen-exit").onclick=()=>leaveFullscreen();
+  $("fullscreen-exit").onclick=()=>leaveTileFullscreen();
+  workspaceButton.onclick=()=>workspaceFullscreen ? leaveWorkspaceFullscreen() : enterWorkspaceFullscreen();
+  workspaceExit.onclick=()=>leaveWorkspaceFullscreen();
+  sidebarTab.onclick=()=> {
+    if (!workspaceFullscreen || fullTile) return;
+    sidebarCollapsed = !sidebarCollapsed;
+    refreshWorkspaceLayout();
+  };
+  timelineTab.onclick=()=> {
+    if (!workspaceFullscreen || fullTile) return;
+    timelineCollapsed = !timelineCollapsed;
+    refreshWorkspaceLayout();
+  };
   document.addEventListener("fullscreenchange",()=> {
     if (document.fullscreenElement===shell) {
-      if (fullTile) wasNativeFullscreen=true;
-      else document.exitFullscreen?.()?.catch(()=>{});
-    } else if (wasNativeFullscreen) leaveFullscreen(false);
+      if (workspaceFullscreen || fullTile) wasNativeFullscreen=true;
+      else exitNativeFullscreen();
+    } else if (wasNativeFullscreen) {
+      wasNativeFullscreen = false;
+      if (workspaceFullscreen) leaveWorkspaceFullscreen(false);
+      else if (fullTile) leaveTileFullscreen(false);
+    }
   });
   play.onclick=()=> {
     position=point();
@@ -539,7 +623,12 @@
   seek.addEventListener("input",()=>navigate(index.from+Number(seek.value)));
   document.addEventListener("keydown",event=>{
     if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
-    if (event.key==="Escape" && fullTile) { event.preventDefault(); leaveFullscreen(); return; }
+    if (event.key==="Escape" && (fullTile || workspaceFullscreen)) {
+      event.preventDefault();
+      if (fullTile) leaveTileFullscreen();
+      else leaveWorkspaceFullscreen();
+      return;
+    }
     if (event.target.closest?.("button,input,select")) return;
     if (event.code==="Space") { event.preventDefault(); play.click(); }
     else if (["ArrowLeft","ArrowRight"].includes(event.code)) {
@@ -551,5 +640,6 @@
     new ResizeObserver(setLayout).observe(grid);
   }
   window.addEventListener("resize",setLayout);
+  applyWorkspaceFullscreen();
   renderCameras();
 })();
