@@ -96,14 +96,15 @@ class AlertWidgetLayoutTest {
                 val digits = visibleText(root, count)
                 val right = bounds(root, root.findViewById(R.id.alert_widget_count_area))
                 val liveTarget = bounds(root, root.findViewById(R.id.alert_widget_live))
-                val detail = "$number dpi=$dpi scale=$scale width=$width: digits=$digits, live=$live, plus=${visibleText(root, suffix)}, count target=$right"
+                val detail = "$number dpi=$dpi scale=$scale width=$width: digits=$digits, live=$live, plus=${visibleText(root, suffix)}, count target=$right, text size=${count.textSize / density}dp"
                 val original = (context.getDrawable(R.drawable.kmvms_menu_live) as BitmapDrawable).bitmap
                 assertTrue(detail, (liveImage.drawable as BitmapDrawable).bitmap.sameAs(original))
                 assertEquals(detail, bell.top, live.top, .65f * density)
                 assertEquals(detail, bell.bottom, live.bottom, .65f * density)
                 assertTrue(detail, digits.height() >= minOf(bell.height(), live.height()) - 6f * density)
                 assertTrue(detail, digits.height() <= maxOf(bell.height(), live.height()) + 6f * density)
-                assertEquals(detail, 34f * density, count.textSize, 1f)
+                assertTrue(detail, count.textSize >= 26f * density - 1f && count.textSize <= 34f * density + 1f)
+                if (width >= 126 || number.length == 1) assertEquals(detail, 34f * density, count.textSize, 1f)
                 assertEquals(detail, 1f, count.textScaleX, 0.001f)
                 assertTrue(detail, count.paint.measureText(number) <= count.width + .5f)
                 assertEquals(detail, 0, count.layout.getEllipsisCount(0))
@@ -138,6 +139,7 @@ class AlertWidgetLayoutTest {
                     val live = root.findViewById<View>(R.id.alert_widget_live)
                     val count = root.findViewById<View>(R.id.alert_widget_count_area)
                     val icon = bounds(root, root.findViewById(R.id.alert_widget_live_icon))
+                    val artwork = visibleArtwork(root, root.findViewById(R.id.alert_widget_live_icon))
                     val bell = bounds(root, root.findViewById(R.id.alert_widget_bell))
                     val serverBox = bounds(root, server)
                     val digits = bounds(root, root.findViewById(R.id.alert_widget_count))
@@ -146,7 +148,10 @@ class AlertWidgetLayoutTest {
                     assertEquals(detail, android.view.Gravity.CENTER, server.gravity)
                     assertEquals(detail, 0, server.layout.getEllipsisCount(0))
                     assertEquals(detail, root.width / 2f, serverBox.centerX(), 1f)
-                    assertEquals(detail, bounds(root, live).centerX(), icon.centerX(), 1f)
+                    assertEquals("$detail visible Live ink versus caption", serverBox.centerX(), artwork.centerX(), 1f)
+                    assertEquals("$detail visible Live ink versus text", visibleText(root, server).centerX(), artwork.centerX(), density + 1f)
+                    assertEquals(detail, serverBox.centerX(), icon.centerX(), 1f)
+                    assertTrue(detail, artwork.left >= bounds(root, live).left && artwork.right <= bounds(root, live).right)
                     assertEquals(detail, root.height / 2f, icon.centerY(), 1f)
                     assertEquals(detail, icon.centerY(), bell.centerY(), 1f)
                     assertEquals(detail, icon.centerY(), digits.centerY(), 1f)
@@ -186,10 +191,13 @@ class AlertWidgetLayoutTest {
                 R.id.alert_widget_server to View.NO_ID)
             for ((art, target) in targets) {
                 hit = View.NO_ID
-                val box = bounds(root, root.findViewById(art))
+                val view = root.findViewById<View>(art)
+                val box = bounds(root, view)
+                // Include the right-most visible pixels of Live, beside the count.
+                val x = if (art == R.id.alert_widget_live_icon) visibleArtwork(root, view as ImageView).right - 1f else box.centerX()
                 val now = android.os.SystemClock.uptimeMillis()
                 for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
-                    val event = MotionEvent.obtain(now, now, action, box.centerX(), box.centerY(), 0)
+                    val event = MotionEvent.obtain(now, now, action, x, box.centerY(), 0)
                     try { root.dispatchTouchEvent(event) } finally { event.recycle() }
                 }
                 assertEquals("touch on ${context.resources.getResourceEntryName(art)}", target, hit)

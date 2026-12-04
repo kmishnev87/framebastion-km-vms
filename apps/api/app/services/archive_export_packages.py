@@ -17,7 +17,9 @@ from sqlalchemy import text
 from app.models.camera import Camera
 from app.models.recording import ArchiveExportJob, RecordingSegment
 from app.services import archive_exports as exports
+from app.services.archive_export_state import PORTABLE_FORMAT, PORTABLE_MODE, decoded_status, encoded_status, job_status
 from app.services.archive_export_storage import get_export_job, lock_export_request_id, package_write_model
+from app.services.portable_chronology import video_member, viewer_html
 
 MAX_PACKAGE_CAMERAS = 16
 PACKAGE_MANIFEST_TYPE = "archive_export_package"
@@ -41,6 +43,7 @@ def _display_items(items):
 def package_summary(job):
     items = _display_items(job.package_items)
     return {"items": items, "selected_count": len(items),
+            **({"mode": PORTABLE_MODE} if job.format_hint == PORTABLE_FORMAT else {}),
             "ready_count": sum(item["status"] == "ready" for item in items),
             "without_recordings": sum(item["status"] == "no_recordings" for item in items),
             "failed_count": sum(item["status"] == "failed" for item in items)}
@@ -128,7 +131,8 @@ def create_export_package(db, *, actor, camera_ids, start_ts, end_ts, request_id
     now = exports._utcnow_naive()
     job = package_write_model(db)(id=job_id, actor_user_id=actor.id, camera_id=None, camera_label_snapshot="package",
         start_ts=start, end_ts=end, duration_seconds=duration, title=title, reason=reason,
-        status=exports.EXPORT_STATUS_SCHEDULED, progress_percent=0, package_items=items,
+        status=encoded_status(exports.EXPORT_STATUS_SCHEDULED, portable=True), format_hint=PORTABLE_FORMAT,
+        progress_percent=0, package_items=items,
         source_segment_count=sum(len(item.get("source_ids", ())) for item in items),
         estimated_source_bytes=sum(item["estimated_bytes"] or 0 for item in items),
         created_at=now, updated_at=now, expires_at=now + exports.EXPORT_JOB_EXPIRES_AFTER)
@@ -168,6 +172,8 @@ def _pack_error(error):
     if isinstance(error, OSError) and error.errno in {errno.ENOSPC, errno.EFBIG}:
         return "insufficient_export_space"
     code = str(error)
+    if code == "portable_timeline_validation_failed":
+        return "output_validation_failed"
     if code in _INTERRUPT_CODES | {"insufficient_export_space", "source_missing", "output_validation_failed"}:
         return code
     if code == "source_mutated":
@@ -211,6 +217,9 @@ def generate_export_package(db, job, actor, root):
     job_id = job.id
     output = package_output_path(root, job_id)
     manifest_path = package_manifest_path(root, job_id)
+    # Finish an existing legacy job in its recorded format; never create a new
+    # MKV-only package or reinterpret an old request identifier on upgrade.
+    portable = job.format_hint == PORTABLE_FORMAT
     parent = exports._RENDER_CONTROL.get()
     items = reset_package_items(job.package_items)
     work_count = sum(bool(item.get("source_ids")) for item in items)
@@ -239,9 +248,14 @@ def generate_export_package(db, job, actor, root):
                                 try:
                                     sources = exports.revalidate_job_sources(db, subjob)
                                     db.commit()
-                                    plan = exports._render_plan(sources, subjob)
-                                    path, size, duration, checksum, coverage = exports._render_camera_clip(
-                                        subjob, sources, plan, exports._safe_child(stage, os.path.basename(camera_directory)), root, ctx)
+                                    camera_stage = exports._safe_child(stage, os.path.basename(camera_directory))
+                                    if portable:
+                                        from app.services.portable_chronology.render import render_portable_camera
+                                        path, size, duration, checksum, coverage = render_portable_camera(subjob, sources, camera_stage, root)
+                                    else:
+                                        plan = exports._render_plan(sources, subjob)
+                                        path, size, duration, checksum, coverage = exports._render_camera_clip(
+                                            subjob, sources, plan, camera_stage, root, ctx)
                                     if exports._export_write_budget(root) < size + _PACKAGE_METADATA_RESERVE:
                                         raise RuntimeError("insufficient_export_space")
                                 except (HTTPException, OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as error:
@@ -252,7 +266,8 @@ def generate_export_package(db, job, actor, root):
                                     item.update(status="failed", error_code=code)
                                 else:
                                     # A failed write into ZIP invalidates the package; a failed individual render does not.
-                                    member = _camera_member(item, index)
+                                    member = (video_member(job_id, item["camera_id"], item["label"], checksum)
+                                              if portable else _camera_member(item, index))
                                     _append_camera(archive, member, path, size)
                                     item.update(status="ready", output_size_bytes=size, output_duration_seconds=duration)
                                     enriched = {"file": member, "sha256": checksum, "coverage": coverage}
@@ -273,10 +288,25 @@ def generate_export_package(db, job, actor, root):
                     "cameras": selected_items}
                 if reason and not exports._manifest_text_has_forbidden(reason):
                     passport["reason"] = reason
+                if portable:
+                    passport.update(viewer_version=1, package_id=job_id)
+                    passport["requested"]["timezone"] = ctx.name
                 payload = exports._manifest_json_bytes(passport)
-                if exports._export_write_budget(root) < len(payload) + _PACKAGE_METADATA_RESERVE:
+                html = None
+                if portable:
+                    html = viewer_html({"viewer_version": 1, "package_id": job_id, "requested": passport["requested"],
+                        "cameras": [{**{key: item[key] for key in ("camera_id", "label", "status", "file", "sha256",
+                                      "output_size_bytes", "output_duration_seconds")},
+                                     "coverage": {"episodes": item["coverage"]["episodes"]}}
+                                    for item in selected_items if item["status"] == "ready"]})
+                if exports._export_write_budget(root) < len(payload) + len(html or b"") + _PACKAGE_METADATA_RESERVE:
                     raise RuntimeError("insufficient_export_space")
                 archive.writestr("passport.json", payload, compress_type=ZIP_STORED)
+                if html is not None:
+                    archive.writestr("Chronology.html", html, compress_type=ZIP_STORED)
+                    archive.writestr("Read me.txt", ("Extract the whole ZIP and open Chronology.html.\n"
+                        "Распакуйте весь ZIP и откройте Chronology.html.\n"
+                        "请解压整个 ZIP 文件，然后打开 Chronology.html。\n").encode("utf-8-sig"), compress_type=ZIP_STORED)
             exports._render_checkpoint(94)
             checksum = _archive_checksum(staged_zip)
             passport["output"] = {"container": "zip", "size_bytes": staged_zip.stat().st_size, "sha256": checksum}
@@ -290,7 +320,7 @@ def generate_export_package(db, job, actor, root):
                 os.fsync(handle.fileno())
             exports._render_checkpoint(98)
             job = get_export_job(db, job_id, lock=True, required=True)
-            if job.status != exports.EXPORT_STATUS_RENDERING:
+            if decoded_status(job.status) != exports.EXPORT_STATUS_RENDERING:
                 raise RuntimeError("export_cancelled")
             output.parent.mkdir(parents=True, exist_ok=True)
             manifest_path.parent.mkdir(parents=True, exist_ok=True)
@@ -313,10 +343,10 @@ def generate_export_package(db, job, actor, root):
             raise
         db.rollback()
         job = get_export_job(db, job_id, lock=True, required=True)
-        code = "export_cancelled" if job.status == exports.EXPORT_STATUS_CANCELLING else str(error)
+        code = "export_cancelled" if decoded_status(job.status) == exports.EXPORT_STATUS_CANCELLING else str(error)
         if code in _INTERRUPT_CODES:
             job.package_items = reset_package_items(items)
-            job.status = exports.EXPORT_STATUS_CANCELLED if code == "export_cancelled" else exports.EXPORT_STATUS_INTERRUPTED
+            job.status = job_status(job, exports.EXPORT_STATUS_CANCELLED if code == "export_cancelled" else exports.EXPORT_STATUS_INTERRUPTED)
             job.progress_percent, job.updated_at = 0, exports._utcnow_naive()
             db.commit()
             return job

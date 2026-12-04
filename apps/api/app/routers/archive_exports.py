@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from secrets import token_hex
+from typing import Literal
 from uuid import UUID
 
 import anyio
@@ -37,6 +38,7 @@ from app.services.archive_exports import (
 )
 from app.services import archive_export_queue as queue
 from app.services.archive_export_storage import export_job_index, get_export_job
+from app.services.archive_export_state import decoded_status, stored_statuses
 from app.services.archive_export_packages import MAX_PACKAGE_CAMERAS, create_export_package, preview_export_package
 from app.services.media_tokens import create_media_token, media_token_response, validate_media_token
 
@@ -164,6 +166,8 @@ class ArchivePackageCreateRequest(ArchivePackagePreviewRequest):
     request_id: UUID | None = None
     title: str | None = None
     reason: str | None = None
+    # Accepted from previous clients; the NAS always creates the same new ZIP.
+    mode: Literal["clips", "chronology"] | None = Field(default=None, deprecated=True)
 
     class Config:
         extra = "forbid"
@@ -171,9 +175,10 @@ class ArchivePackageCreateRequest(ArchivePackagePreviewRequest):
 
 def _job_response(job, current_user, ctx):
     mine = job.actor_user_id == current_user.id
+    phase = decoded_status(job.status)
     return {**serialize_archive_export_job(job, ctx=ctx),
-            "can_cancel": mine and job.status in ("queued", "scheduled", "rendering"),
-            "can_retry": mine and job.status in queue.RETRYABLE}
+            "can_cancel": mine and phase in ("queued", "scheduled", "rendering"),
+            "can_retry": mine and phase in queue.RETRYABLE}
 
 
 @router.get("/preview")
@@ -208,7 +213,8 @@ def preview_package(payload: ArchivePackagePreviewRequest, db: Session = Depends
 def start_package(payload: ArchivePackageCreateRequest, request: Request, db: Session = Depends(get_db),
                   current_user: User = Depends(require_permission(PERMISSION_EXPORT_RECORDINGS))):
     job = create_export_package(db, actor=current_user, camera_ids=payload.camera_ids, start_ts=payload.start_ts,
-        end_ts=payload.end_ts, request_id=payload.request_id, title=payload.title, reason=payload.reason, request=request)
+        end_ts=payload.end_ts, request_id=payload.request_id, title=payload.title, reason=payload.reason,
+        request=request)
     queue.wake_export_worker()
     return _job_response(job, current_user, timezone_context(db))
 
@@ -254,14 +260,14 @@ def list_exports(
     if not include_packages:
         query = query.filter(index.package_items.is_(None))
     if saved_only:
-        query = query.filter(index.status.in_(("done", "queued", "scheduled", "running", "rendering",
+        query = query.filter(index.status.in_(stored_statuses("done", "queued", "scheduled", "running", "rendering",
                                                         "cancelling", "cancelled", "failed", "interrupted")))
     if status:
         normalized = status.strip().lower()
         if normalized not in EXPORT_STATUSES:
             raise HTTPException(status_code=422, detail="Invalid export status")
         choices = {"queued": ("queued", "scheduled"), "running": ("running", "rendering")}.get(normalized, (normalized,))
-        query = query.filter(index.status.in_(choices))
+        query = query.filter(index.status.in_(stored_statuses(*choices)))
     total = query.count()
     jobs = query.order_by(index.created_at.desc(), index.id.asc()).offset(offset).limit(limit).all()
     ctx = timezone_context(db)
@@ -280,6 +286,7 @@ def get_export_limits(
         "format_hints": sorted(ALLOWED_FORMAT_HINTS),
         "background_queue": True,
         "package_exports": True,
+        "portable_timeline_exports": True,
     }
 
 

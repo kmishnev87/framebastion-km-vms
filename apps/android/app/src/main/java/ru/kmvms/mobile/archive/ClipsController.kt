@@ -63,11 +63,13 @@ class ClipsController(private val api: ArchiveApi, private val notices: ClipNoti
     fun createSelected(cameras: List<Long>, title: String, start: OffsetDateTime, end: OffsetDateTime) = operation {
         val background = mutable.value.limits?.background == true
         require(cameras.isNotEmpty() && (cameras.size == 1 || (background && mutable.value.limits?.packages == true)))
+        // Old NAS versions need the explicit flag only if they advertise it.
+        val portableTimeline = cameras.size > 1 && mutable.value.limits?.portableTimeline == true
         val key = listOf(cameras.toList(), title, start, end)
         val requestId = if (background) submission?.takeIf { it.first == key }?.second ?: UUID.randomUUID().toString() else null
         if (requestId != null) { submission = key to requestId; notices?.track(requestId) }
         val clip = try { if (cameras.size == 1) api.createClip(cameras.single(), title, start, end, requestId)
-            else api.createPackage(cameras, title, start, end, checkNotNull(requestId)) }
+            else api.createPackage(cameras, title, start, end, checkNotNull(requestId), portableTimeline) }
         catch (error: NasException) {
             if (requestId != null && (error.httpStatus ?: 0) in 400..499) notices?.dismiss(requestId)
             throw error

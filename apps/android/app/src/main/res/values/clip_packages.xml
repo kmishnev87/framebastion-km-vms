@@ -12,6 +12,10 @@
     <string name="clip_selected_cameras">Selected: %1$d</string>
     <string name="clip_package_title">Clip package (%1$d cameras)</string>
     <string name="clip_package_results">%1$d of %2$d cameras</string>
+    <string name="clip_portable_title">ZIP with timeline</string>
+    <string name="clip_portable_gaps">The ZIP includes MP4s and a shared timeline. The timeline shows gaps; the clips skip them.</string>
+    <string name="clip_portable_source_size">Sources: %1$s</string>
+    <string name="clip_portable_open">Extract the entire ZIP and open Chronology.html on a computer.</string>
     <string name="clip_camera_no_recordings">No recordings</string>
     <string name="clip_package_no_footage">None of the selected cameras have recordings in this range.</string>
     <string name="clip_package_skips">Gaps and cameras with no recordings are left out.</string>

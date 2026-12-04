@@ -1,14 +1,14 @@
 {
   "schema_version": 1,
   "product": "KM VMS",
-  "version": "1.0.25",
-  "tag": "v1.0.25",
-  "title": "FrameBastion — KM VMS 1.0.25",
-  "summary": "Use video the NAS already received to capture more timely ONVIF and AI event photos.",
+  "version": "1.0.26",
+  "tag": "v1.0.26",
+  "title": "FrameBastion — KM VMS 1.0.26",
+  "summary": "Export a multicamera incident as one ZIP with separate videos and an offline timeline.",
   "release_channel": "public-github",
   "source_kind": "github-release",
   "source_repo": "kmishnev87/framebastion-km-vms",
-  "source_ref": "v1.0.25",
+  "source_ref": "v1.0.26",
   "evidence_model": "semver_tag_resolves_to_commit",
   "commit_sha": null,
   "published_at": null,
@@ -20,35 +20,35 @@
     "target_version": 20
   },
   "changelog": [
-    "Event photos first use the recording or pre-recording already available on the NAS. ONVIF uses corrected camera time, or NAS receipt time when the notification has no timestamp.",
-    "The first push waits for a photo for at most two seconds. A late photo updates the same event without a second alert or a change to the unread count.",
-    "The NAS can recover an unsaved AI frame from the same time in the recording. Turning on event photos does not restart an active recording."
+    "Multicamera export creates one ZIP with separate playable MP4 files and an offline Chronology viewer. The timeline shows gaps; individual videos contain only recorded footage.",
+    "The export copies video as-is when possible. If compatibility or the cut requires encoding, it uses high-quality settings without reducing frame size or frame rate.",
+    "Web Chronology adds Previous recording, which jumps to the start of the preceding recording. Earlier exports remain available."
   ],
   "title_i18n": {
-    "en": "FrameBastion — KM VMS 1.0.25",
-    "ru": "FrameBastion — KM VMS 1.0.25",
-    "zh-CN": "FrameBastion — KM VMS 1.0.25"
+    "en": "FrameBastion — KM VMS 1.0.26",
+    "ru": "FrameBastion — KM VMS 1.0.26",
+    "zh-CN": "FrameBastion — KM VMS 1.0.26"
   },
   "summary_i18n": {
-    "en": "Use video the NAS already received to capture more timely ONVIF and AI event photos.",
-    "ru": "Снимки событий ONVIF и AI берутся в нужный момент из видео, которое NAS уже получил.",
-    "zh-CN": "优先用 NAS 已接收的视频获取对应时刻的 ONVIF 和 AI 事件截图。"
+    "en": "Export a multicamera incident as one ZIP with separate videos and an offline timeline.",
+    "ru": "Многокамерный экспорт скачивается одним ZIP с отдельными видео и автономной Хронологией.",
+    "zh-CN": "将多摄像机事件导出为一个 ZIP，内含独立视频和离线时间轴。"
   },
   "changelog_i18n": {
     "en": [
-      "Event photos first use the recording or pre-recording already available on the NAS. ONVIF uses corrected camera time, or NAS receipt time when the notification has no timestamp.",
-      "The first push waits for a photo for at most two seconds. A late photo updates the same event without a second alert or a change to the unread count.",
-      "The NAS can recover an unsaved AI frame from the same time in the recording. Turning on event photos does not restart an active recording."
+      "Multicamera export creates one ZIP with separate playable MP4 files and an offline Chronology viewer. The timeline shows gaps; individual videos contain only recorded footage.",
+      "The export copies video as-is when possible. If compatibility or the cut requires encoding, it uses high-quality settings without reducing frame size or frame rate.",
+      "Web Chronology adds Previous recording, which jumps to the start of the preceding recording. Earlier exports remain available."
     ],
     "ru": [
-      "Снимки сначала ищутся в действующей записи или предзаписи. Для ONVIF учитывается поправка часов камеры; без метки времени используется время получения события на NAS.",
-      "Перед первым пушем сервер ждёт снимок не дольше двух секунд. Поздний снимок дополняет то же событие без повторного оповещения и изменения счётчика.",
-      "Если исходный кадр AI не сохранился, его можно восстановить из записи нужного момента. Включение снимков не требует перезапускать действующую запись."
+      "Многокамерный экспорт — один ZIP с отдельными MP4 и автономной Хронологией. Шкала показывает пропуски; в отдельных роликах только записанное видео.",
+      "Видео копируется как есть, когда это возможно. Если перекодирование необходимо, используются настройки высокого качества без снижения разрешения и частоты кадров.",
+      "В веб-Хронологии есть переход к началу предыдущей записи. Ранее созданные клипы остаются доступны."
     ],
     "zh-CN": [
-      "截图优先取自现有录像或预录缓冲。ONVIF 事件使用校正后的摄像机时间；没有时间戳时使用 NAS 的接收时间。",
-      "首条手机通知等待截图最多两秒。后来取得的截图会更新同一事件，不会发送第二条提醒或更改未读状态。",
-      "如未能保存 AI 的原始截图，NAS 可从对应时刻的录像中补取。启用事件截图不会中断正在进行的录像。"
+      "新的多摄像机导出提供一个 ZIP，内含独立可播放的 MP4 和离线时间轴。时间轴保留原始空白，独立视频仅包含有录像的内容。",
+      "源编码和剪切边界允许时直接复制视频；必须转换时使用高质量编码，不降低分辨率或帧率。",
+      "网页时间轴增加上一段和下一段录像控件；向前返回时从上一段录像的开头播放。以前导出的片段仍可使用。"
     ]
   }
 }

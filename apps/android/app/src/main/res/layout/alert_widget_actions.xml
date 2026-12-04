@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <merge xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- The 35dp Live target extends 22dp left and 13dp right of its icon axis.
-         The split leaves enough room for both digits and + at the minimum width. -->
-    <FrameLayout android:id="@+id/alert_widget_live_axis" android:layout_width="26dp" android:layout_height="0dp"
+    <!-- Keep the existing left tap boundary. The right boundary covers the
+         full artwork when the original icon is centred over the server name. -->
+    <FrameLayout android:id="@+id/alert_widget_live_axis" android:layout_width="36dp" android:layout_height="0dp"
         android:layout_centerHorizontal="true" android:importantForAccessibility="no" />
-    <FrameLayout android:id="@+id/alert_widget_live" android:layout_width="35dp" android:layout_height="match_parent"
+    <FrameLayout android:id="@+id/alert_widget_live" android:layout_width="40dp" android:layout_height="match_parent"
         android:layout_alignEnd="@id/alert_widget_live_axis" android:layout_alignTop="@id/alert_widget_action_band"
         android:layout_alignBottom="@id/alert_widget_action_band" android:contentDescription="@string/live" />
     <FrameLayout android:id="@+id/alert_widget_settings" android:layout_width="match_parent" android:layout_height="match_parent"
@@ -21,21 +21,24 @@
         <ImageView android:id="@+id/alert_widget_bell" android:layout_width="32dp" android:layout_height="32dp"
             android:layout_gravity="center" android:src="@drawable/kmvms_menu_events" android:scaleType="fitCenter" />
     </FrameLayout>
-    <!-- The original Live PNG has 75 visible rows out of 128, versus 100 in the bell.
-         Share the bell's vertical slot and scale Live uniformly inside its own tap
-         area. The count and all touch zones stay put. -->
+    <!-- Centre the original Live artwork on the full card, not the asymmetric
+         hit area. Its uniform scale still matches the bell's visible height. -->
     <FrameLayout android:layout_width="match_parent" android:layout_height="32dp"
-        android:layout_alignStart="@id/alert_widget_live" android:layout_alignEnd="@id/alert_widget_live"
         android:layout_centerVertical="true" android:clipChildren="false" android:importantForAccessibility="noHideDescendants">
         <ImageView android:id="@+id/alert_widget_live_icon" android:layout_width="42.667dp" android:layout_height="42.667dp"
             android:layout_gravity="center" android:src="@drawable/kmvms_menu_live" android:scaleType="fitCenter" />
     </FrameLayout>
-    <FrameLayout android:layout_width="45dp" android:layout_height="39dp"
-        android:layout_alignParentEnd="true" android:layout_centerVertical="true"
+    <FrameLayout android:layout_width="match_parent" android:layout_height="42dp"
+        android:layout_alignStart="@id/alert_widget_count_area" android:layout_alignParentEnd="true" android:layout_centerVertical="true"
         android:importantForAccessibility="noHideDescendants">
-        <TextView android:id="@+id/alert_widget_count" android:layout_width="40dp" android:layout_height="match_parent"
-            android:layout_gravity="end" android:layout_marginEnd="4dp" android:gravity="center"
+        <!-- Preserve the 40dp slot on roomy launchers; fit two digits to the
+             width left after Live on a compact 2×1 cell. -->
+        <TextView android:id="@+id/alert_widget_count" android:layout_width="wrap_content" android:layout_height="match_parent"
+            android:minWidth="40dp" android:maxWidth="40dp"
+            android:layout_gravity="end" android:layout_marginEnd="7dp" android:gravity="center"
             android:text="0" android:textColor="#475569" android:textSize="34dp" android:fontFamily="sans-serif"
+            android:autoSizeTextType="uniform" android:autoSizeMinTextSize="26dp"
+            android:autoSizeMaxTextSize="34dp" android:autoSizeStepGranularity="1dp"
             android:includeFontPadding="false" android:fontFeatureSettings="tnum" android:maxLines="1" />
         <TextView android:id="@+id/alert_widget_count_plus" android:layout_width="wrap_content" android:layout_height="match_parent"
             android:layout_gravity="end" android:gravity="center_vertical|start" android:text="+"

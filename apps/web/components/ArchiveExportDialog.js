@@ -36,6 +36,7 @@ export default function ArchiveExportDialog({ draft, onDraftChange, onClose, cam
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleteFailed, setDeleteFailed] = useState(false);
   const [limit, setLimit] = useState(86400);
+  const [portableSupported, setPortableSupported] = useState(false);
   const [previewState, setPreviewState] = useState(null);
   const [endFeedback, setEndFeedback] = useState("");
   const [endPending, setEndPending] = useState(false);
@@ -107,7 +108,9 @@ export default function ArchiveExportDialog({ draft, onDraftChange, onClose, cam
     if (initialJob) selectReady(initialJob, { refresh: true });
     else if (!busy) selectReady("");
     let active = true;
-    if (!initialJob) getArchiveExportLimits().then(data => { if (active) setLimit(data.max_duration_seconds); });
+    if (!initialJob) getArchiveExportLimits().then(data => { if (active) {
+      setLimit(data.max_duration_seconds); setPortableSupported(data.portable_timeline_exports === true);
+    } });
     const previous = document.activeElement;
     const first = modalRef.current?.querySelector(initialJob ? '[aria-selected="true"]' : "[data-clip-camera-trigger]:not([disabled]), select:not([disabled])");
     (first || modalRef.current?.querySelector(".archiveClipClose"))?.focus({ preventScroll: true });
@@ -198,7 +201,8 @@ export default function ArchiveExportDialog({ draft, onDraftChange, onClose, cam
   async function create() {
     if (!canCreate) return;
     const range = { ...fields, startTs: new Date(start).toISOString(), endTs: new Date(end).toISOString() };
-    const payload = isPackage ? buildArchivePackagePayload({ ...range, cameraIds }) : buildArchiveExportPayload({ ...range, cameraId: cameraIds[0] });
+    // Keep working with NAS versions that advertised chronology as an opt-in.
+    const payload = isPackage ? buildArchivePackagePayload({ ...range, cameraIds, portable: portableSupported }) : buildArchiveExportPayload({ ...range, cameraId: cameraIds[0] });
     const result = await controller.prepare(payload);
     if (result?.job) { setMode("saved"); selectReady(result.job.id, { refresh: true }); }
   }
@@ -262,19 +266,21 @@ export default function ArchiveExportDialog({ draft, onDraftChange, onClose, cam
               disabled={busy} copy={copy} descriptionId={infoId} containerRef={modalRef} headerRef={headerRef} onCommit={commitEnd}
               onPending={setEndPending} invalid={endFeedback === "endInvalidInput" || endFeedback === "endEarlier"} />
           </div>
-          <p id={infoId} className="archiveClipLimit" role="status" data-end-feedback={endFeedback || undefined}>
-            {limitCopy.replace("{limit}", limitLabel)}
-          </p>
+          <div className="archiveClipFormStatus">
+            <p id={infoId} className="archiveClipLimit" role="status" data-end-feedback={endFeedback || undefined}>
+              {limitCopy.replace("{limit}", limitLabel)}
+            </p>
+          </div>
           {isPackage ? <div className="archiveClipPlan archiveClipPackagePlan">
             <dl>
               <div><dt>{copy.selectedDuration}</dt><dd>{formatClipDuration(validRange ? (end - start) / 1000 : null)}</dd></div>
               <div><dt>{copy.filesInPackage}</dt><dd data-package-count>{preview ? `${preview.exportable_count} / ${cameraIds.length}` : "—"}</dd></div>
-              <div><dt>{copy.estimate}</dt><dd>{preview?.estimated_bytes ? `≈ ${formatBytes(preview.estimated_bytes)}` : "—"}</dd></div>
+              <div><dt>{portableSupported ? copy.portableSourceEstimate : copy.estimate}</dt><dd>{preview?.estimated_bytes ? `≈ ${formatBytes(preview.estimated_bytes)}` : "—"}</dd></div>
             </dl>
             <ArchivePackageCameras items={packagePreviewRows} preview copy={copy} />
             <small role="status">{(Object.hasOwn(copy, previewError) ? copy[previewError] : previewError) || (preview ? !preview.exportable_count
               ? preview.items.some(item => item.status === "failed") ? copy.package_sources_unavailable : copy.package_no_recordings
-              : preview.can_start === false ? copy.noSpace : preview.estimate_exceeds_budget ? copy.spaceWarning : copy.packageSkips
+              : preview.can_start === false ? copy.noSpace : preview.estimate_exceeds_budget ? copy.spaceWarning : portableSupported ? copy.portablePackageHint : copy.packageSkips
               : validRange ? copy.checkingCoverage : copy.pickRange)}</small>
           </div> : <div className="archiveClipPlan" aria-live="polite">
             <dl><div><dt>{copy.selectedDuration}</dt><dd>{formatClipDuration(validRange ? (end - start) / 1000 : null)}</dd></div>
@@ -305,6 +311,7 @@ export default function ArchiveExportDialog({ draft, onDraftChange, onClose, cam
           <div className="archiveClipSavedFacts">
             <dl><div className="archiveClipSavedCamera"><dt>{job?.package ? copy.cameras : copy.camera}</dt><dd>{job?.package ? packageLabel(job.package, copy) : job?.camera?.label || "—"}</dd></div><div><dt>{copy.size}</dt><dd>{job?.output_size_bytes != null ? formatBytes(job.output_size_bytes) : "—"}</dd></div><div><dt>{job?.package ? copy.filesInPackage : copy.duration}</dt><dd>{job?.package ? `${job.package.ready_count} / ${job.package.selected_count}` : formatClipDuration(clipDurationSeconds(job))}</dd></div><div><dt>{copy.period}</dt><dd>{job ? clipPeriod(job) : "—"}</dd></div></dl>
             {job?.package && <ArchivePackageCameras items={job.package.items} copy={copy} />}
+            {job?.package?.mode === "chronology" && job.download_ready && <small className="archiveClipLimit">{copy.portableOpenHint}</small>}
             <span className="archiveExportFile" title={job?.filename || ""}>{job?.filename || "\u00a0"}</span>
           </div>
         </>}

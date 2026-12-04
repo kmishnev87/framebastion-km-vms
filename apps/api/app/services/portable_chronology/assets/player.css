@@ -1,0 +1,176 @@
+/* Offline behavior only. The visual rules come from product-theme.css. */
+[hidden] { display: none !important; }
+.portableChronology :focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.portableError { margin: 12px; }
+
+.portableChronology .topNavRight.package-time {
+  min-width: 0;
+  margin-left: auto;
+  flex: 0 1 auto;
+  display: block;
+  color: #64748b;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.package-time span { display: inline-block; }
+.package-time span + span::before { content: " – "; white-space: pre; }
+.portableChronology .chronologyCameraItem {
+  width: 100%;
+  text-align: left;
+}
+.portableChronology .chronologyCameraItem:hover {
+  border-color: #93c5fd;
+  background: #eff6ff;
+}
+.portableChronology .chronologyCameraItem:focus-visible { outline-offset: -2px; }
+.portableChronology .chronologyCameraPanel { scrollbar-gutter: auto; transition: none; }
+.portableChronology .chronologyCameraList { padding-bottom: 2px; }
+
+.portableChronology .chronologyTimelineFrame { --chronology-visible-track-height: 115px; }
+.portableChronology .chronologyTimelineBody:focus-within { border-color: #93c5fd; }
+.portableChronology .chronologyTimelineTrackRow {
+  padding-left: calc(var(--chronology-axis-left) - 10px);
+}
+.portableChronology .chronologyTimelineTrackLane { cursor: crosshair; }
+.portableChronology .chronologyTimelineRange { min-width: 1px; pointer-events: none; }
+#ticks, #seek {
+  position: absolute;
+  inset: 0 var(--chronology-axis-right) 0 var(--chronology-axis-left);
+}
+#ticks { pointer-events: none; }
+#ticks .first .chronologyTimelineAxisLabel { transform: none; }
+#ticks .last .chronologyTimelineAxisLabel { transform: translateX(-100%); }
+#seek {
+  width: calc(100% - var(--chronology-axis-left) - var(--chronology-axis-right));
+  height: 100%;
+  margin: 0;
+  appearance: none;
+  opacity: 0;
+  cursor: ew-resize;
+}
+#seek::-webkit-slider-thumb { appearance: none; width: 1px; height: 24px; }
+#seek::-moz-range-thumb { border: 0; width: 1px; height: 24px; }
+
+.portableWorkspace[data-camera-drop="true"] { border-color: #60a5fa; }
+.portableWorkspace[data-layout="auto"] > .chronologyTile:not(.fullscreen) {
+  left: var(--tile-left);
+  top: var(--tile-top);
+  width: var(--tile-width);
+  height: var(--tile-height);
+}
+.portableWorkspace:not([data-layout="auto"]) {
+  display: grid;
+  grid-template-columns: repeat(var(--columns, 2), minmax(0, 1fr));
+  grid-auto-rows: max-content;
+  align-content: start;
+  align-items: start;
+  gap: 6px;
+  overflow: hidden auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior-y: contain;
+}
+.portableWorkspace:not([data-layout="auto"]) > .chronologyTile:not(.fullscreen) { position: relative; }
+.portableWorkspace:not([data-layout="auto"]) > .chronologyTile:not(.fullscreen) > .chronologyTileVideo {
+  flex: none;
+  aspect-ratio: 16 / 9;
+}
+.portableWorkspace .chronologyTile:focus-visible {
+  outline-color: #93c5fd;
+  outline-offset: -2px;
+}
+.portableWorkspace .chronologyTileBar {
+  cursor: default;
+  touch-action: auto;
+}
+.portableTileTitle {
+  border: 0;
+  padding: 0;
+  text-align: left;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.portableWorkspace video { display: block; width: 100%; height: 100%; object-fit: contain; }
+.portableWorkspace .chronologyTileVideo { cursor: pointer; container-type: inline-size; }
+.portableWorkspace .chronologyTileVideo:not([data-state="ready"]) video { visibility: hidden; }
+.portableHintShort { display: none; }
+@container (max-width: 150px) {
+  .portableWorkspace .archiveCenterHint { padding: 4px; font-size: 11px; line-height: 1.2; }
+  .portableHintFull { display: none; }
+  .portableHintShort { display: block; }
+}
+
+.portableShell:fullscreen { background: #020617; }
+.portableShell[data-tile-fullscreen="true"] .chronologyWorkspace { z-index: 31; }
+.portableShell[data-tile-fullscreen="true"] .chronologyTile:not(.fullscreen) { visibility: hidden; }
+.portableWorkspace .chronologyTile.fullscreen {
+  z-index: 100;
+  box-shadow: 0 0 0 100vmax #020617;
+}
+.portableWorkspace .chronologyTile.fullscreen .chronologyTileVideo { height: 100%; }
+.portableChronology .chronologyFullscreenPanel .chronologyToolbar { padding: 0; }
+.portableChronology .chronologyFullscreenPanel .chronologyFullscreenActions { flex-wrap: wrap; }
+.portableChronology .chronologyFullscreenActions .chronologyFullscreenControlButton {
+  display: inline-grid;
+  place-items: center;
+}
+.portableChronology .chronologyFullscreenActions .chronologySpeedButton {
+  width: auto;
+  padding-inline: 5px;
+}
+.portableChronology .chronologyFullscreenActions .liveWorkspaceAudioButton.isActive {
+  background: rgba(34, 197, 94, .76);
+}
+.portableChronology .fullscreenScrubber .chronologyTimelineHeader {
+  display: flex;
+  justify-content: flex-end;
+}
+.portableChronology .fullscreenScrubber .chronologyTimelineFrame {
+  --chronology-axis-left: 8px;
+  --chronology-axis-right: 8px;
+}
+.portableChronology .fullscreenScrubber .chronologyTimelineTrackRow { padding-left: 0; }
+.portableChronology .fullscreenScrubber #ticks .chronologyTimelineAxisLabel { top: 3px; }
+
+@media (max-width: 900px) {
+  .portableChronology .topNavInner { width: 100%; min-width: 0; }
+  .portableChronology .package-time { white-space: normal; text-align: right; line-height: 1.25; }
+  .package-time span + span::before { content: ""; }
+  .package-time span { display: block; }
+  .portableChronology .chronologyCameraPanel { width: 100%; }
+  .portableChronology .chronologyCameraList { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .portableChronology .chronologyPanelHeader, .portableChronology .chronologyCameraList { padding-inline: 0; }
+  .portableChronology .chronologyTimelineFrame { --chronology-axis-left: 108px; }
+  .portableChronology .chronologyWorkspace { flex: 0 0 auto; height: clamp(360px, 62dvh, 620px); }
+  .portableChronology .chronologyFullscreenPanel { width: calc(100dvw - 32px); }
+}
+@media (max-width: 520px) {
+  .portableChronology .chronologyTimelineFrame { --chronology-axis-left: 95px; }
+  .portableWorkspace[data-layout="3"] .chronologyTileBar {
+    grid-template-columns: minmax(0, 1fr) 26px;
+    column-gap: 4px;
+    padding: 2px 3px 2px 5px;
+  }
+  .portableWorkspace[data-layout="3"] .portableTileTitle {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    max-height: 30px;
+    line-height: 15px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .portableChronology .chronologyFullscreenPanel {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "ruler" "camera" "controls";
+  }
+  .portableChronology .chronologyFullscreenActions { justify-content: flex-start; }
+  .portableChronology .chronologyFullscreenActions .chronologyFullscreenControlButton { min-width: 30px; padding-inline: 5px; }
+}
+@media (max-width: 420px) {
+  #ticks .chronologyTimelineAxisMark:nth-child(even) .chronologyTimelineAxisLabel { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .portableChronology *, .portableChronology *::before, .portableChronology *::after { transition: none; }
+}

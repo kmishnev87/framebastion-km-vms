@@ -68,8 +68,11 @@ const SPEED_OPTIONS = [
 ];
 
 const CHRONOLOGY_TEXT = {
+  previousRecording: "К предыдущей записи",
   nextRecording: "К следующей записи",
+  noPreviousRecording: "Раньше записей нет",
   noNextRecording: "Дальше записей нет",
+  recordingJumpError: "Не удалось найти запись",
   cameras: "\u041a\u0430\u043c\u0435\u0440\u044b",
   align: "\u0412\u044b\u0440\u043e\u0432\u043d\u044f\u0442\u044c",
   addAll: "\u0412\u0441\u0435",
@@ -157,6 +160,14 @@ function ChronologyDownloadIcon() {
   );
 }
 
+function ChronologyRecordingJumpIcon({ previous }) {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="currentColor">
+      <path d="M6 5v14l10-7zM17 5h2v14h-2z" transform={previous ? "translate(24 0) scale(-1 1)" : undefined} />
+    </svg>
+  );
+}
+
 
 function pointerDistance(a, b) {
   if (!a || !b) return Number.POSITIVE_INFINITY;
@@ -216,6 +227,7 @@ export default function ChronologyPage() {
   const [rangeRetryRevision, setRangeRetryRevision] = useState(0);
   const seekActionIdRef = useRef(0);
   const activeSeekActionRef = useRef(null);
+  const recordingJumpRef = useRef(null);
   const playWasActiveRef = useRef(false);
   const shellRef = useRef(null);
   const tileRefs = useRef(new Map());
@@ -242,7 +254,7 @@ export default function ChronologyPage() {
   const workspaceGenerationRef = useRef(0);
   const cacheOwnerRef = useRef(null);
   const [operationToast, setOperationToast] = useState(null);
-  const [findingNextRecording, setFindingNextRecording] = useState(false);
+  const [recordingJumpDirection, setRecordingJumpDirection] = useState(null);
   const cameraLoadErrorRef = useRef("");
   const [dragState, setDragState] = useState(null);
   const [resizeState, setResizeState] = useState(null);
@@ -442,6 +454,7 @@ export default function ChronologyPage() {
     const ownerSession = workspaceSession;
     const generation = ++workspaceGenerationRef.current;
     invalidateSeekActions();
+    setRecordingJumpDirection(null);
     playbackResolverRef.current.invalidate();
     eventViewRef.current = Boolean(cameraEventId(window.location.search));
     eventCameraRef.current = null;
@@ -467,6 +480,8 @@ export default function ChronologyPage() {
       loadCameras(ownerSession, generation);
     }
     return () => {
+      recordingJumpRef.current?.abort();
+      recordingJumpRef.current = null;
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
       pendingLayoutSaveRef.current?.();
       pendingLayoutSaveRef.current = null;
@@ -776,7 +791,16 @@ export default function ChronologyPage() {
     handleTimelineSelect(eventSeek.date, true, eventSeek);
   }, [eventSeek, visibleTiles]);
 
+  function cancelRecordingJump() {
+    const request = recordingJumpRef.current;
+    if (!request) return;
+    recordingJumpRef.current = null;
+    request.abort();
+    setRecordingJumpDirection(null);
+  }
+
   function startSeekAction(playIntent) {
+    cancelRecordingJump();
     eventPlaybackRef.current = null;
     setEventPreparing(false);
     playbackResolverRef.current.invalidate();
@@ -791,6 +815,7 @@ export default function ChronologyPage() {
   }
 
   function invalidateSeekActions() {
+    cancelRecordingJump();
     seekActionIdRef.current += 1;
     activeSeekActionRef.current = null;
     setEventPreparing(false);
@@ -1313,27 +1338,43 @@ export default function ChronologyPage() {
     setFullscreenControlsVisible(false);
   }
 
-  async function handleNextRecording() {
+  async function handleRecordingJump(direction) {
     const ids = () => [...new Set(tilesRef.current.map(tile => String(tile.cameraId || "")).filter(Boolean))].sort().join(",");
     const cameras = ids();
     const position = currentTsRef.current;
-    if (!cameras || !position || findingNextRecording) return;
+    if (!cameras || !position || recordingJumpRef.current) return;
+    const previous = direction === "previous";
     const actionId = seekActionIdRef.current;
-    setFindingNextRecording(true);
+    const generation = workspaceGenerationRef.current;
+    const request = new AbortController();
+    const isCurrent = () => recordingJumpRef.current === request && seekActionIdRef.current === actionId
+      && isWorkspaceCurrent(workspaceSession, generation) && ids() === cameras;
+    recordingJumpRef.current = request;
+    setRecordingJumpDirection(direction);
+    const timer = setTimeout(() => request.abort(), 10000);
     try {
-      const result = await apiFetch(`/chronology/next-recording?camera_ids=${encodeURIComponent(cameras)}&after=${encodeURIComponent(formatProductTimestampParam(position))}`);
-      if (seekActionIdRef.current !== actionId || ids() !== cameras) return;
-      if (!result?.next?.timestamp_utc) {
-        setOperationToast({ id: `chronology-next-${Date.now()}`, title: TEXT.noNextRecording, tone: "warning" });
+      const params = new URLSearchParams({ camera_ids: cameras, [previous ? "before" : "after"]: formatProductTimestampParam(position) });
+      const result = await apiFetch(`/chronology/${direction}-recording?${params}`, { signal: request.signal });
+      if (!isCurrent() || request.signal.aborted) return;
+      if (!result?.[direction]?.timestamp_utc) {
+        setOperationToast({ id: `chronology-${direction}-${Date.now()}`, title: previous ? TEXT.noPreviousRecording : TEXT.noNextRecording, tone: "warning" });
         return;
       }
-      const next = chronologyPlayableBoundary(result.next.timestamp_utc);
-      if (Number.isFinite(next.getTime()) && next >= currentTsRef.current) await handleTimelineSelect(next);
-    } catch (_) {
-      if (seekActionIdRef.current === actionId) {
-        setOperationToast({ id: `chronology-next-error-${Date.now()}`, title: TEXT.loadError, tone: "error" });
+      const boundary = chronologyPlayableBoundary(result[direction].timestamp_utc);
+      if (Number.isFinite(boundary.getTime()) && (previous ? boundary < position : boundary >= currentTsRef.current)) {
+        await handleTimelineSelect(boundary);
       }
-    } finally { setFindingNextRecording(false); }
+    } catch (_) {
+      if (isCurrent()) {
+        setOperationToast({ id: `chronology-jump-error-${Date.now()}`, title: TEXT.recordingJumpError, tone: "error" });
+      }
+    } finally {
+      clearTimeout(timer);
+      if (recordingJumpRef.current === request) {
+        recordingJumpRef.current = null;
+        setRecordingJumpDirection(null);
+      }
+    }
   }
 
   async function seekBySeconds(seconds) {
@@ -1679,6 +1720,18 @@ export default function ChronologyPage() {
     }
   }
 
+  const recordingJumpButtons = (className) => ["previous", "next"].map((direction) => {
+    const previous = direction === "previous";
+    const label = previous ? TEXT.previousRecording : TEXT.nextRecording;
+    return (
+      <button key={direction} type="button" className={`${className} chronologyRecordingJumpButton`}
+        onClick={() => handleRecordingJump(direction)} disabled={recordingJumpDirection !== null || !selectedCameraIds.length}
+        aria-busy={recordingJumpDirection === direction} title={label} aria-label={label}>
+        <ChronologyRecordingJumpIcon previous={previous} />
+      </button>
+    );
+  });
+
   const timelineToolbar = (
     <div className="chronologyToolbar">
       <div className="chronologySeekGroup">
@@ -1774,15 +1827,9 @@ export default function ChronologyPage() {
           aria-pressed={playRequested}
           aria-busy={playPending}
         ><span className="chronologyPlayGlyph" aria-hidden="true">{"\u25b6"}</span></button>
-        <button type="button" className="chronologyIconButton chronologyNextRecordingButton" onClick={handleNextRecording}
-          disabled={findingNextRecording || !selectedCameraIds.length}
-          aria-busy={findingNextRecording} title={TEXT.nextRecording} aria-label={TEXT.nextRecording}>
-          <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
-            <path d="M6 5v14l10-7zM17 5h2v14h-2z" />
-          </svg>
-        </button>
         <button type="button" className="chronologyIconButton" onClick={handlePause} title={TEXT.pause} aria-label={TEXT.pause}>{"\u275a\u275a"}</button>
         <button type="button" className="chronologyIconButton" onClick={() => seekBySeconds(10)} title={TEXT.forward10} aria-label={TEXT.forward10}>+10</button>
+        {recordingJumpButtons("chronologyIconButton")}
       </div>
 
       <div className="chronologySpeedGroup">
@@ -2165,19 +2212,7 @@ export default function ChronologyPage() {
                               >
                                 +10
                               </button>
-                              <button
-                                type="button"
-                                className="chronologyFullscreenControlButton"
-                                onClick={handleNextRecording}
-                                disabled={findingNextRecording || !selectedCameraIds.length}
-                                aria-busy={findingNextRecording}
-                                title={TEXT.nextRecording}
-                                aria-label={TEXT.nextRecording}
-                              >
-                                <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">
-                                  <path d="M6 5v14l10-7zM17 5h2v14h-2z" />
-                                </svg>
-                              </button>
+                              {recordingJumpButtons("chronologyFullscreenControlButton")}
                               <button
                                 type="button"
                                 className="chronologyFullscreenControlButton"

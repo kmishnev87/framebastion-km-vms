@@ -50,22 +50,67 @@ test("archive gaps and playback targets share real UTC across the repeated hour"
 const page = readProductSourceFile(new URL("../app/chronology/page.js", import.meta.url), "utf8");
 const interval = (from, to) => page.slice(page.indexOf(from), page.indexOf(to));
 
-test("Next recording advances to the second fold even when its local label moves backward", async () => {
-  const position = new Date("2026-10-25T00:55:00.250Z");
-  const next = new Date(FALL[1]);
-  const context = { Date, chronologyPlayableBoundary, formatProductTimestampParam: chronologyTimestampParam,
-    currentTsRef: { current: position }, tilesRef: { current: [{ cameraId: 1 }] }, seekActionIdRef: { current: 1 },
-    findingNextRecording: false, setFindingNextRecording() {}, setOperationToast() { assert.fail("unexpected next error"); },
-    TEXT: {}, selected: null,
-    apiFetch(url) {
-      assert.equal(new URL(url, "http://test").searchParams.get("after"), position.toISOString());
-      return { next: { timestamp_utc: FALL[1], timestamp_system: VIEW } };
-    },
+function recordingJumpContext(position, apiFetch) {
+  const context = { Date, URLSearchParams, AbortController, setTimeout, clearTimeout,
+    chronologyPlayableBoundary, formatProductTimestampParam: chronologyTimestampParam,
+    currentTsRef: { current: new Date(position) }, tilesRef: { current: [{ cameraId: 1 }, { cameraId: 2 }] },
+    seekActionIdRef: { current: 1 }, workspaceGenerationRef: { current: 1 }, workspaceSession: "fixture",
+    recordingJumpRef: { current: null }, isWorkspaceCurrent: () => true,
+    setRecordingJumpDirection(value) { context.busy = value; },
+    setOperationToast(value) { context.toast = value; },
+    TEXT: { noPreviousRecording: "No earlier recording" }, selected: null, apiFetch,
     handleTimelineSelect(value) { context.selected = value; },
   };
-  await vm.runInNewContext(interval("  async function handleNextRecording(", "  async function seekBySeconds(")
-    + "\nhandleNextRecording()", context);
-  assert.deepEqual(context.selected, next);
+  return context;
+}
+
+const jump = (direction, context) => vm.runInNewContext(
+  interval("  async function handleRecordingJump(", "  async function seekBySeconds(")
+  + `\nhandleRecordingJump(${JSON.stringify(direction)})`, context);
+
+test("recording jumps use UTC in each direction across the repeated hour", async () => {
+  for (const [direction, cursor, reached] of [
+    ["next", "2026-10-25T00:55:00.250Z", FALL[1]],
+    ["previous", "2026-10-25T01:05:00.250Z", FALL[0]],
+  ]) {
+    const context = recordingJumpContext(cursor, (url) => {
+      const request = new URL(url, "http://test");
+      assert.equal(request.pathname, `/chronology/${direction}-recording`);
+      assert.equal(request.searchParams.get(direction === "previous" ? "before" : "after"), cursor);
+      assert.equal(request.searchParams.get("camera_ids"), "1,2");
+      return { [direction]: { timestamp_utc: reached, timestamp_system: VIEW } };
+    });
+    await jump(direction, context);
+    assert.deepEqual(context.selected, new Date(reached));
+    assert.equal(context.busy, null);
+    assert.equal(context.toast, undefined);
+  }
+});
+
+test("a previous-recording lookup without a match keeps the cursor in place", async () => {
+  const context = recordingJumpContext(FALL[1], () => ({ previous: null }));
+  await jump("previous", context);
+  assert.equal(context.selected, null);
+  assert.equal(context.toast.title, "No earlier recording");
+  assert.equal(context.busy, null);
+});
+
+test("recording jumps serialize the search and ignore results for a changed camera selection", async () => {
+  let resolve;
+  let calls = 0;
+  const context = recordingJumpContext(FALL[1], () => {
+    calls++;
+    return new Promise((done) => { resolve = done; });
+  });
+  const pending = jump("previous", context);
+  assert.equal(context.busy, "previous");
+  await jump("next", context);
+  assert.equal(calls, 1);
+  context.tilesRef.current.pop();
+  resolve({ previous: { timestamp_utc: FALL[0] } });
+  await pending;
+  assert.equal(context.selected, null);
+  assert.equal(context.busy, null);
 });
 
 test("event routes, the download and the regular ranges use the explicit UTC contract", () => {

@@ -104,7 +104,8 @@ val LocalClipNotices = compositionLocalOf<ClipNotices?> { null }
                 modifier=Modifier.fillMaxWidth().testTag("clip-row-${clip.id}")){
                 Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
                     Text(clip.title.ifBlank{stringResource(R.string.clip)},fontWeight=FontWeight.SemiBold)
-                    Text(clip.packageState?.let { stringResource(R.string.clip_package_title,it.selected) } ?: clip.camera,color=Muted,style=MaterialTheme.typography.bodyMedium)
+                    Text(clip.packageState?.let { if (it.portableTimeline) stringResource(R.string.clip_portable_title)
+                        else stringResource(R.string.clip_package_title,it.selected) } ?: clip.camera,color=Muted,style=MaterialTheme.typography.bodyMedium)
                     clip.start?.let { start -> parseTime(start,zone)?.let { instant ->
                         val beginning=instant.atZone(zone)
                         val ending=clip.end?.let{parseTime(it,zone)}?.atZone(zone)
@@ -115,6 +116,8 @@ val LocalClipNotices = compositionLocalOf<ClipNotices?> { null }
                     ClipFacts(clip)
                     clip.packageState?.let { result ->
                         if(clip.status !in setOf("queued","running","cancelling")) ClipPackageRows(result.items)
+                        if(result.portableTimeline && clip.canDownload) Text(stringResource(R.string.clip_portable_open),
+                            style=MaterialTheme.typography.labelMedium,color=Muted)
                     }
                     if(clip.gaps>0 && clip.status=="done")Text(stringResource(R.string.clip_has_gaps),style=MaterialTheme.typography.labelMedium,color=Muted)
                     if(clip.status=="failed" && clip.errorCode in setOf("source_missing","invalid_source_recording","insufficient_export_space"))

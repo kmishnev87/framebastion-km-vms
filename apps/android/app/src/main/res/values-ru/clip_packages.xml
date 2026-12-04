@@ -12,6 +12,10 @@
     <string name="clip_selected_cameras">Выбрано: %1$d</string>
     <string name="clip_package_title">Пакет клипов (камер: %1$d)</string>
     <string name="clip_package_results">%1$d из %2$d камер</string>
+    <string name="clip_portable_title">ZIP с хронологией</string>
+    <string name="clip_portable_gaps">В ZIP — MP4 и общая хронология. На шкале пропуски видны, в отдельных роликах их нет.</string>
+    <string name="clip_portable_source_size">Исходники: %1$s</string>
+    <string name="clip_portable_open">Распакуйте ZIP целиком и откройте Chronology.html на компьютере.</string>
     <string name="clip_camera_no_recordings">Нет записей</string>
     <string name="clip_package_no_footage">В выбранном интервале нет записей ни у одной из отмеченных камер.</string>
     <string name="clip_package_skips">Пустые участки и камеры без записей не попадут в пакет.</string>

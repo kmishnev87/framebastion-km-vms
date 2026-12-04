@@ -24,6 +24,7 @@ import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import ru.kmvms.mobile.R
 import ru.kmvms.mobile.archive.ArchiveApi
 import ru.kmvms.mobile.archive.ArchiveCamera
 import ru.kmvms.mobile.archive.ClipLimits
@@ -110,11 +111,16 @@ class ClipQueueUiTest {
         assertEquals(original,observed.get())
     }
 
-    @Test fun packagePickerPreviewsAndSubmitsWorkspaceOrderWithoutLegacyCalls(): Unit = MockWebServer().use { server ->
+    @Test fun packagePickerPreviewsAndSubmitsWorkspaceOrderWithoutLegacyCalls() = verifyPackagePicker(false)
+
+    @Test fun timelineZipUsesTheSamePackageQueueWithoutAnExtraChoice() = verifyPackagePicker(true)
+
+    private fun verifyPackagePicker(portable: Boolean): Unit = MockWebServer().use { server ->
         val ordered = listOf(7L, 3L, 14L, 2L)
         val cameras = ordered.map { ArchiveCamera(it, "Angle $it", false) }
         val preview = AtomicReference<List<Long>>()
         val submitted = AtomicReference<List<Long>>()
+        val mode = AtomicReference<String>()
         val wrongPath = AtomicBoolean(false)
         val packageId = UUID.randomUUID().toString()
         val rows = ordered.joinToString(",") { id ->
@@ -125,19 +131,21 @@ class ClipQueueUiTest {
                 val path = request.requestUrl!!.encodedPath
                 return MockResponse().setHeader("Content-Type", "application/json").apply {
                     when (path) {
-                        "/api/archive/exports/limits" -> setBody("""{"max_duration_seconds":86400,"background_queue":true,"package_exports":true}""")
+                        "/api/archive/exports/limits" -> setBody("""{"max_duration_seconds":86400,"background_queue":true,"package_exports":true,"portable_timeline_exports":$portable}""")
                         "/api/archive/exports" -> if (request.method == "POST") { wrongPath.set(true); setResponseCode(409) }
                             else setBody("""{"items":[],"has_more":false}""")
                         "/api/archive/exports/package/preview", "/api/archive/exports/package" -> {
                             val value = JSONObject(request.body.readUtf8())
                             val ids = value.getJSONArray("camera_ids").let { array -> (0 until array.length()).map(array::getLong) }
                             if(path.endsWith("preview")) {
+                                if (value.has("mode")) wrongPath.set(true)
                                 preview.set(ids)
                                 setBody("""{"items":[$rows],"exportable_count":3,"estimated_bytes":150,"can_start":true}""")
                             } else {
+                                mode.set(value.optString("mode"))
                                 submitted.set(ids)
                                 assertNotNull(value.getString("request_id"))
-                                setBody("""{"id":"$packageId","title":"Fixture package","status":"queued","package":{"selected_count":4,"ready_count":0,"items":[$rows]}}""")
+                                setBody("""{"id":"$packageId","title":"Fixture package","status":"queued","package":{"mode":"${mode.get()}","selected_count":4,"ready_count":0,"items":[$rows]}}""")
                             }
                         }
                         else -> setResponseCode(404)
@@ -159,9 +167,16 @@ class ClipQueueUiTest {
         compose.onNodeWithTag("clip-camera-done").assertIsDisplayed().performClick()
         compose.waitUntil(10_000) { preview.get()==ordered && compose.onAllNodes(hasTestTag("create-clip") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         captureFixture("android-package-preview.png")
+        compose.onNodeWithTag("clip-portable-format").assertDoesNotExist()
+        if (portable) {
+            val hint = InstrumentationRegistry.getInstrumentation().targetContext.getString(R.string.clip_portable_gaps)
+            compose.onNodeWithText(hint).assertExists()
+            captureFixture("android-portable-export.png")
+        }
         compose.onNodeWithTag("create-clip").performClick()
         compose.waitUntil(10_000) { submitted.get()!=null }
         assertEquals(ordered,submitted.get())
+        assertEquals(if (portable) "chronology" else "", mode.get())
         assertFalse(wrongPath.get())
         compose.onNodeWithTag("clip-saved-tab").assertIsSelected()
         compose.onNodeWithTag("clip-row-$packageId").assertIsDisplayed()
@@ -215,7 +230,7 @@ class ClipQueueUiTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         compose.waitForIdle()
         val bitmap = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
-        val directory = checkNotNull(instrumentation.targetContext.getExternalFilesDir(null))
+        val directory = instrumentation.targetContext.filesDir
         File(directory, name).outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
         bitmap.recycle()
     }

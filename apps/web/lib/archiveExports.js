@@ -82,8 +82,9 @@ export function buildArchiveExportPayload({ cameraId, startTs, endTs, title = ""
   };
 }
 
-export function buildArchivePackagePayload({ cameraIds, startTs, endTs, title = "", reason = "" }) {
-  return { camera_ids: cameraIds.map(Number), start_ts: startTs, end_ts: endTs, title: title || undefined, reason: reason || undefined };
+export function buildArchivePackagePayload({ cameraIds, startTs, endTs, title = "", reason = "", portable = false }) {
+  return { camera_ids: cameraIds.map(Number), start_ts: startTs, end_ts: endTs, title: title || undefined, reason: reason || undefined,
+    ...(portable ? { mode: "chronology" } : {}) };
 }
 
 export async function getArchiveExportLimits() {

@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -37,8 +37,6 @@ def test_catalog_includes_only_retained_archives_and_preserves_snapshot_names(db
 
 
 def test_catalog_uses_latest_eligible_named_segment_even_with_newer_empty_names(db):
-    from datetime import timedelta
-
     old = add_camera(db, name="Old__deleted_123_2")
     old.deleted_at = datetime(2026, 11, 14)
     rows = [add_segment(db, old, name=str(i), days_ago=0)[0] for i in range(5)]
@@ -80,6 +78,7 @@ def test_retained_catalog_still_requires_timeline_permission(db):
     with TestClient(app) as client:
         assert client.get("/chronology/cameras").status_code == 403
         assert client.get("/chronology/next-recording", params={"camera_ids": "1", "after": "2026-11-10T00:00:00Z"}).status_code == 403
+        assert client.get("/chronology/previous-recording", params={"camera_ids": "1", "before": "2026-11-10T00:00:00Z"}).status_code == 403
 
 
 def test_next_recording_crosses_day_and_respects_camera_selection(db):
@@ -90,3 +89,49 @@ def test_next_recording_crosses_day_and_respects_camera_selection(db):
     result = chronology.next_recording(f"{other.id},{camera.id}", after, db, user)
     assert result["next"]["timestamp_utc"].startswith(first.started_at.isoformat())
     assert result["next"]["timestamp_utc"] > "2026-11-01T23:59:59"
+
+
+def test_previous_recording_starts_at_its_beginning_from_inside_a_recording_or_gap(db):
+    camera, first, _, current, _, user, cursor = overlap(db)
+    first.ended_at = first.started_at + timedelta(seconds=10)
+    db.commit()
+    ids = str(camera.id)
+    for before in (cursor, current.started_at.isoformat() + "Z", "2026-11-05T03:00:20Z"):
+        result = chronology.previous_recording(ids, before, db, user)
+        assert result["previous"]["timestamp_utc"] == "2026-11-05T03:00:00Z"
+    assert chronology.previous_recording(ids, "2026-11-05T03:00:00Z", db, user) == {"previous": None}
+    assert chronology.previous_recording(ids, "2026-11-05T03:00:05Z", db, user) == {"previous": None}
+
+
+def test_previous_recording_crosses_midnight_skipping_unreadable_files_and_unselected_cameras(db):
+    camera, first, _, current, _, user, _ = overlap(db)
+    other = add_camera(db, name="Other")
+    other_file, _ = add_segment(db, other, name="other-recording")
+    missing, missing_path = add_segment(db, camera, name="missing-recording")
+    invalid, _ = add_segment(db, camera, name="invalid-recording", status="ready")
+    for row, started_at in (
+        (first, datetime(2026, 11, 4, 23, 58)),
+        (other_file, datetime(2026, 11, 5, 0, 0)),
+        (missing, datetime(2026, 11, 5, 0, 2)),
+        (invalid, datetime(2026, 11, 5, 0, 4)),
+        (current, datetime(2026, 11, 5, 0, 6)),
+    ):
+        row.started_at = started_at
+        row.ended_at = started_at + timedelta(seconds=10)
+    missing_path.unlink()
+    db.commit()
+
+    before = "2026-11-05T00:06:05Z"
+    assert chronology.previous_recording(str(camera.id), before, db, user)["previous"]["timestamp_utc"] == "2026-11-04T23:58:00Z"
+    assert chronology.previous_recording(f"{camera.id},{other.id}", before, db, user)["previous"]["timestamp_utc"] == "2026-11-05T00:00:00Z"
+
+
+def test_previous_recording_does_not_repeat_a_start_that_rounds_up_to_the_same_cursor(db):
+    camera, first, _, short, _, user, _ = overlap(db)
+    short.started_at = datetime(2026, 11, 5, 3, 5, 0, 750200)
+    short.ended_at = short.started_at + timedelta(microseconds=200)
+    db.commit()
+    ids = str(camera.id)
+
+    assert chronology.previous_recording(ids, "2026-11-05T03:05:00.752Z", db, user)["previous"]["timestamp_utc"] == "2026-11-05T03:05:00.750200Z"
+    assert chronology.previous_recording(ids, "2026-11-05T03:05:00.751Z", db, user)["previous"]["timestamp_utc"] == first.started_at.isoformat() + "Z"

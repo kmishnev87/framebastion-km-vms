@@ -257,6 +257,7 @@ ENDPOINT_PERMISSIONS: tuple[EndpointPermission, ...] = (
     EndpointPermission("chronology", "POST", "/chronology/playback/batch", PERMISSION_VIEW_TIMELINE, "require_permission", "Resolves up to 16 scoped playback sources."),
     EndpointPermission("chronology", "GET", "/chronology/ranges", PERMISSION_VIEW_TIMELINE, "require_permission"),
     EndpointPermission("chronology", "GET", "/chronology/next-recording", PERMISSION_VIEW_TIMELINE, "require_permission"),
+    EndpointPermission("chronology", "GET", "/chronology/previous-recording", PERMISSION_VIEW_TIMELINE, "require_permission"),
     EndpointPermission("chronology", "POST", "/chronology/download-token", PERMISSION_VIEW_TIMELINE, "require_permission", "Issues short-lived scoped token for native source recording download by camera_id + timestamp."),
     EndpointPermission("chronology", "GET", "/chronology/download", PERMISSION_VIEW_TIMELINE, "scoped media_token check", "Downloads finalized source recording covering camera_id + timestamp; client never supplies a path."),
     EndpointPermission("chronology", "POST", "/chronology/media-token", PERMISSION_VIEW_TIMELINE, "require_permission", "Issues short-lived scoped media_token for chronology file."),

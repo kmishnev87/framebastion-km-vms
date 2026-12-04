@@ -13,6 +13,7 @@ from app.models.user import User
 from app.services import archive_exports as exports
 from app.services.archive_export_packages import package_manifest_path, package_output_path, reset_package_items
 from app.services.archive_export_storage import export_job_index, export_job_model, get_export_job
+from app.services.archive_export_state import decoded_status, encoded_status, job_status, stored_statuses
 
 log = logging.getLogger(__name__)
 PENDING = (exports.EXPORT_STATUS_SCHEDULED, exports.EXPORT_STATUS_RENDERING, exports.EXPORT_STATUS_CANCELLING)
@@ -24,9 +25,10 @@ _worker = None
 
 
 class RenderControl:
-    def __init__(self, job_id, session_factory=SessionLocal, stopping=_stop, *, model=ArchiveExportJob):
+    def __init__(self, job_id, session_factory=SessionLocal, stopping=_stop, *, model=ArchiveExportJob, stored_rendering=None):
         self.job_id, self.session_factory, self.stopping = job_id, session_factory, stopping
         self.model = model
+        self.stored_rendering = stored_rendering or exports.EXPORT_STATUS_RENDERING
         self.next_check, self.persisted, self.target = 0.0, 0, 0
 
     def check(self, percent=None):
@@ -40,10 +42,10 @@ class RenderControl:
         self.next_check = now + 1
         with self.session_factory() as db:
             state = db.query(self.model.status).filter_by(id=self.job_id).scalar()
-            if state != exports.EXPORT_STATUS_RENDERING:
-                raise RuntimeError("export_cancelled" if state == exports.EXPORT_STATUS_CANCELLING else "export_interrupted")
+            if state != self.stored_rendering:
+                raise RuntimeError("export_cancelled" if state in stored_statuses(exports.EXPORT_STATUS_CANCELLING) else "export_interrupted")
             if self.target > self.persisted:
-                db.query(self.model).filter_by(id=self.job_id, status=exports.EXPORT_STATUS_RENDERING).update(
+                db.query(self.model).filter_by(id=self.job_id, status=self.stored_rendering).update(
                     {self.model.progress_percent: self.target}, synchronize_session=False)
                 db.commit()
                 self.persisted = self.target
@@ -59,23 +61,24 @@ def change_export_queue(db, job_id, actor, *, retry):
     job = get_export_job(db, job_id, actor_id=actor.id, lock=True)
     if job is None:
         raise HTTPException(404, "Export job not found")
+    phase = decoded_status(job.status)
     if retry:
-        if job.status in PENDING or job.status == exports.EXPORT_STATUS_DONE:
+        if phase in PENDING or phase == exports.EXPORT_STATUS_DONE:
             return job
-        if job.status not in RETRYABLE:
+        if phase not in RETRYABLE:
             raise HTTPException(409, "Export job cannot be retried")
-        if job.status != exports.EXPORT_STATUS_QUEUED:
+        if phase != exports.EXPORT_STATUS_QUEUED:
             exports.assert_active_job_limit(db, actor)
-        job.status = exports.EXPORT_STATUS_SCHEDULED
+        job.status = job_status(job, exports.EXPORT_STATUS_SCHEDULED)
         if job.package_items is not None:
             job.package_items = reset_package_items(job.package_items)
         job.expires_at = exports._utcnow_naive() + exports.EXPORT_JOB_EXPIRES_AFTER
         job.progress_percent, job.error_code, job.sanitized_error_message = 0, None, None
-    elif job.status in (exports.EXPORT_STATUS_SCHEDULED, exports.EXPORT_STATUS_QUEUED):
-        job.status = exports.EXPORT_STATUS_CANCELLED
-    elif job.status == exports.EXPORT_STATUS_RENDERING:
-        job.status = exports.EXPORT_STATUS_CANCELLING
-    elif job.status in (exports.EXPORT_STATUS_CANCELLING, exports.EXPORT_STATUS_CANCELLED):
+    elif phase in (exports.EXPORT_STATUS_SCHEDULED, exports.EXPORT_STATUS_QUEUED):
+        job.status = job_status(job, exports.EXPORT_STATUS_CANCELLED)
+    elif phase == exports.EXPORT_STATUS_RENDERING:
+        job.status = job_status(job, exports.EXPORT_STATUS_CANCELLING)
+    elif phase in (exports.EXPORT_STATUS_CANCELLING, exports.EXPORT_STATUS_CANCELLED):
         return job
     else:
         raise HTTPException(409, "Export job is no longer active")
@@ -88,7 +91,7 @@ def change_export_queue(db, job_id, actor, *, retry):
 def recover_interrupted(db):
     index = export_job_index("id", "status")
     for store, job_id in db.query(index.store, index.id).filter(
-        index.status.in_((exports.EXPORT_STATUS_RENDERING, exports.EXPORT_STATUS_CANCELLING))
+        index.status.in_(stored_statuses(exports.EXPORT_STATUS_RENDERING, exports.EXPORT_STATUS_CANCELLING))
     ).all():
         lock = exports._generation_lock(job_id)
         if not lock.acquire(blocking=False):
@@ -96,7 +99,8 @@ def recover_interrupted(db):
         try:
             with exports._generation_database_lease(db, job_id):
                 job = db.query(export_job_model(store)).filter_by(id=job_id).populate_existing().with_for_update().one_or_none()
-                if job is None or job.status not in (exports.EXPORT_STATUS_RENDERING, exports.EXPORT_STATUS_CANCELLING):
+                phase = decoded_status(job.status) if job is not None else None
+                if phase not in (exports.EXPORT_STATUS_RENDERING, exports.EXPORT_STATUS_CANCELLING):
                     db.rollback()
                     continue
                 root = exports._export_root()
@@ -111,8 +115,8 @@ def recover_interrupted(db):
                 for path in paths:
                     if path is not None:
                         path.unlink(missing_ok=True)
-                job.status = (exports.EXPORT_STATUS_CANCELLED if job.status == exports.EXPORT_STATUS_CANCELLING
-                              else exports.EXPORT_STATUS_INTERRUPTED)
+                job.status = job_status(job, exports.EXPORT_STATUS_CANCELLED if phase == exports.EXPORT_STATUS_CANCELLING
+                                        else exports.EXPORT_STATUS_INTERRUPTED)
                 job.progress_percent, job.updated_at = 0, exports._utcnow_naive()
                 db.commit()
         except HTTPException as error:
@@ -125,30 +129,32 @@ def recover_interrupted(db):
 
 def _process_next(db, session_factory=SessionLocal, stopping=_stop):
     index = export_job_index("id", "actor_user_id", "status", "updated_at", "created_at")
-    entry = db.query(index.store, index.id, index.actor_user_id).filter(
-        index.status == exports.EXPORT_STATUS_SCHEDULED).order_by(index.updated_at, index.created_at, index.id).first()
+    entry = db.query(index.store, index.id, index.actor_user_id, index.status).filter(
+        index.status.in_(stored_statuses(exports.EXPORT_STATUS_SCHEDULED))).order_by(index.updated_at, index.created_at, index.id).first()
     if entry is None:
         return False
-    store, job_id, actor_id = entry
+    store, job_id, actor_id, scheduled = entry
+    portable = scheduled != exports.EXPORT_STATUS_SCHEDULED
     model = export_job_model(store)
     actor = db.get(User, actor_id) if actor_id else None
     if actor is None or not actor.is_active or not user_has_permission(actor.role, PERMISSION_EXPORT_RECORDINGS):
         code = "export_permission_revoked"
-        db.query(model).filter_by(id=job_id, status=exports.EXPORT_STATUS_SCHEDULED).update({
-            model.status: exports.EXPORT_STATUS_FAILED, model.error_code: code,
+        db.query(model).filter_by(id=job_id, status=scheduled).update({
+            model.status: encoded_status(exports.EXPORT_STATUS_FAILED, portable=portable), model.error_code: code,
             model.sanitized_error_message: exports._safe_public_message(code),
         }, synchronize_session=False)
         db.commit()
         return True
     try:
         exports.generate_archive_export_job(db, export_id=job_id, actor=actor,
-                                            monitor=RenderControl(job_id, session_factory, stopping, model=model))
+                                            monitor=RenderControl(job_id, session_factory, stopping, model=model,
+                                                stored_rendering=encoded_status(exports.EXPORT_STATUS_RENDERING, portable=portable)))
     except HTTPException as error:
         if error.status_code != 409:
             raise
         db.rollback()
         # A concurrent legacy request or cancellation won admission.
-        if db.query(model.status).filter_by(id=job_id).scalar() == exports.EXPORT_STATUS_SCHEDULED:
+        if db.query(model.status).filter_by(id=job_id).scalar() == scheduled:
             db.rollback()
             stopping.wait(.5)
     return True

@@ -54,6 +54,7 @@ private const val MaxExportCameras = 16
     val multi = allowMultiple && limits?.packages == true
     val cameraIds = cameras.map(ArchiveCamera::id).distinct().filter(picked::contains).let { if (multi) it else it.take(1) }
     val packageDraft = cameraIds.size > 1
+    val portableTimeline = packageDraft && limits?.portableTimeline == true
     var menu by remember { mutableStateOf(false) }
     var title by rememberSaveable { mutableStateOf(initial?.title.orEmpty()) }
     val initialStart = initial?.start?.atZoneSameInstant(zone)?.toLocalDateTime()
@@ -181,6 +182,7 @@ private const val MaxExportCameras = 16
                 selectedPlan != null && selectedPlan.exportable == 0 -> if(items.any { it.status=="failed" }) R.string.clip_source_unavailable else R.string.clip_package_no_footage
                 selectedPlan?.canStart == false -> R.string.clip_no_space
                 selectedPlan?.spaceWarning == true -> R.string.clip_space_warning
+                selectedPlan != null && portableTimeline -> R.string.clip_portable_gaps
                 selectedPlan != null -> R.string.clip_package_skips
                 valid -> R.string.clip_checking
                 else -> R.string.clip_pick_range
@@ -190,7 +192,8 @@ private const val MaxExportCameras = 16
                 Column(Modifier.fillMaxWidth().padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                         Text(stringResource(R.string.clip_package_results,selectedPlan?.exportable ?: 0,cameraIds.size),Modifier.weight(1f),style=MaterialTheme.typography.labelLarge)
-                        Text(stringResource(R.string.clip_size,selectedPlan?.bytes?.let { "≈ " + Formatter.formatShortFileSize(context,it) } ?: "—"),style=MaterialTheme.typography.labelMedium)
+                        Text(stringResource(if (portableTimeline) R.string.clip_portable_source_size else R.string.clip_size,
+                            selectedPlan?.bytes?.let { "≈ " + Formatter.formatShortFileSize(context,it) } ?: "—"),style=MaterialTheme.typography.labelMedium)
                     }
                     ClipPackageRows(items, preview=true)
                     Text(stringResource(label),style=MaterialTheme.typography.labelSmall)

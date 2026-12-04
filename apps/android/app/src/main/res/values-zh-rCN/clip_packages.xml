@@ -12,6 +12,10 @@
     <string name="clip_selected_cameras">已选：%1$d</string>
     <string name="clip_package_title">片段包（%1$d 台摄像机）</string>
     <string name="clip_package_results">%2$d 台中有 %1$d 台</string>
+    <string name="clip_portable_title">带时间轴的 ZIP</string>
+    <string name="clip_portable_gaps">ZIP 包含 MP4 和共享时间轴。时间轴保留空档，单个片段跳过空档。</string>
+    <string name="clip_portable_source_size">原始录像：%1$s</string>
+    <string name="clip_portable_open">请在电脑上解压整个 ZIP 文件，然后打开 Chronology.html。</string>
     <string name="clip_camera_no_recordings">无录像</string>
     <string name="clip_package_no_footage">所选摄像机在此时间范围内均无录像。</string>
     <string name="clip_package_skips">片段包将跳过空白时段和无录像的摄像机。</string>

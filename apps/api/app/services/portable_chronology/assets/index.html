@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-%%CSP_HASH%%'; style-src 'unsafe-inline'; img-src data:; media-src file:; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>FrameBastion — KM VMS</title>
+<style>%%STYLESHEET%%</style>
+</head>
+<body class="layoutShell chronologyLayout portableChronology">
+  <header class="topNav" id="top-nav">
+    <div class="topNavInner">
+      <span class="topBrand" aria-label="KM VMS"><span>KM</span><span>VMS</span></span>
+      <div class="topNavItems">
+        <span class="topNavItem active" id="page-icon">
+          <img class="topNavIconImage" src="data:image/png;base64,%%CHRONOLOGY_ICON%%" width="42" height="42" alt="">
+        </span>
+        <h1 id="page-title" class="sr"></h1>
+      </div>
+      <div class="topNavRight package-time" id="package-time" hidden></div>
+    </div>
+  </header>
+  <main class="mainContent" id="surface" hidden>
+    <div class="chronologyShell portableShell" id="shell">
+      <aside class="chronologyCameraPanel" id="camera-panel" aria-labelledby="camera-heading">
+        <div class="chronologyPanelHeader workspaceGridHeader">
+          <div class="chronologyPanelTitle" id="camera-heading"></div>
+          <button type="button" class="chronologyAlignButton workspaceColumnButton" data-workspace-column-choice="2" data-layout="2" aria-pressed="false"><span aria-hidden="true">2×Х</span></button>
+          <button type="button" class="chronologyAlignButton workspaceColumnButton" data-workspace-column-choice="3" data-layout="3" aria-pressed="false"><span aria-hidden="true">3×Х</span></button>
+        </div>
+        <div class="chronologyPanelActions">
+          <button type="button" class="chronologyAlignButton" id="add-all" data-workspace-action="add-all">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="6" height="6" rx="1"/><rect x="15" y="3" width="6" height="6" rx="1"/><rect x="3" y="15" width="6" height="6" rx="1"/><path d="M18 14v8M14 18h8"/></svg>
+          </button>
+          <button type="button" class="chronologyAlignButton" id="remove-all" data-workspace-action="remove-all">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+          </button>
+          <button type="button" class="chronologyAlignButton" id="auto" data-layout="auto" data-workspace-align-button="grid-2x2" aria-pressed="true">
+            <span class="workspaceAlignGridIcon" data-workspace-align-icon="grid-2x2" aria-hidden="true">
+              <span class="workspaceAlignGridIconLine vertical left"></span><span class="workspaceAlignGridIconLine vertical right"></span>
+              <span class="workspaceAlignGridIconLine horizontal top"></span><span class="workspaceAlignGridIconLine horizontal bottom"></span>
+            </span>
+          </button>
+        </div>
+        <div id="camera-list" class="chronologyCameraList"></div>
+      </aside>
+      <section class="chronologyMain" aria-labelledby="page-title">
+        <div class="chronologyTimelinePanel">
+          <div class="chronologyTimelineWrap" id="timeline-home">
+            <div class="chronologyTimelineCard compact" id="timeline">
+              <div class="chronologyTimelineFrame" id="timeline-frame">
+                <div class="chronologyTimelineHeader hasToolbar" id="timeline-header">
+                  <div class="chronologyToolbar" id="toolbar">
+                    <div class="chronologyTransportGroup">
+                      <button type="button" class="chronologyIconButton" id="back">-10</button>
+                      <button type="button" class="chronologyIconButton chronologyPlayButton" id="play" aria-pressed="false"><span class="chronologyPlayGlyph" aria-hidden="true">▶</span></button>
+                      <button type="button" class="chronologyIconButton" id="forward">+10</button>
+                    </div>
+                    <div class="chronologySpeedGroup" id="rate">
+                      <button type="button" class="chronologySpeedButton" data-rate="0.2" aria-pressed="false">0.2×</button>
+                      <button type="button" class="chronologySpeedButton" data-rate="0.5" aria-pressed="false">0.5×</button>
+                      <button type="button" class="chronologySpeedButton active" data-rate="1" aria-pressed="true">1×</button>
+                      <button type="button" class="chronologySpeedButton" data-rate="2" aria-pressed="false">2×</button>
+                      <button type="button" class="chronologySpeedButton" data-rate="4" aria-pressed="false">4×</button>
+                    </div>
+                  </div>
+                  <div class="chronologyTimelineHeaderCenter">
+                    <output id="current" class="chronologyTimelineCenterLabel" for="seek" aria-live="off"><span id="current-date"></span><span id="current-clock"></span></output>
+                  </div>
+                </div>
+                <div class="chronologyTimelineBody">
+                  <div class="chronologyTimelineAxis" id="ruler">
+                    <div id="ticks" aria-hidden="true"></div>
+                    <label for="seek" id="seek-label" class="sr"></label>
+                    <input type="range" id="seek" min="0" max="1" value="0" step="1">
+                  </div>
+                  <div id="track-viewport" class="chronologyTimelineTrackViewport">
+                    <div id="tracks" class="chronologyTimelineTracks"></div>
+                  </div>
+                  <div class="chronologyTimelineTimeLayer" aria-hidden="true"><i id="ruler-cursor" class="chronologyTimelineCenterLine"></i></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <section id="tiles" class="chronologyWorkspace portableWorkspace" data-layout="auto"></section>
+      </section>
+    </div>
+  </main>
+  <div class="chronologyFullscreenControlsLayer" id="fullscreen-controls" hidden>
+    <div class="chronologyFullscreenPanel" id="fullscreen-panel">
+      <div class="chronologyFullscreenContext"><strong class="chronologyFullscreenCameraName" id="fullscreen-camera"></strong></div>
+      <div class="chronologyFullscreenActions" id="fullscreen-actions">
+        <button type="button" class="chronologyFullscreenControlButton liveWorkspaceAudioButton" id="fullscreen-audio" aria-pressed="false"></button>
+        <button type="button" class="chronologyFullscreenControlButton danger" id="fullscreen-exit">✕</button>
+      </div>
+    </div>
+  </div>
+  <p id="fatal" class="chronologyError portableError" role="alert" hidden></p>
+  <noscript>Enable JavaScript in the browser to view this export. The video files can also be opened individually.</noscript>
+<script id="case-passport" type="application/json">%%CASE_PASSPORT%%</script>
+<script>%%PLAYER_SCRIPT%%</script>
+</body>
+</html>

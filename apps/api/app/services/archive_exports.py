@@ -40,6 +40,7 @@ from app.models.recording import ArchiveExportJob, RecordingSegment
 from app.models.user import User
 from app.services.audit_log import create_event, request_ip, request_user_agent
 from app.services.archive_export_storage import export_job_index, export_job_model, get_export_job, lock_export_request_id
+from app.services.archive_export_state import PORTABLE_FORMAT, decoded_status, job_status, stored_statuses
 from app.services.archive_timing import indexed_segment_overlap, segment_end as _segment_end, segment_end_sql, segment_interval as _segment_interval
 from app.services.media_process import media_process
 from app.services.recording_storage import resolve_segment_file_path
@@ -199,6 +200,7 @@ class ExportClipInput:
     audio: tuple | None
     frame_rate: str | None
     direct_concat: bool = False
+    average_frame_rate: str | None = None
 
 
 @dataclass(frozen=True)
@@ -336,11 +338,13 @@ def _safe_download_filename(job: ArchiveExportJob, suffix: str, ctx) -> str:
     end = local_filename_timestamp(job.end_ts, ctx, unknown="unknown-end")
     camera = re.sub(r"[^A-Za-z0-9_-]+", "_", str(job.camera_label_snapshot or "camera")).strip("_")[:40]
     camera = camera or f"camera_{job.camera_id or 'unknown'}"
+    if suffix == "zip" and getattr(job, "format_hint", None) == PORTABLE_FORMAT:
+        return f"km-vms-chronology-{start}-{end}-{job.id[:8]}.zip"
     return f"km-vms-evidence-{camera}-{start}-{end}-{job.id[:8]}.{suffix}"
 
 
 def _mark_failed(db: Session, job: ArchiveExportJob, error_code: str) -> ArchiveExportJob:
-    job.status = EXPORT_STATUS_FAILED
+    job.status = job_status(job, EXPORT_STATUS_FAILED)
     job.progress_percent = 0
     job.error_code = error_code
     job.sanitized_error_message = _safe_public_message(error_code)
@@ -846,7 +850,7 @@ def assert_active_job_limit(db: Session, actor: User) -> None:
         db.query(index.id)
         .filter(
             index.actor_user_id == getattr(actor, "id", None),
-            index.status.in_((EXPORT_STATUS_QUEUED, EXPORT_STATUS_SCHEDULED,
+            index.status.in_(stored_statuses(EXPORT_STATUS_QUEUED, EXPORT_STATUS_SCHEDULED,
                                          EXPORT_STATUS_RUNNING, EXPORT_STATUS_RENDERING, EXPORT_STATUS_CANCELLING)),
         )
         .count()
@@ -1123,6 +1127,7 @@ def _probe_clip_input(path: Path, direct_duration: float | None = None) -> Expor
         tuple(audio.get(field) for field in (*_TRACK_FIELDS, *_AUDIO_FIELDS)) if audio else None,
         video.get("r_frame_rate") or video.get("avg_frame_rate"),
         inspect_direct and not probe.stderr.strip() and _direct_concat_input(path, data, video, audio),
+        video.get("avg_frame_rate"),
     )
 
 
@@ -1538,13 +1543,16 @@ def _generation_required(job: ArchiveExportJob | None, resume_interrupted: bool,
     if job is None:
         raise _safe_error(404, "Export job not found")
     existing_output = _path_from_internal(job.internal_output_path)
+    if job.format_hint == PORTABLE_FORMAT and not background and job.status != EXPORT_STATUS_DONE:
+        raise _safe_error(409, "Package export must run in the background queue")
+    status = decoded_status(job.status)
     if job.status == EXPORT_STATUS_DONE and existing_output and existing_output.is_file():
         return False
     if job.status == EXPORT_STATUS_EXPIRED:
         raise _safe_error(409, "Export job is expired")
     if job.status == EXPORT_STATUS_RUNNING and not resume_interrupted:
         raise _safe_error(409, "Export job is already generating")
-    if job.status not in ({EXPORT_STATUS_SCHEDULED} if background else {EXPORT_STATUS_QUEUED, EXPORT_STATUS_RUNNING}):
+    if status not in ({EXPORT_STATUS_SCHEDULED} if background else {EXPORT_STATUS_QUEUED, EXPORT_STATUS_RUNNING}):
         raise _safe_error(409, "Export job status does not allow generation")
     return True
 
@@ -1690,8 +1698,8 @@ def generate_archive_export_job(
             # be undone by this process, even on a separate API connection.
             model = type(job)
             claimed = db.query(model).filter(model.id == export_id,
-                model.status == EXPORT_STATUS_SCHEDULED).update({
-                    model.status: EXPORT_STATUS_RENDERING, model.updated_at: _utcnow_naive(),
+                model.status == job_status(job, EXPORT_STATUS_SCHEDULED)).update({
+                    model.status: job_status(job, EXPORT_STATUS_RENDERING), model.updated_at: _utcnow_naive(),
                 }, synchronize_session=False)
             db.commit()
             if not claimed:
@@ -2335,7 +2343,7 @@ def cleanup_archive_export_artifacts(
         db.query(index.store, index.id)
         .filter(
             index.status != EXPORT_STATUS_DONE,
-            index.status.notin_((EXPORT_STATUS_DELETED, EXPORT_STATUS_SCHEDULED,
+            index.status.notin_(stored_statuses(EXPORT_STATUS_DELETED, EXPORT_STATUS_SCHEDULED,
                                            EXPORT_STATUS_RENDERING, EXPORT_STATUS_CANCELLING)),
             or_(
                 index.status == EXPORT_STATUS_EXPIRED,
@@ -2375,7 +2383,7 @@ def cleanup_archive_export_artifacts(
             concrete[store, job.id] = job
     for key in jobs:
         job = concrete.get(tuple(key))
-        if job is None or job.status in (EXPORT_STATUS_DONE, EXPORT_STATUS_DELETED, EXPORT_STATUS_SCHEDULED,
+        if job is None or decoded_status(job.status) in (EXPORT_STATUS_DONE, EXPORT_STATUS_DELETED, EXPORT_STATUS_SCHEDULED,
                                         EXPORT_STATUS_RENDERING, EXPORT_STATUS_CANCELLING):
             continue
         if archive_export_generation_active(db, job.id):
@@ -2612,6 +2620,7 @@ def serialize_archive_export_job(job: ArchiveExportJob, *, ctx=None) -> dict[str
 
 
 def public_export_status(status):
+    status = decoded_status(status)
     if status == EXPORT_STATUS_SCHEDULED:
         return EXPORT_STATUS_QUEUED
     if status == EXPORT_STATUS_RENDERING:

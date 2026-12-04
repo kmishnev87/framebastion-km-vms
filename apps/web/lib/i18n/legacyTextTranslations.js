@@ -1,7 +1,10 @@
 export const TEXT_TRANSLATIONS = {
   en: {
+    "К предыдущей записи": "Previous recording",
     "К следующей записи": "Next recording",
+    "Раньше записей нет": "No earlier recording",
     "Дальше записей нет": "No later recording",
+    "Не удалось найти запись": "Could not find the recording",
     "Ожидание других записей": "Waiting for other recordings",
     "Загрузка записи...": "Loading recording...",
     "Нет записи на это время": "No recording at this time",
@@ -252,8 +255,11 @@ export const TEXT_TRANSLATIONS = {
     "Скачать паспорт клипа": "Download clip manifest",
   },
   "zh-CN": {
+    "К предыдущей записи": "上一段录像",
     "К следующей записи": "下一段录像",
+    "Раньше записей нет": "没有更早的录像",
     "Дальше записей нет": "没有后续录像",
+    "Не удалось найти запись": "无法查找录像",
     "Ожидание других записей": "等待其他录像",
     "Загрузка записи...": "正在加载录像...",
     "Нет записи на это время": "此时没有录像",

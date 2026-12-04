@@ -574,6 +574,8 @@
 .archiveClipSavedFacts .archiveClipCameraName { font-weight: 400; }
 .archiveClipLimit, .archiveClipListState { margin: 0; color: #64748b; font-size: 12px; line-height: 1.5; }
 .archiveClipLimit { flex: 0 0 auto; min-height: 1.5em; }
+.archiveClipFormStatus { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
+.archiveClipFormStatus .archiveClipLimit { flex: 1 1 max-content; }
 .archiveClipLimit[data-end-feedback="endInvalidInput"], .archiveClipLimit[data-end-feedback="endEarlier"],
 .archiveClipLimit[data-end-feedback="invalidTime"] { color: #b91c1c; }
 .archiveClipSavedFacts { min-width: 0; }

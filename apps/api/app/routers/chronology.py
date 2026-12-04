@@ -535,6 +535,20 @@ def next_recording(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission("view_timeline")),
 ):
+    return _adjacent_recording(db, camera_ids, after, direction="next")
+
+
+@router.get("/previous-recording")
+def previous_recording(
+    camera_ids: str = Query(..., max_length=4096),
+    before: str = Query(..., max_length=40),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_permission("view_timeline")),
+):
+    return _adjacent_recording(db, camera_ids, before, direction="previous")
+
+
+def _adjacent_recording(db: Session, camera_ids: str, position: str, *, direction: str):
     try:
         ids = list(dict.fromkeys(int(value.strip()) for value in camera_ids.split(",") if value.strip()))
     except ValueError:
@@ -542,17 +556,30 @@ def next_recording(
     if not ids or len(ids) > MAX_RANGE_CAMERAS or min(ids) < 1:
         raise HTTPException(422, "Too many cameras or invalid camera id")
     ctx = timezone_context(db)
-    target = _parse_ts(after, "after", ctx)
+    previous = direction == "previous"
+    target = _parse_ts(position, "before" if previous else "after", ctx)
+    if previous:
+        # A file starting between milliseconds is played at the next full millisecond.
+        # Exclude that start too when it rounds up to the cursor, so Back cannot get stuck.
+        if target == datetime.min:
+            return {direction: None}
+        boundary = target - timedelta(microseconds=target.microsecond % 1000 or 1000)
+        start_filter = RecordingSegment.started_at <= boundary
+        sort = (RecordingSegment.started_at.desc(), RecordingSegment.id.desc())
+    else:
+        start_filter = RecordingSegment.started_at > target
+        sort = (RecordingSegment.started_at.asc(), RecordingSegment.id.asc())
     deadline = time.monotonic() + MAX_RANGE_PROCESSING_SECONDS
     snapshot = ArchiveReadSnapshot(db)
     query = (_finalized_segments_query(db)
-             .filter(RecordingSegment.camera_id.in_(ids), RecordingSegment.started_at > target)
-             .order_by(RecordingSegment.started_at.asc(), RecordingSegment.id.asc())
+             .filter(RecordingSegment.camera_id.in_(ids), start_filter)
+             .order_by(*sort)
              .limit(MAX_RANGE_SEGMENTS + 1).yield_per(128))
     for index, segment in enumerate(query):
         if index >= MAX_RANGE_SEGMENTS or time.monotonic() > deadline:
             raise HTTPException(422, "Archive lookup is too large; select fewer cameras")
-        if not _segment_interval(segment):
+        interval = _segment_interval(segment)
+        if not interval or (previous and interval[1] > target):
             continue
         try:
             _resolve_segment_path(segment, snapshot=snapshot)
@@ -560,11 +587,11 @@ def next_recording(
             if exc.status_code not in {404, 409}:
                 raise
             continue
-        return {"next": {
+        return {direction: {
             "timestamp_utc": format_storage_utc_iso(segment.started_at),
             "timestamp_system": format_system_iso(segment.started_at, ctx),
         }}
-    return {"next": None}
+    return {direction: None}
 
 
 @router.get("/ranges")

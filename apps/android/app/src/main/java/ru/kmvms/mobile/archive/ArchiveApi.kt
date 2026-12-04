@@ -44,15 +44,15 @@ data class Clip(val id: String, val title: String, val camera: String, val statu
             value.optJSONArray("gap_warnings")?.length() ?: 0, value.optionalText("error_code"),
             value.optDouble(if (value.has("output_duration_seconds")) "output_duration_seconds" else "duration_seconds")
                 .takeIf { it.isFinite() && it > 0 }, value.optBoolean("can_cancel"), value.optBoolean("can_retry"),
-            value.optJSONObject("package")?.let { ClipPackage(it.optInt("selected_count"), it.optInt("ready_count"), packageItems(it)) })
+            value.optJSONObject("package")?.let { ClipPackage(it.optInt("selected_count"), it.optInt("ready_count"), packageItems(it), it.optString("mode") == "chronology") })
     }
 }
-data class ClipLimits(val seconds: Long, val background: Boolean, val packages: Boolean = false)
+data class ClipLimits(val seconds: Long, val background: Boolean, val packages: Boolean = false, val portableTimeline: Boolean = false)
 data class ClipCoverage(val start: Instant, val end: Instant)
 data class ClipPlan(val recorded: Double, val gaps: Double, val bytes: Long?, val canStart: Boolean,
                     val spaceWarning: Boolean, val coverage: List<ClipCoverage>, val coverageTruncated: Boolean)
 data class ClipPackageItem(val cameraId: Long, val camera: String, val status: String, val seconds: Double?, val bytes: Long?, val error: String?)
-data class ClipPackage(val selected: Int, val ready: Int, val items: List<ClipPackageItem>)
+data class ClipPackage(val selected: Int, val ready: Int, val items: List<ClipPackageItem>, val portableTimeline: Boolean = false)
 data class ClipPackagePlan(val items: List<ClipPackageItem>, val exportable: Int, val bytes: Long?, val canStart: Boolean, val spaceWarning: Boolean)
 
 private fun packageItems(value: JSONObject): List<ClipPackageItem> {
@@ -125,8 +125,10 @@ class ArchiveApi(val api: NasApi) {
         return Clip.fromJson(api.json("api/archive/exports", "POST", body) as JSONObject)
     }
     suspend fun generate(id: String): Clip = Clip.fromJson(api.generateClip(validId(id)) as JSONObject)
-    suspend fun createPackage(cameraIds: List<Long>, title: String, start: OffsetDateTime, end: OffsetDateTime, requestId: String): Clip {
+    suspend fun createPackage(cameraIds: List<Long>, title: String, start: OffsetDateTime, end: OffsetDateTime, requestId: String,
+                              portableTimeline: Boolean = false): Clip {
         val body = packagePayload(cameraIds, start, end).put("title", title).put("request_id", validId(requestId))
+        if (portableTimeline) body.put("mode", "chronology")
         return Clip.fromJson(api.json("api/archive/exports/package", "POST", body) as JSONObject)
     }
     private fun packagePayload(cameraIds: List<Long>, start: OffsetDateTime, end: OffsetDateTime): JSONObject {
@@ -141,7 +143,8 @@ class ArchiveApi(val api: NasApi) {
     suspend fun clip(id: String): Clip = Clip.fromJson(api.json("api/archive/exports/${validId(id)}") as JSONObject)
     suspend fun manifest(id: String) { api.prepareClipManifest(validId(id)) }
     suspend fun limits(): ClipLimits = (api.json("api/archive/exports/limits") as JSONObject).let {
-        ClipLimits(it.getLong("max_duration_seconds"), it.optBoolean("background_queue"), it.optBoolean("package_exports"))
+        ClipLimits(it.getLong("max_duration_seconds"), it.optBoolean("background_queue"), it.optBoolean("package_exports"),
+            it.optBoolean("portable_timeline_exports"))
     }
     suspend fun previewClip(camera: Long, start: OffsetDateTime, end: OffsetDateTime): ClipPlan {
         val value = api.json("api/archive/exports/preview?camera_id=$camera&start_ts=${encode(start.toInstant().toString())}&end_ts=${encode(end.toInstant().toString())}") as JSONObject

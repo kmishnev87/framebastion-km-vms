@@ -85,6 +85,7 @@ export function ArchiveCameraPicker({ cameras, cameraIds, onChange, disabled, co
 }
 
 export function packageLabel(summary, copy) {
+  if (summary?.mode === "chronology") return copy.portablePackageCount.replace("{count}", summary.selected_count);
   return summary ? copy.packageCount.replace("{count}", summary.selected_count) : copy.packageName;
 }
 
