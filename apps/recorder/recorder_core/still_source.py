@@ -14,6 +14,8 @@ import stat
 import sys
 import threading
 
+from recorder_core.capture_clock import CaptureClock
+
 MAX_CLIP = 8 * 1024 * 1024
 PRIORITY_FEED = 0
 PRIORITY_RELAY = 1
@@ -169,6 +171,7 @@ class RelayHistory:
         self.parts = deque()
         self.size = 0
         self.anchor = None
+        self.clock = CaptureClock()
         self.last = None
         self.header = None
 
@@ -179,19 +182,25 @@ class RelayHistory:
         cls.total -= len(data)
         cls.order.pop(key, None)
 
-    def add(self, header, media, tail, data, now):
+    def add(self, header, media, tail, data, now, monotonic=None):
         if not (math.isfinite(media) and math.isfinite(tail) and 0 <= tail - media <= 2):
             return
         with self.guard:
             old = self.last
             # A mux reset or implausible wall/media discontinuity invalidates old timestamps.
-            if old and (media < old[0] or media - old[0] > 4 or abs((now - old[1]) - (media - old[0])) > 2):
+            observed = now if monotonic is None else monotonic
+            if old and (media < old[0] or media - old[0] > 4 or abs((observed - old[1]) - (tail - old[2])) > 2):
                 while self.parts:
                     self._drop(self)
-                self.anchor = None
-            self.last, self.header = (media, now), header
-            if self.anchor is None:
-                self.anchor = now - tail
+                self.clock = CaptureClock()
+            self.last, self.header = (media, observed, tail), header
+            self.clock.observe(tail, observed, now, boundary=True)
+            if self.anchor is not None and abs(self.anchor - self.clock.offset) >= 1:
+                # Do not translate clusters from before an uncertain clock
+                # discontinuity to a new scene on the time line.
+                while self.parts:
+                    self._drop(self)
+            self.anchor = self.clock.offset
             key = object()
             self.parts.append((media, tail, data, key))
             self.size += len(data)

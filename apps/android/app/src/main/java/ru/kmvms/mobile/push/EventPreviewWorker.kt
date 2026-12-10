@@ -2,19 +2,18 @@ package ru.kmvms.mobile.push
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.os.Build
 import android.os.SystemClock
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -32,11 +31,9 @@ import ru.kmvms.mobile.events.EventFrameCache
 import ru.kmvms.mobile.events.validEventId
 import java.util.concurrent.TimeUnit
 
-internal const val READY_FRAME_GRACE_MS = 750L
 private const val FRAME_JOB_VERSION = 2
 private const val FRAME_JOB_MAX_AGE_MS = 22_000L
 private const val FRAME_JOB_BUDGET_MS = 7200L
-private val fastSlots = Semaphore(4)
 private val lateSlots = Semaphore(3)
 private val lateProbeOffsets = longArrayOf(0, 500, 1400, 2800, 4600, 6100)
 
@@ -60,6 +57,9 @@ class EventPreviewWorker(context: Context, parameters: WorkerParameters) : Corou
             store.binding(profileId)?.let { it.instance == instance && it.enabled } == true &&
             profile in vault.profiles() && runCatching { vault.signIn(profileId) }.getOrNull() != null &&
             MobileNotifications.awaitingPhoto(context, profileId, eventId)
+        // For expedited ready images the OS can schedule us before the card
+        // shows up in getActiveNotifications(). Never create a card ourselves.
+        if (inputData.getBoolean("immediate", false) && !available()) delay(160)
         if (!available()) return Result.success()
         val start = SystemClock.elapsedRealtime()
         val bitmap = withTimeoutOrNull(minOf(FRAME_JOB_BUDGET_MS, maxAge - age)) retry@{
@@ -73,6 +73,9 @@ class EventPreviewWorker(context: Context, parameters: WorkerParameters) : Corou
                     return@retry lateSlots.withPermit {
                         if (!available()) return@withPermit null
                         EventFrameCache.load(context, profileId, eventId) { api.eventSnapshot(eventId, quick = true) }
+                            ?.also { AppDiagnostics.record(DiagnosticCode.PUSH_PREVIEW_READY, DiagnosticArea.PUSH,
+                                profileId, eventId, inputData.getLong("camera", 0L).takeIf { it > 0 },
+                                (SystemClock.elapsedRealtime() - start).toInt()) }
                     }
                 } catch (error: NasException) {
                     if (error.httpStatus != 404 && error.problem != ApiProblem.CONNECTION) return@retry null
@@ -92,22 +95,27 @@ class EventPreviewWorker(context: Context, parameters: WorkerParameters) : Corou
     companion object {
         fun enqueue(context: Context, profileId: String, instance: String, event: PushEnvelope) {
             val camera = event.cameraId?.takeIf { event.preview && !event.test } ?: return
-            enqueue(context, profileId, instance, event.eventId, camera, ready = false)
+            enqueue(context, profileId, instance, event.eventId, camera, ready = false, immediate = event.previewReady == true)
         }
 
         fun enqueueReady(context: Context, profileId: String, instance: String, eventId: String, cardJustPosted: Boolean = false) =
-            enqueue(context, profileId, instance, eventId, 0L, ready = true, replace = cardJustPosted)
+            enqueue(context, profileId, instance, eventId, 0L, ready = true, replace = cardJustPosted,
+                immediate = cardJustPosted)
 
         private fun enqueue(
             context: Context, profileId: String, instance: String, eventId: String, camera: Long,
-            ready: Boolean, replace: Boolean = false,
+            ready: Boolean, replace: Boolean = false, immediate: Boolean = false,
         ) {
+            val expedite = immediate && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
             val request = OneTimeWorkRequestBuilder<EventPreviewWorker>()
                 .setInputData(workDataOf("frame_version" to FRAME_JOB_VERSION, "profile" to profileId, "event" to eventId,
-                    "instance" to instance, "camera" to camera, "ready_signal" to ready, "queued_elapsed" to SystemClock.elapsedRealtime()))
-                // Give NotificationManager time to publish the original card before testing its presence.
-                .setInitialDelay(160, TimeUnit.MILLISECONDS)
-                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build()
+                    "instance" to instance, "camera" to camera, "ready_signal" to ready, "immediate" to expedite,
+                    "queued_elapsed" to SystemClock.elapsedRealtime()))
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .apply {
+                    if (expedite) setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+                    else setInitialDelay(160, TimeUnit.MILLISECONDS)
+                }.build()
             // Keep the legacy key so an APK upgrade does not fork work already queued.
             val key = if (ready) "push-frame-ready:$profileId:$eventId" else "push-frame:$profileId:$eventId"
             WorkManager.getInstance(context).enqueueUniqueWork(
@@ -117,20 +125,13 @@ class EventPreviewWorker(context: Context, parameters: WorkerParameters) : Corou
     }
 }
 
-/** Await an already-ready or legacy hint briefly; a known pending image cannot hold the alert. */
-internal suspend fun showPushWithPreview(
-    event: PushEnvelope, authorized: () -> Boolean, fetch: suspend () -> Bitmap?,
+/** Only an in-memory image can join the first alert. No I/O precedes that alert. */
+internal fun postPushFirst(
+    event: PushEnvelope, cached: () -> Bitmap?,
     post: (Bitmap?) -> Boolean, deferPhoto: () -> Unit,
-) = coroutineScope {
-    if (!authorized()) return@coroutineScope
-    val load = if (event.preview && event.previewReady != false) async(Dispatchers.IO) {
-        if (!fastSlots.tryAcquire()) return@async null
-        try { fetch() } finally { fastSlots.release() }
-    } else null
-    // Post before waiting for a cancelled HTTP body read to unwind.
-    val image = load?.let { withTimeoutOrNull(READY_FRAME_GRACE_MS) { it.await() } }
-    if (image == null) load?.cancel()
-    if (authorized() && post(image) && image == null && event.preview) deferPhoto()
+) {
+    val image = if (event.preview && !event.test) cached() else null
+    if (post(image) && image == null && event.preview && !event.test) deferPhoto()
 }
 
 private fun previewApi(context: Context, profile: ServerProfile): NasApi? {

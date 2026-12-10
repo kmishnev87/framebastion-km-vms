@@ -1,9 +1,6 @@
 package ru.kmvms.mobile.push
 
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
+import android.os.SystemClock
 
 import org.json.JSONObject
 import org.unifiedpush.android.connector.PushService
@@ -12,11 +9,9 @@ import org.unifiedpush.android.connector.data.PushEndpoint
 import org.unifiedpush.android.connector.data.PushMessage
 import ru.kmvms.mobile.data.ProfileVault
 import ru.kmvms.mobile.diagnostics.*
+import ru.kmvms.mobile.events.EventFrameCache
 
 class MobilePushService : PushService() {
-    // A ready image gets only a brief head start. Late capture can finish
-    // independently of the distributor's short binding to this service.
-    private val previewScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     override fun onNewEndpoint(endpoint: PushEndpoint, instance: String) {
         val keys = endpoint.pubKeySet ?: return failure(instance)
         // A distributor's temporary fallback uses the same encrypted protocol;
@@ -28,6 +23,7 @@ class MobilePushService : PushService() {
         PushUploadWorker.enqueue(this, binding.profileId)
     }
     override fun onMessage(message: PushMessage, instance: String) {
+        val received = SystemClock.elapsedRealtime()
         AppDiagnostics.record(DiagnosticCode.PUSH_RECEIVED, DiagnosticArea.PUSH)
         if (!message.decrypted) { AppDiagnostics.record(DiagnosticCode.PUSH_NOT_DECRYPTED, DiagnosticArea.PUSH); return }
         val binding = PushStore(this).byInstance(instance)
@@ -53,30 +49,23 @@ class MobilePushService : PushService() {
         }
         val envelope = runCatching { PushEnvelope.parse(message.content) }.getOrNull()
         if (envelope == null) { log(DiagnosticCode.PUSH_PARSE_FAILED); return }
-        AppDiagnostics.record(DiagnosticCode.PUSH_PARSED, DiagnosticArea.PUSH, profile.id, envelope.eventId, envelope.cameraId)
-        if (!envelope.preview || !MobileNotifications.allowed(app)) {
-            runCatching { MobileNotifications.show(app, profile, envelope) }.onFailure { log(DiagnosticCode.PUSH_POST_FAILED) }
-            return
-        }
-        previewScope.launch {
-            showPushWithPreview(envelope, authorized = {
-                val current = PushStore(app).byInstance(instance)
-                val vault = ProfileVault(app)
-                current?.profileId == profile.id && current.enabled && profile in vault.profiles() &&
-                    runCatching { vault.signIn(profile.id) }.getOrNull() != null
-            }, fetch = { prepareEventPreview(app, profile, envelope) }, post = { image ->
-                runCatching { MobileNotifications.show(app, profile, envelope, image) }
-                    .onFailure { log(DiagnosticCode.PUSH_POST_FAILED) }.getOrDefault(false)
-            }, deferPhoto = {
-                runCatching {
-                    if (!envelope.previewUpdate) EventPreviewWorker.enqueue(app, profile.id, instance, envelope)
-                    else if (PushPhotoSignals.has(app, profile.id, instance, envelope.eventId))
-                        EventPreviewWorker.enqueueReady(app, profile.id, instance, envelope.eventId, cardJustPosted = true)
-                }
-                    .onFailure { AppDiagnostics.record(DiagnosticCode.PUSH_PREVIEW_MISSING, DiagnosticArea.PUSH,
-                        profile.id, envelope.eventId, envelope.cameraId) }
-            })
-        }
+        val parsed = SystemClock.elapsedRealtime()
+        AppDiagnostics.record(DiagnosticCode.PUSH_PARSED, DiagnosticArea.PUSH, profile.id, envelope.eventId,
+            envelope.cameraId, (parsed - received).toInt())
+        // The distributor can unbind as soon as this callback returns. Post
+        // here; only the picture may be deferred to durable scheduled work.
+        postPushFirst(envelope, cached = { EventFrameCache.memory(profile.id, envelope.eventId) }, post = { image ->
+            runCatching { MobileNotifications.show(app, profile, envelope, image, parsedAtElapsed = parsed) }
+                .onFailure { log(DiagnosticCode.PUSH_POST_FAILED) }.getOrDefault(false)
+        }, deferPhoto = {
+            runCatching {
+                if (envelope.previewReady == true || !envelope.previewUpdate)
+                    EventPreviewWorker.enqueue(app, profile.id, instance, envelope)
+                else if (PushPhotoSignals.has(app, profile.id, instance, envelope.eventId))
+                    EventPreviewWorker.enqueueReady(app, profile.id, instance, envelope.eventId, cardJustPosted = true)
+            }.onFailure { AppDiagnostics.record(DiagnosticCode.PUSH_PREVIEW_MISSING, DiagnosticArea.PUSH,
+                profile.id, envelope.eventId, envelope.cameraId) }
+        })
     }
     override fun onRegistrationFailed(reason: FailedReason, instance: String) {
         val state = when (reason) {

@@ -29,8 +29,7 @@ import ru.kmvms.mobile.push.MobileNotifications
 import ru.kmvms.mobile.push.PushEnvelope
 import ru.kmvms.mobile.push.PushPhotoSignals
 import ru.kmvms.mobile.push.PushStore
-import ru.kmvms.mobile.push.READY_FRAME_GRACE_MS
-import ru.kmvms.mobile.push.showPushWithPreview
+import ru.kmvms.mobile.push.postPushFirst
 import java.io.ByteArrayOutputStream
 import java.time.Instant
 import java.util.UUID
@@ -72,29 +71,53 @@ class PushFrameRaceTest {
         assertTrue(description, ready())
     }
 
-    @Test fun pendingDoesNotDelayAndLegacyFetchCannotHoldTheAlert() = runBlocking {
-        val steps = mutableListOf<String>()
-        showPushWithPreview(event(), { true }, fetch = { fail("known pending must not issue a blocking fetch"); null },
-            post = { assertNull(it); steps += "alert"; true },
-            deferPhoto = { steps += "late work" })
-        assertEquals(listOf("alert","late work"), steps)
-        val start = SystemClock.elapsedRealtime()
-        var alertAt = 0L
-        showPushWithPreview(event(null), { true }, fetch = { delay(3_000); null },
-            post = { assertNull(it); alertAt=SystemClock.elapsedRealtime()-start; true },
-            deferPhoto = { steps += "legacy late work" })
-        assertTrue("late NAS held the first alert for ${alertAt}ms", alertAt in 1..(READY_FRAME_GRACE_MS+420))
-        assertEquals("legacy late work", steps.last())
+    @Test fun allReadinessHintsPostTheCardBeforeSchedulingAnyFetch() {
+        for (hint in listOf(false, null, true)) {
+            val steps = mutableListOf<String>()
+            postPushFirst(event(hint), cached = { null }, post = { assertNull(it); steps += "alert"; true },
+                deferPhoto = { steps += "late work" })
+            assertEquals(listOf("alert", "late work"), steps)
+            postPushFirst(event(hint), cached = { null }, post = { false },
+                deferPhoto = { fail("a suppressed or duplicate card has no photo job") })
+        }
     }
 
-    @Test fun readyImageIsUsedOnFirstPostWithoutSchedulingWork() = runBlocking {
+    @Test fun cachedImageIsUsedOnFirstPostWithoutSchedulingWork() {
         val picture = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
         try {
             var posted = false
-            showPushWithPreview(event(true), { true }, fetch={ picture },
+            postPushFirst(event(true), cached = { picture },
                 post={ assertSame(picture,it);posted=true;true },deferPhoto={fail("photo already attached")})
             assertTrue(posted)
         } finally { picture.recycle() }
+    }
+
+    @Test fun nasReadyImageDoesNotHoldTheFirstCardWhileAndroidFetchesIt() = runBlocking {
+        allowNotifications()
+        MockWebServer().use { server ->
+            val profile = profile(server)
+            val event = event(true)
+            vault.save(profile, "fixture-password", "fixture-access")
+            val binding = PushStore(context).begin(profile.id, "fixture-public")
+            server.enqueue(photoResponse(jpeg()).setHeadersDelay(1300, TimeUnit.MILLISECONDS))
+            try {
+                postPushFirst(event, cached = { null }, post = { MobileNotifications.show(context, profile, event, it) },
+                    deferPhoto = { EventPreviewWorker.enqueue(context, profile.id, binding.instance, event) })
+                await("the card must be posted while the remote image is not loaded", 1000) { card(profile, event) != null }
+                val original = card(profile, event)!!
+                assertFalse(hasPicture(original.notification))
+                assertNotNull("ready image worker must try the NAS", server.takeRequest(8, TimeUnit.SECONDS))
+                await("ready image must enrich the existing card") { hasPicture(card(profile, event)?.notification) }
+                val withImage = card(profile, event)!!
+                assertEquals(original.key, withImage.key)
+                assertTrue(withImage.notification.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
+                assertEquals(1, server.requestCount)
+            } finally {
+                MobileNotifications.clear(context, profile.id)
+                EventFrameCache.clear(context, profile.id)
+                vault.remove(profile.id)
+            }
+        }
     }
 
     @Test fun readySignalsDoNotCreateCardsAndStillWorkWhenDeliveredBeforeText() = runBlocking {
@@ -168,7 +191,7 @@ class PushFrameRaceTest {
             try {
                 val initial = mutableMapOf<String, String>()
                 for (event in events) {
-                    showPushWithPreview(event,{true},fetch={ fail("pending must show first"); null },
+                    postPushFirst(event, cached = { null },
                         post={ MobileNotifications.show(context, profile, event, it) },
                         deferPhoto={ EventPreviewWorker.enqueue(context, profile.id, binding.instance, event) })
                     await("initial text notice must already be present", 1400) { card(profile,event) != null }

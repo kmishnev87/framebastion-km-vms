@@ -1,6 +1,7 @@
 """Bounded compressed-packet history. No archive I/O while waiting for an event."""
 from __future__ import annotations
 
+import logging
 import math
 import os
 import subprocess
@@ -9,10 +10,11 @@ import time
 import traceback
 import uuid
 from collections import OrderedDict, deque
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import io
 from pathlib import Path
 
+from recorder_core.capture_clock import CaptureClock
 from recorder_core.live_relay import RecorderRelay
 from recorder_core.media_process import local_media_inputs, media_command
 from recorder_core.segment_time import part_name, recording_zone
@@ -25,7 +27,10 @@ SWITCH_GUARD_SECONDS = 1.0
 HANDOFF_TAIL_PACKETS = 512
 HANDOFF_TAIL_WAIT_SECONDS = 3.0
 MAX_MEDIA_SILENCE = 20.0
+INITIAL_CLOCK_WINDOW = 8.0
+INITIAL_CLOCK_SHIFT = 1.2
 RETRY_SECONDS = (5, 15, 30, 60, 120)
+_clock_log = logging.getLogger("kmvms.recorder.capture_clock")
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,6 +42,7 @@ class Sample:
     video: bool
     key: bool
     decode_at: float | None = None
+    clock_revision: int = 0
 
     @property
     def size(self):
@@ -55,6 +61,7 @@ class Gop:
         self.feed = feed
         self.samples = [sample]
         self.size = sample.size
+        self.video_end = sample.at + sample.span
 
 
 class PacketBudget:
@@ -119,6 +126,8 @@ class PacketBudget:
             elif feed.current is not None:
                 feed.current.samples.append(sample)
                 feed.current.size += sample.size
+                if sample.video:
+                    feed.current.video_end = max(feed.current.video_end, sample.at + sample.span)
             else:
                 return
             self.total += sample.size
@@ -206,6 +215,18 @@ class Feed:
                 self.unregister_still()
                 self.unregister_still = lambda: None
 
+    def _settle_initial_clock(self, shift, revision):
+        # Called under the packet ledger lock. Initial demux buffering can
+        # offset the first few seconds without removing any media. Relabel
+        # only that still-retained startup history, never a completed file.
+        for group in self.groups:
+            group.samples[:] = [replace(sample, at=sample.at + shift,
+                decode_at=None if sample.decode_at is None else sample.decode_at + shift,
+                clock_revision=revision) for sample in group.samples]
+            group.video_end += shift
+        if self.latest_at is not None:
+            self.latest_at += shift
+
     def _read(self, proc, serial):
         try:
             import av
@@ -213,8 +234,9 @@ class Feed:
             with av.open(proc.stdout, format="nut", buffer_size=4096,
                          options={"probesize": "32768", "analyzeduration": "100000"}) as source:
                 streams = {s.index: s for s in source.streams if s.type in {"video", "audio"}}
-                media_origin = wall_origin = None
+                clock = None
                 prior_video_dts = None
+                last_clock_log = float("-inf")
                 for packet in source.demux(tuple(streams.values())):
                     if packet.size <= 0 or packet.pts is None or not packet.time_base:
                         continue
@@ -232,19 +254,34 @@ class Feed:
                             self.serial += 1
                             serial = self.serial
                             self.latest_at = None
-                        media_origin = wall_origin = None
+                        clock = None
                     if video:
                         prior_video_dts = dts
-                    if media_origin is None:
+                    if clock is None:
                         if not key:
                             continue
-                        media_origin = pts
-                        wall_origin = time.time()
-                    at = wall_origin + pts - media_origin
+                        clock = CaptureClock()
+                        clock_began = now
+                    settle_shift = None
+                    if video:
+                        previous_clock = clock.revision
+                        previous_offset = clock.offset if clock.arrival_offset is not None else None
+                        previous_calendar = clock.calendar_offset
+                        clock.observe(pts, now, time.time(), boundary=key)
+                        if clock.revision != previous_clock:
+                            shift = clock.offset - previous_offset
+                            if (clock.revision == 1 and now - clock_began <= INITIAL_CLOCK_WINDOW
+                                    and abs(shift) <= INITIAL_CLOCK_SHIFT and clock.calendar_offset == previous_calendar):
+                                settle_shift = shift
+                            if abs(shift) >= 1 and now - last_clock_log >= 60:
+                                last_clock_log = now
+                                _clock_log.warning("frame_clock_adjusted camera=%s role=%s shift_ms=%d",
+                                                   self.camera_id, self.role, round(shift * 1000))
+                    at = pts + clock.offset
                     # Keep the decode clock on the same axis as presentation.
                     # A missing DTS is not proof that the next frame cannot
                     # have an earlier PTS.
-                    decode_at = wall_origin + min(pts, dts) - media_origin if packet.dts is not None else None
+                    decode_at = min(pts, dts) + clock.offset if packet.dts is not None else None
                     span = float((packet.duration or 0) * packet.time_base)
                     if video and not span:
                         rate = streams[packet.stream.index].average_rate
@@ -252,6 +289,8 @@ class Feed:
                     with self.pool.lock:
                         if self.serial != serial:
                             return
+                        if settle_shift is not None:
+                            self._settle_initial_clock(settle_shift, clock.revision)
                         if video:
                             self.last_progress = now
                             if now - self.started > 30:
@@ -259,7 +298,8 @@ class Feed:
                             self.latest_at = max(self.latest_at or at, at + span)
                         self.streams = streams
                         self.sequence += 1
-                        self.pool.append(self, Sample(self.sequence, packet, at, span, video, key, decode_at))
+                        self.pool.append(self, Sample(self.sequence, packet, at, span, video, key, decode_at,
+                                                      clock.revision))
                     if key and self.tap is not None:
                         try:
                             # Outside the archive packet-ledger lock. Analysis
@@ -298,23 +338,24 @@ class Feed:
     def still_window(self, at, *, after=False):
         """Copy references under the packet lock; mux a short video-only prefix outside it."""
         with self.pool.lock:
-            if not self.groups or self.latest_at is None or at >= self.latest_at:
+            if not self.groups:
                 return None
             groups = tuple(self.groups)
             target = at
-            first = groups[0].samples[0].at
+            first = min(group.samples[0].at for group in groups)
             if at < first:
                 if not after or first - at > AFTER_SECONDS:
                     return None
                 target = first
             start = next((index for index in range(len(groups) - 1, -1, -1)
-                          if groups[index].samples[0].at <= target), None)
+                          if groups[index].samples[0].at <= target < groups[index].video_end), None)
             if start is None or target - groups[start].samples[0].at > 8:
                 return None
             # Include decode-order lookahead so a B-frame near the target is
             # not lost; this does not retain extra packets in the capture path.
             horizon = target + MATCH_SECONDS + .5
-            if start + 1 < len(groups) and groups[start + 1].samples[0].at <= horizon:
+            if (start + 1 < len(groups) and groups[start + 1].samples[0].at <= horizon
+                    and groups[start].samples[0].clock_revision == groups[start + 1].samples[0].clock_revision):
                 selected = (groups[start], groups[start + 1])
             else:
                 selected = (groups[start],)
@@ -454,8 +495,11 @@ class Part:
         options = ({"movflags": "frag_keyframe+empty_moov+default_base_moof+global_sidx", "flush_packets": "1"}
                    if target.suffix == ".mp4" else {"cluster_time_limit": "1000", "flush_packets": "1"})
         options["max_interleave_delta"] = "500000"
-        self.container = av.open(str(target), "w", options=options)
+        # A backwards adjustment of the calendar must never overwrite a file.
+        self.output = target.open("xb", buffering=0)
         try:
+            self.container = av.open(self.output, "w", format="mp4" if target.suffix == ".mp4" else "matroska",
+                                     options=options)
             # We copy compressed packets. PyAV otherwise looks up an
             # encoder for video even though this part never encodes frames.
             self.streams = {
@@ -463,7 +507,11 @@ class Part:
                 for index, stream in templates.items()
             }
         except Exception:
-            self.container.close()
+            try:
+                if hasattr(self, "container"):
+                    self.container.close()
+            finally:
+                self.output.close()
             raise
         self.av = av
 
@@ -481,10 +529,13 @@ class Part:
         packet.is_keyframe = raw.is_keyframe
         self.container.mux(packet)
         if sample.video:
-            self.end = max(self.end, sample.at + sample.span)
+            self.end = max(self.end, self.start + float(raw.pts * raw.time_base - self.origin) + sample.span)
 
     def close(self):
-        self.container.close()
+        try:
+            self.container.close()
+        finally:
+            self.output.close()
 
 
 class BufferedWriter:
@@ -506,6 +557,7 @@ class BufferedWriter:
         self.stop = threading.Event()
         self.aborted = threading.Event()
         self.part = None
+        self.part_clock_revision = 0
         self.feed = None
         self.serial = self.cursor = 0
         self.written_end = inputs.written_end
@@ -541,9 +593,11 @@ class BufferedWriter:
         self.inputs.select_analysis(feed)
 
     def _write_sample(self, sample):
-        if sample.key and (self.part is None or sample.at - self.part.start >= self.segment_seconds):
+        if sample.key and (self.part is None or self.part_clock_revision != sample.clock_revision
+                           or sample.at - self.part.start >= self.segment_seconds):
             self._close_part()
             self.part = Part(self.pattern, self.feed.role, sample, self.templates, self.zone)
+            self.part_clock_revision = sample.clock_revision
         if self.part is not None:
             self.part.write(sample)
             self.written_end = max(self.written_end, self.part.end)

@@ -132,7 +132,10 @@ def test_first_push_leaves_at_two_seconds_and_late_ai_or_onvif_photo_only_update
     mark_snapshot(factory, first)
     assert deliver() and sent[-1] == {"v": 1, "type": "snapshot_ready", "event_id": first}
     clock[0] += timedelta(seconds=1)
-    ai = event(factory, photo_pending=True, origin=events.AI_ORIGIN, ai_snapshot=False, ai_condition="scene", ai_notify=True)
+    ai = event(factory, photo_fast=True, photo_pending=True, origin=events.AI_ORIGIN, ai_snapshot=False,
+               ai_condition="scene", ai_notify=True)
+    assert not deliver() and len(sent) == 2
+    clock[0] += timedelta(seconds=2)
     assert deliver() and sent[-1]["event_id"] == ai and sent[-1]["preview_update"]
     with factory() as db:
         row = db.get(AuditEvent, ai)
@@ -320,14 +323,16 @@ def test_notification_detail_rejects_non_camera_audit_entries(fixture):
     assert client.post(f"/mobile/push/devices/{uuid.uuid4()}/test").status_code == 404
 
 
-def test_both_sources_reach_the_same_badge_and_device_delivery(fixture, tmp_path, monkeypatch):
-    from app.services import ai_event_history
+def test_both_sources_reach_the_same_badge_and_device_delivery(fixture, tmp_path, monkeypatch, caplog):
+    from app.services import ai_event_history, camera_event_frames
     from app.services.onvif_events import Signal
 
     _, factory, _, _ = fixture
     device = register(fixture)
+    monkeypatch.setattr(camera_event_frames, "queue_frame", lambda *a, **k: None)
     monkeypatch.setattr(ai_event_history.settings, "storage_previews", str(tmp_path))
     captured = events.now_utc()
+    monkeypatch.setattr(events, "now_utc", lambda: captured)
     with factory() as db:
         camera = db.get(Camera, 1)
         camera.enabled = True
@@ -357,9 +362,16 @@ def test_both_sources_reach_the_same_badge_and_device_delivery(fixture, tmp_path
         assert events.list_camera_events(db, 1, source="camera")["total"] == 1
         assert events.list_camera_events(db, 1, source="ai")["total"] == 1
     sent = []
-    for _ in range(2):
-        assert push.deliver_one(factory, device, "test-worker", sender=lambda _, payload: sent.append(json.loads(payload)))
+    sender = lambda _, payload: sent.append(json.loads(payload))
+    monkeypatch.setattr(events, "now_utc", lambda: captured + timedelta(seconds=2.01))
+    with caplog.at_level("INFO", logger=push._delivery_log.name):
+        for _ in range(2):
+            assert push.deliver_one(factory, device, "test-worker", sender=sender)
     assert {payload["event_id"]: payload.get("ai_condition") for payload in sent} == {native: None, str(ai): "presence"}
+    for identifier in (native, str(ai)):
+        line, = [record.message for record in caplog.records if f"event={identifier} " in record.message]
+        assert "state=accepted" in line and "queued=" in line and "sent=" in line and "accepted=" in line
+        assert "https://" not in line and "fixture" not in line
 
 
 def test_delivery_advances_durable_cursor_without_changing_history(fixture):

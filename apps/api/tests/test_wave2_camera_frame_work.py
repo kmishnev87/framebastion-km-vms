@@ -117,7 +117,11 @@ def test_steady_worker_does_not_scan_retained_files_and_legacy_scan_is_bounded(a
             history._process_frame_jobs(db, now=NOW)
         finally:
             event.remove(bind, "before_cursor_execute", track)
-        assert len(statements) == 1 and "limit" in statements[0]
+        # Snapshot recovery and housekeeping have independent quotas. An
+        # idle pass reads both work lanes, never the history or media tree.
+        assert len(statements) == 2
+        assert all("limit" in statement and "audit_events.category =" in statement
+                   and "audit_events.event_type =" in statement for statement in statements)
         reconciler = history._FrameReconciliation()
         try:
             reconciler.step(db, now=NOW, monotonic=5)

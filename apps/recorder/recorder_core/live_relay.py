@@ -265,7 +265,8 @@ class RecorderRelay:
                                         if (clock := _cluster_clock(element, clusters.scale)) is not None:
                                             with self.still_guard:
                                                 if self.history is not None:
-                                                    self.history.add(clusters.header, *clock, element, time.time())
+                                                    self.history.add(clusters.header, *clock, element, time.time(),
+                                                                     time.monotonic())
                                 if not listening:
                                     self.listener.listen(MAX_CLIENTS)
                                     selector.register(self.listener, selectors.EVENT_READ)

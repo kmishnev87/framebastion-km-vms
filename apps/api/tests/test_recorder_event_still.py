@@ -12,18 +12,108 @@ from app.services import camera_event_frames as frames
 from app.services.recorder_event_still import event_window
 from recorder_core import still_source
 from recorder_core.live_relay import RecorderRelay, _Clusters, _cluster_clock
-from recorder_core.event_buffer import Feed, PacketBudget, Sample
+from recorder_core.capture_clock import CaptureClock
+from recorder_core.event_buffer import Feed, PacketBudget, Part, Sample
+from recorder_core.segment_time import parse_segment_start_time, recording_zone
 
 
-def _wire():
+def _wire(*, red=2, gop=30, b_frames=3):
     return subprocess.check_output([
-        "ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i", "color=red:s=128x72:r=10:d=2",
+        "ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i", f"color=red:s=128x72:r=10:d={red}",
         "-f", "lavfi", "-i", "color=lime:s=128x72:r=10:d=2",
         "-f", "lavfi", "-i", "color=blue:s=128x72:r=10:d=2",
         "-filter_complex", "[0:v][1:v][2:v]concat=n=3:v=1:a=0[v]", "-map", "[v]",
-        "-c:v", "libx264", "-threads", "1", "-g", "30",
+        "-c:v", "libx264", "-threads", "1", "-g", str(gop), "-bf", str(b_frames),
         "-live", "1", "-cluster_time_limit", "250", "-f", "matroska", "pipe:1",
     ], timeout=15)
+
+
+def _pixel(image):
+    return subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-f", "mjpeg", "-i", "pipe:0",
+                           "-vf", "scale=1:1", "-threads", "1", "-pix_fmt", "rgb24",
+                           "-frames:v", "1", "-f", "rawvideo", "pipe:1"], input=image,
+                          capture_output=True, check=True, timeout=5).stdout
+
+
+def test_capture_clock_tracks_drift_but_ignores_stalls_and_catchup_bursts():
+    clock = CaptureClock()
+    for i in range(1000):
+        elapsed = i / 10
+        clock.observe(elapsed * .98, elapsed, 1000 + elapsed, boundary=i % 10 == 0)
+    assert clock.revision > 0
+    assert abs(clock.offset + 99.9 * .98 - 1099.9) < .48
+    before = clock.offset
+    clock.observe(98, 120, 1120, boundary=True)  # stall
+    for i in range(1, 200):
+        clock.observe(98 + i / 10, 120 + i / 1000, 1120 + i / 1000, boundary=i % 10 == 0)
+    assert clock.offset == before
+    clock.observe(118, 120.2, 1125.2, boundary=True)  # NAS time changed, not the stream clock
+    assert clock.offset == pytest.approx(before + 5)
+
+
+def test_buffer_and_new_archive_share_the_verified_time_after_stale_calibration(tmp_path, monkeypatch):
+    av = pytest.importorskip("av")
+    from recorder_core import event_buffer
+
+    feed = Feed(PacketBudget(), 7, None, "tcp", "sub", 30)
+    legacy = Feed(PacketBudget(), 8, None, "tcp", "sub", 30)
+    fixed_origin, shift = 1_800_000_000., 21.
+    raw = _wire(red=7, gop=10, b_frames=0)
+    actual_open = av.open
+    clock = SimpleNamespace(monotonic=lambda: observed[0], time=lambda: fixed_origin + observed[0])
+    observed = [0.]
+    monkeypatch.setattr(event_buffer, "time", clock)
+
+    with actual_open(BytesIO(raw), format="matroska") as source:
+        class Reading:
+            streams = source.streams
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                pass
+
+            def demux(self, streams):
+                for index, packet in enumerate(source.demux(*streams), 1):
+                    if packet.size and packet.pts is not None:
+                        position = float(packet.pts * packet.time_base)
+                        decode = float((packet.dts if packet.dts is not None else packet.pts) * packet.time_base)
+                        # The camera resumes at the old media position and then
+                        # advances normally, as did the offset seen on Dacha.
+                        observed[0] = position + (shift if position >= 1. else 0.)
+                        legacy.streams = {packet.stream.index: packet.stream}
+                        legacy.pool.append(legacy, Sample(index, packet, fixed_origin + position, .1,
+                                                          True, packet.is_keyframe, fixed_origin + decode))
+                        yield packet
+
+        with monkeypatch.context() as override:
+            override.setattr(av, "open", lambda *_args, **_kwargs: Reading())
+            feed._read(SimpleNamespace(stdout=object()), feed.serial)
+
+        target = fixed_origin + shift + 7.4
+        assert legacy.still_window(target) is None
+        window = feed.still_window(target)
+        assert window is not None
+        deadline = frames.utc_now() + timedelta(seconds=4)
+        red, green, blue = _pixel(frames._from_recorder(window, deadline))
+        assert green > 170 and red < 50 and blue < 50
+
+        groups = [group for group in feed.groups if group.samples[0].at <= target < group.video_end]
+        assert len(groups) == 1 and groups[0].samples[0].clock_revision > 0
+        group = groups[0]
+        part = Part(tmp_path / "sample-%Y.mkv", "sub", group.samples[0], feed.streams, recording_zone())
+        try:
+            for sample in group.samples:
+                part.write(sample)
+        finally:
+            part.close()
+        path, = tmp_path.glob("*.mkv")
+        indexed = parse_segment_start_time(path).replace(tzinfo=timezone.utc).timestamp()
+        assert abs(indexed - (fixed_origin + shift + 7.)) < .2
+        red, green, blue = _pixel(frames._from_timed_file(path, target - indexed,
+                                                        frames.utc_now() + timedelta(seconds=4)))
+        assert green > 170 and red < 50 and blue < 50
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="Recorder production IPC is a private Linux socket")

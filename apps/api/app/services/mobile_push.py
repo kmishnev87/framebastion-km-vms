@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
+import time
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -25,6 +27,9 @@ MAX_USER_DEVICES = 16
 REGISTRATION_DAYS = 90
 DELIVERY_TTL_HOURS = 24
 ZERO_ID = "00000000-0000-0000-0000-000000000000"
+# This worker is hosted by Uvicorn; its configured stream retains INFO even
+# where Python's root logger only shows warnings.
+_delivery_log = logging.getLogger("uvicorn.error.kmvms.push_delivery")
 
 
 def signal_change(db):
@@ -247,6 +252,8 @@ def deliver_one(factory, device_id, owner, *, sender=send_push, defer=None):
             db.commit()
         failure = None
         if allowed:
+            send_started = events.now_utc()
+            send_clock = time.monotonic()
             try:
                 if not subscription:
                     raise PushDeliveryError("push_registration_invalid", permanent=True)
@@ -255,6 +262,13 @@ def deliver_one(factory, device_id, owner, *, sender=send_push, defer=None):
                 failure = exc
             except Exception:
                 failure = PushDeliveryError("push_delivery_unavailable")
+            if ready_id is None:
+                # Correlate with PUSH_PARSED on the phone. No endpoint, credentials,
+                # device identifier, payload or provider response goes into the log.
+                _delivery_log.info("push_dispatch event=%s state=%s queued=%s sent=%s accepted=%s elapsed_ms=%d",
+                                   identifier, "failed" if failure else "accepted", push_timestamp(cursor),
+                                   push_timestamp(send_started), "-" if failure else push_timestamp(events.now_utc()),
+                                   round((time.monotonic() - send_clock) * 1000))
         with factory() as db:
             renew_worker_lease(db, handle, lease_seconds=45)
             row = store.get(db, device_id, lock=True)

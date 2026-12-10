@@ -138,8 +138,8 @@ def test_source_to_seekable_archive(profile, history_database, worker, monkeypat
                 "-re", "-stream_loop", "-1", "-i", fixtures[url],
             ] + args[args.index("-i") + 2:]
 
-        monkeypatch.setattr(worker, "BufferedCamera", lambda *args: BufferedCamera(
-            *args, command=lambda url, tx: from_file(capture_command(url, tx), url)))
+        monkeypatch.setattr(worker, "BufferedCamera", lambda *args, **hooks: BufferedCamera(
+            *args, command=lambda url, tx: from_file(capture_command(url, tx), url), **hooks))
 
     with Session(engine) as db:
         db.add(SystemSettings(id=1, system_initialized=True, timezone="Asia/Yekaterinburg", language="en",

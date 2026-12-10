@@ -1,14 +1,14 @@
 {
   "schema_version": 1,
   "product": "KM VMS",
-  "version": "1.0.27",
-  "tag": "v1.0.27",
-  "title": "FrameBastion — KM VMS 1.0.27",
-  "summary": "Fix synchronized playback across up to 16 recordings in web and offline Chronology.",
+  "version": "1.0.28",
+  "tag": "v1.0.28",
+  "title": "FrameBastion — KM VMS 1.0.28",
+  "summary": "Fix the timing of event snapshots from video already received by the Recorder.",
   "release_channel": "public-github",
   "source_kind": "github-release",
   "source_repo": "kmishnev87/framebastion-km-vms",
-  "source_ref": "v1.0.27",
+  "source_ref": "v1.0.28",
   "evidence_model": "semver_tag_resolves_to_commit",
   "commit_sha": null,
   "published_at": null,
@@ -20,35 +20,43 @@
     "target_version": 20
   },
   "changelog": [
-    "Web Chronology no longer gets stuck waiting for other recordings when paused players occupy the browser's HTTP connections.",
-    "The offline player prepares local videos in groups for a synchronized start. It preserves gaps and retries a stalled file.",
-    "Use fullscreen for the entire offline workspace and hide either panel independently. Export again to get the new player in your ZIP."
+    "The Recorder recalibrates frame times while a stream is running. Fast event snapshots can find the right moment in its existing buffer without opening a second camera connection.",
+    "New recording segments use the corrected time reference when a missing snapshot is recovered from the archive. Existing recordings are not rewritten.",
+    "If the original AI frame could not be saved, the first push can wait up to two seconds while the snapshot is prepared. A later photo can update the same event.",
+    "Push delivery diagnostics now distinguish queue time, the send attempt, and acceptance by the delivery service.",
+    "The original KM VMS icon fills more of the browser tab at small sizes."
   ],
   "title_i18n": {
-    "en": "FrameBastion — KM VMS 1.0.27",
-    "ru": "FrameBastion — KM VMS 1.0.27",
-    "zh-CN": "FrameBastion — KM VMS 1.0.27"
+    "en": "FrameBastion — KM VMS 1.0.28",
+    "ru": "FrameBastion — KM VMS 1.0.28",
+    "zh-CN": "FrameBastion — KM VMS 1.0.28"
   },
   "summary_i18n": {
-    "en": "Fix synchronized playback across up to 16 recordings in web and offline Chronology.",
-    "ru": "Исправлено синхронное воспроизведение до 16 записей в веб-Хронологии и в автономном HTML.",
-    "zh-CN": "修复网页和离线时间轴中最多 16 路录像的同步播放。"
+    "en": "Fix the timing of event snapshots from video already received by the Recorder.",
+    "ru": "Исправлена привязка времени для снимков событий из уже полученного видео.",
+    "zh-CN": "修复录像服务从已接收的视频中获取事件快照时的时间定位。"
   },
   "changelog_i18n": {
     "en": [
-      "Web Chronology no longer gets stuck waiting for other recordings when paused players occupy the browser's HTTP connections.",
-      "The offline player prepares local videos in groups for a synchronized start. It preserves gaps and retries a stalled file.",
-      "Use fullscreen for the entire offline workspace and hide either panel independently. Export again to get the new player in your ZIP."
+      "The Recorder recalibrates frame times while a stream is running. Fast event snapshots can find the right moment in its existing buffer without opening a second camera connection.",
+      "New recording segments use the corrected time reference when a missing snapshot is recovered from the archive. Existing recordings are not rewritten.",
+      "If the original AI frame could not be saved, the first push can wait up to two seconds while the snapshot is prepared. A later photo can update the same event.",
+      "Push delivery diagnostics now distinguish queue time, the send attempt, and acceptance by the delivery service.",
+      "The original KM VMS icon fills more of the browser tab at small sizes."
     ],
     "ru": [
-      "Веб-Хронология больше не застревает на ожидании других записей, когда загрузки остановленных плиток занимают подключения браузера.",
-      "Автономный плеер готовит ролики группами и запускает их синхронно. Он сохраняет пропуски и пробует переоткрыть зависший файл.",
-      "В автономной Хронологии есть общий полный экран и отдельное скрытие обеих панелей. Чтобы получить новый плеер в ZIP, сформируйте экспорт заново."
+      "Recorder уточняет время кадров на уже открытом потоке. Быстрый снимок ищет нужный момент в этом буфере, не открывая второе подключение к камере.",
+      "В новых записях используется уточнённая шкала времени для восстановления снимков из архива. Старые записи не переписываются.",
+      "Если кадр AI не сохранился сразу, перед первым пушем можно ждать снимок не дольше двух секунд. Позднее фото дополняет то же событие.",
+      "В диагностике пушей видно время постановки в очередь, отправки и подтверждения от службы доставки.",
+      "На вкладке браузера увеличен исходный значок KM VMS."
     ],
     "zh-CN": [
-      "暂停的视频占用浏览器 HTTP 连接时，网页时间轴不再一直等待其他录像。",
-      "新导出的离线播放器分批准备本地视频，并从同一时间点开始播放。保留录像空白，单个文件停止加载时可重试，不丢弃其他录像。",
-      "离线时间轴支持工作区全屏，可分别隐藏摄像机面板和时间轴。旧 ZIP 内的播放器不会更新；请重新导出以获取新版。"
+      "录像服务在视频流运行期间重新校准帧时间。快速快照可以从现有缓冲区定位事件，无须再次连接摄像机。",
+      "新录像片段使用校准后的时间基准从存档恢复快照。现有录像不会被重写。",
+      "若未能立即保存 AI 检测帧，首次推送最多等待快照两秒。稍后生成的照片可以更新同一事件。",
+      "推送诊断可区分进入队列、尝试发送和推送服务确认接收的时间。",
+      "浏览器标签页中的原有 KM VMS 图标在小尺寸下更大、更清晰。"
     ]
   }
 }

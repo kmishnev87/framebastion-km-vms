@@ -235,7 +235,7 @@ def ingest(db, path, *, received=None):
                      severity="info", message_ru="Событие AI", message_en="AI event", target_type="camera",
                      target_id=str(camera_id), target_name=camera.name, event_metadata={
                          "origin": ORIGIN, "ai_condition": condition, "ai_rule_id": rule_id, "ai_rule_name": rule_name, "ai_scope": scope,
-                         "ai_snapshot": picture_saved, "photo_pending": not picture_saved,
+                         "ai_snapshot": picture_saved, "photo_pending": not picture_saved, "photo_fast": not picture_saved,
                          "ai_notify": True, "ai_record": camera.recording_policy["mode"] == "events",
                          "ai_captured_epoch": captured,
                          "occurred_at": occurred.replace(tzinfo=timezone.utc).isoformat(), "occurrences": 1,

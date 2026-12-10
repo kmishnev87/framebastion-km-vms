@@ -2,35 +2,35 @@
   "format": 1,
   "published": true,
   "package_name": "ru.kmvms.mobile",
-  "version_name": "0.9.2",
-  "version_code": 902,
-  "release_tag": "android-v0.9.2",
+  "version_name": "0.9.3",
+  "version_code": 903,
+  "release_tag": "android-v0.9.3",
   "size_bytes": 8239369,
-  "sha256": "b75dbbe3bb9e118ce055215cc3cd3b506ba3b3b5149c2b4980889dd6f59ca446",
+  "sha256": "ef397027a08546d7774932ae69f6403afbdd187ff9362ead88b2d31198666031",
   "certificate_sha256": "2d3a85fdd3b2573be0eceb33aebb05b9cac8cd1f4fb07bc72416899feca1fbff",
   "min_android_sdk": 26,
-  "summary": "One multicamera ZIP export and a centered original Live icon in the widget.",
+  "summary": "Show event notifications without waiting for the phone to download a photo.",
   "changelog": [
-    "On NAS 1.0.26 or later, a multicamera clip is available as one ZIP containing separate playable MP4 files and an offline timeline.",
-    "The original Live icon is centered above the server name; the drawing was not changed."
+    "Show an event notification as soon as the app handles the received push. A cached photo can appear with it; a photo downloaded afterward updates the same card silently.",
+    "Record the time spent handling an incoming push and handing the notification to Android in the private diagnostic report."
   ],
   "summary_i18n": {
-    "en": "One multicamera ZIP export and a centered original Live icon in the widget.",
-    "ru": "Единый ZIP для многокамерного экспорта и выровненный значок «Онлайн» в виджете.",
-    "zh-CN": "统一多摄像机 ZIP 导出，并将小组件中原来的实时画面图标居中。"
+    "en": "Show event notifications without waiting for the phone to download a photo.",
+    "ru": "Показываем оповещение, не дожидаясь загрузки снимка на телефон.",
+    "zh-CN": "事件通知不再等待手机下载照片。"
   },
   "changelog_i18n": {
     "en": [
-      "On NAS 1.0.26 or later, a multicamera clip is available as one ZIP containing separate playable MP4 files and an offline timeline.",
-      "The original Live icon is centered above the server name; the drawing was not changed."
+      "Show an event notification as soon as the app handles the received push. A cached photo can appear with it; a photo downloaded afterward updates the same card silently.",
+      "Record the time spent handling an incoming push and handing the notification to Android in the private diagnostic report."
     ],
     "ru": [
-      "На NAS 1.0.26 и новее многокамерный экспорт скачивается одним ZIP с отдельными MP4 и автономной Хронологией.",
-      "Исходный значок «Онлайн» выровнен над названием сервера. Сам рисунок не менялся."
+      "Оповещение появляется при обработке полученного пуша. Если кадр уже в памяти телефона, он виден сразу; скачанный позже кадр добавляется в ту же карточку без повторного звука.",
+      "Отчёт телефона показывает, сколько заняли разбор входящего пуша и передача карточки Android."
     ],
     "zh-CN": [
-      "搭配 NAS 1.0.26 或更新版本，多摄像机片段可下载为一个 ZIP，内含独立 MP4 文件和离线时间轴。",
-      "原来的实时画面图标与服务器名称对中，无需更换图案。"
+      "应用处理收到的推送时立即发布通知。已有缓存照片可一并显示；稍后下载的照片会静默更新同一张通知卡片。",
+      "私有诊断报告记录从收到推送到解析消息，以及向 Android 提交通知所用的时间。"
     ]
   }
 }

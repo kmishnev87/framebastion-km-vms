@@ -12,6 +12,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.util.LruCache
 import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
@@ -43,6 +44,7 @@ object MobileNotifications {
         event: PushEnvelope,
         image: Bitmap? = null,
         manufacturer: String = Build.MANUFACTURER,
+        parsedAtElapsed: Long? = null,
     ): Boolean = synchronized(lock) {
         fun log(code: DiagnosticCode) = AppDiagnostics.record(code, DiagnosticArea.PUSH, profile.id, event.eventId, event.cameraId)
         if (!allowed(original)) { log(DiagnosticCode.PUSH_PERMISSION_BLOCKED); return@synchronized false }
@@ -87,7 +89,8 @@ object MobileNotifications {
                 log(DiagnosticCode.PUSH_POST_FAILED); return@synchronized false
             }
             // Means handed to Android, not proof that the person saw a banner.
-            log(DiagnosticCode.PUSH_POSTED)
+            AppDiagnostics.record(DiagnosticCode.PUSH_POSTED, DiagnosticArea.PUSH, profile.id, event.eventId,
+                event.cameraId, parsedAtElapsed?.let { (SystemClock.elapsedRealtime() - it).toInt() })
         } else log(DiagnosticCode.PUSH_LIVE_SUPPRESSED)
         history.edit().putString("delivered_v1", JSONArray(delivered.takeLast(255) + key).toString()).apply()
         history.edit().putLong("last_received.${profile.id}", System.currentTimeMillis()).apply()
