@@ -2,35 +2,35 @@
   "format": 1,
   "published": true,
   "package_name": "ru.kmvms.mobile",
-  "version_name": "0.9.3",
-  "version_code": 903,
-  "release_tag": "android-v0.9.3",
-  "size_bytes": 8239369,
-  "sha256": "ef397027a08546d7774932ae69f6403afbdd187ff9362ead88b2d31198666031",
+  "version_name": "0.9.4",
+  "version_code": 904,
+  "release_tag": "android-v0.9.4",
+  "size_bytes": 8239349,
+  "sha256": "a01169e99b57d87aececd5b4a1416139002d12faeab9295e69a342e43363a46b",
   "certificate_sha256": "2d3a85fdd3b2573be0eceb33aebb05b9cac8cd1f4fb07bc72416899feca1fbff",
   "min_android_sdk": 26,
-  "summary": "Show event notifications without waiting for the phone to download a photo.",
+  "summary": "Show only personal alert settings in the notification widget.",
   "changelog": [
-    "Show an event notification as soon as the app handles the received push. A cached photo can appear with it; a photo downloaded afterward updates the same card silently.",
-    "Record the time spent handling an incoming push and handing the notification to Android in the private diagnostic report."
+    "Removed the camera event-reception message from the notification widget. Personal alert hours are shown for both camera and NAS AI events when a schedule is configured.",
+    "Recording, event reception, and notification delivery are unchanged."
   ],
   "summary_i18n": {
-    "en": "Show event notifications without waiting for the phone to download a photo.",
-    "ru": "Показываем оповещение, не дожидаясь загрузки снимка на телефон.",
-    "zh-CN": "事件通知不再等待手机下载照片。"
+    "en": "Show only personal alert settings in the notification widget.",
+    "ru": "В виджете «Оповещения» остались только личные настройки.",
+    "zh-CN": "通知小组件仅显示个人通知设置。"
   },
   "changelog_i18n": {
     "en": [
-      "Show an event notification as soon as the app handles the received push. A cached photo can appear with it; a photo downloaded afterward updates the same card silently.",
-      "Record the time spent handling an incoming push and handing the notification to Android in the private diagnostic report."
+      "Removed the camera event-reception message from the notification widget. Personal alert hours are shown for both camera and NAS AI events when a schedule is configured.",
+      "Recording, event reception, and notification delivery are unchanged."
     ],
     "ru": [
-      "Оповещение появляется при обработке полученного пуша. Если кадр уже в памяти телефона, он виден сразу; скачанный позже кадр добавляется в ту же карточку без повторного звука.",
-      "Отчёт телефона показывает, сколько заняли разбор входящего пуша и передача карточки Android."
+      "Из виджета убрана строка «Приём событий выключен». Настроенное расписание видно и для событий камеры, и для AI.",
+      "Запись, приём событий и доставка оповещений не менялись."
     ],
     "zh-CN": [
-      "应用处理收到的推送时立即发布通知。已有缓存照片可一并显示；稍后下载的照片会静默更新同一张通知卡片。",
-      "私有诊断报告记录从收到推送到解析消息，以及向 Android 提交通知所用的时间。"
+      "移除了通知小组件中的摄像机事件接收状态。设置了个人通知时段时，摄像机事件和 NAS AI 事件均会显示该时段。",
+      "录像、事件接收和通知推送的行为保持不变。"
     ]
   }
 }

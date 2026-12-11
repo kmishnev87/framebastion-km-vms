@@ -378,7 +378,7 @@ export default function CameraEventsHub({ currentUser }) {
       {archive ? <button type="button" className="cameraEventsIconButton" data-event-action="archive" title={t("cameraEvents.watchEvent")} aria-label={`${t("cameraEvents.watchEvent")}: ${row.camera_name}`} disabled={busy || !row.camera_id} onClick={() => openEvent(row, "archive")}><EventActionIcon action="archive"/></button> : null}</div>;
   }
 
-  const historyContent = <div className="cameraEventsWorkbench" style={{ "--camera-events-scrollbar": `${scrollbarWidth}px` }}>
+  const historyContent = <div className="cameraEventsWorkbench">
     <div className="cameraEventsFilters">
       <label>{t("cameraEvents.camera")}<select disabled={busy} value={filters.camera} onChange={e => changeFilter("camera", e.target.value)}><option value="">{t("cameraEvents.allCameras")}</option>{cameras.map(camera => <option key={camera.id} value={camera.id}>{camera.name}</option>)}</select></label>
       <label>{t("cameraEvents.ai.source")}<select disabled={busy} value={filters.source || ""} onChange={e => changeFilter("source", e.target.value)}>
@@ -447,7 +447,7 @@ export default function CameraEventsHub({ currentUser }) {
     <OperationToast toast={errorToast} onClose={() => setErrorToast(null)}/>
     {eventToast ? <aside className="cameraEventArrival" role="status"><button className="cameraEventArrivalClose" type="button" aria-label={t("cameraEvents.close")} onClick={() => setEventToast(null)}>×</button><strong>{eventToast.camera_name}</strong><span>{t(eventLabelKey(eventToast))}{eventObjectLabelKeys(eventToast).map(key => ` · ${t(key)}`).join("")}</span><time dateTime={eventToast.occurred_at}>{formatProductDateTime(eventToast.occurred_at, eventToast.timezone, locale)}</time>{rowActions(eventToast)}</aside> : null}
     <OperationDialog backgrounded={Boolean(detail || deleteTarget)} dialog={open ? { id: "camera-events", title: `${t("cameraEvents.title")}${unread ? ` · ${unread}` : ""}`, tone: "neutral", className: "cameraEventsDialog", overlayClassName: "cameraEventsHubOverlay", closeLabel: t("cameraEvents.close"), showFooterClose: false,
-      content: <div className="cameraEventsPanel">
+      content: <div className="cameraEventsPanel" style={{ "--camera-events-scrollbar": `${scrollbarWidth}px` }}>
         <div className="cameraEventsTabs">
           <div className="cameraEventsTabGroup" role="tablist" aria-label={t("cameraEvents.title")}>{["history", "notifications"].map(key => <button role="tab" aria-selected={tab === key} type="button" className={tab === key ? "isActive" : ""} key={key} onClick={() => setTab(key)}>{t(`cameraEvents.${key}`)}</button>)}</div>
           {tab === "history" && <EventFeedViewToggle photos={photoRows} choose={setPhotoRows}/>}

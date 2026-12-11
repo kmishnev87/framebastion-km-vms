@@ -1,14 +1,14 @@
 {
   "schema_version": 1,
   "product": "KM VMS",
-  "version": "1.0.28",
-  "tag": "v1.0.28",
-  "title": "FrameBastion — KM VMS 1.0.28",
-  "summary": "Fix the timing of event snapshots from video already received by the Recorder.",
+  "version": "1.0.29",
+  "tag": "v1.0.29",
+  "title": "FrameBastion — KM VMS 1.0.29",
+  "summary": "Keep camera alerts and snapshots on the correct timeline when ONVIF clocks disagree.",
   "release_channel": "public-github",
   "source_kind": "github-release",
   "source_repo": "kmishnev87/framebastion-km-vms",
-  "source_ref": "v1.0.28",
+  "source_ref": "v1.0.29",
   "evidence_model": "semver_tag_resolves_to_commit",
   "commit_sha": null,
   "published_at": null,
@@ -20,43 +20,35 @@
     "target_version": 20
   },
   "changelog": [
-    "The Recorder recalibrates frame times while a stream is running. Fast event snapshots can find the right moment in its existing buffer without opening a second camera connection.",
-    "New recording segments use the corrected time reference when a missing snapshot is recovered from the archive. Existing recordings are not rewritten.",
-    "If the original AI frame could not be saved, the first push can wait up to two seconds while the snapshot is prepared. A later photo can update the same event.",
-    "Push delivery diagnostics now distinguish queue time, the send attempt, and acceptance by the delivery service.",
-    "The original KM VMS icon fills more of the browser tab at small sizes."
+    "The NAS checks the camera clock before rejecting an ONVIF event as stale.",
+    "A fresh alert falls back to NAS receipt time if the camera offset is unknown. Fast and archive snapshots use the same time and existing video.",
+    "In the web event history, the compact list and photo mode buttons align with the controls below."
   ],
   "title_i18n": {
-    "en": "FrameBastion — KM VMS 1.0.28",
-    "ru": "FrameBastion — KM VMS 1.0.28",
-    "zh-CN": "FrameBastion — KM VMS 1.0.28"
+    "en": "FrameBastion — KM VMS 1.0.29",
+    "ru": "FrameBastion — KM VMS 1.0.29",
+    "zh-CN": "FrameBastion — KM VMS 1.0.29"
   },
   "summary_i18n": {
-    "en": "Fix the timing of event snapshots from video already received by the Recorder.",
-    "ru": "Исправлена привязка времени для снимков событий из уже полученного видео.",
-    "zh-CN": "修复录像服务从已接收的视频中获取事件快照时的时间定位。"
+    "en": "Keep camera alerts and snapshots on the correct timeline when ONVIF clocks disagree.",
+    "ru": "Оповещения и снимки ONVIF остаются привязаны к нужному моменту, даже если часы камеры и NAS расходятся.",
+    "zh-CN": "修复摄像机与 NAS 时钟不一致时 ONVIF 告警和快照的时间定位。"
   },
   "changelog_i18n": {
     "en": [
-      "The Recorder recalibrates frame times while a stream is running. Fast event snapshots can find the right moment in its existing buffer without opening a second camera connection.",
-      "New recording segments use the corrected time reference when a missing snapshot is recovered from the archive. Existing recordings are not rewritten.",
-      "If the original AI frame could not be saved, the first push can wait up to two seconds while the snapshot is prepared. A later photo can update the same event.",
-      "Push delivery diagnostics now distinguish queue time, the send attempt, and acceptance by the delivery service.",
-      "The original KM VMS icon fills more of the browser tab at small sizes."
+      "The NAS checks the camera clock before rejecting an ONVIF event as stale.",
+      "A fresh alert falls back to NAS receipt time if the camera offset is unknown. Fast and archive snapshots use the same time and existing video.",
+      "In the web event history, the compact list and photo mode buttons align with the controls below."
     ],
     "ru": [
-      "Recorder уточняет время кадров на уже открытом потоке. Быстрый снимок ищет нужный момент в этом буфере, не открывая второе подключение к камере.",
-      "В новых записях используется уточнённая шкала времени для восстановления снимков из архива. Старые записи не переписываются.",
-      "Если кадр AI не сохранился сразу, перед первым пушем можно ждать снимок не дольше двух секунд. Позднее фото дополняет то же событие.",
-      "В диагностике пушей видно время постановки в очередь, отправки и подтверждения от службы доставки.",
-      "На вкладке браузера увеличен исходный значок KM VMS."
+      "NAS учитывает поправку часов камеры до решения, считать ли событие ONVIF устаревшим.",
+      "При неизвестной поправке берётся время приёма свежей тревоги. Буфер и архив ищут снимок по одной метке в полученном видео.",
+      "В веб-истории событий переключатель списка и фото выровнен по кнопкам управления."
     ],
     "zh-CN": [
-      "录像服务在视频流运行期间重新校准帧时间。快速快照可以从现有缓冲区定位事件，无须再次连接摄像机。",
-      "新录像片段使用校准后的时间基准从存档恢复快照。现有录像不会被重写。",
-      "若未能立即保存 AI 检测帧，首次推送最多等待快照两秒。稍后生成的照片可以更新同一事件。",
-      "推送诊断可区分进入队列、尝试发送和推送服务确认接收的时间。",
-      "浏览器标签页中的原有 KM VMS 图标在小尺寸下更大、更清晰。"
+      "NAS 先校准摄像机时钟偏差，再判断 ONVIF 事件是否为实时事件，避免仅因时钟不一致而丢弃新告警。",
+      "无法确认偏差时，新告警采用 NAS 接收时间。快速快照和存档回查使用同一事件时间，并重用已接收的视频。",
+      "网页事件历史的列表和照片模式按钮与下方控件对齐。"
     ]
   }
 }

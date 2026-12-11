@@ -395,7 +395,8 @@ class Receiver:
         counts = {"messages_received": 0, "messages_parsed": 0, "messages_rejected": 0,
                   "messages_ignored": 0, "messages_unsupported": 0, "events_saved": 0, "excluded_source": 0,
                   "messages_initialized": 0, "messages_inactive": 0, "messages_deleted": 0,
-                  "messages_without_state": 0, "messages_unclassified_end": 0, "messages_suppressed": 0}
+                  "messages_without_state": 0, "messages_unclassified_end": 0, "messages_suppressed": 0,
+                  "messages_time_rejected": 0}
         unclassified = {}
         supported_kinds = sorted({kind_for(topic) for topic in topics} & set(EVENT_KINDS))
         observed_kinds = set()
@@ -409,6 +410,7 @@ class Receiver:
             messages = self.client.pull()
             completed = time.monotonic()
             frame_clock = getattr(self.client, "frame_clock", None)
+            reply_received = frame_clock.received if frame_clock is not None else _utcnow()
             if self.stopping():
                 break
             recovery = replace(self.recovery)
@@ -436,7 +438,7 @@ class Receiver:
                     if self.stopping():
                         break
                     counts["messages_received"] += 1
-                    signal = parse_notification(message)
+                    signal = parse_notification(message, reply_received, frame_clock=frame_clock)
                     if signal is None:
                         counts["messages_ignored" if ignored_notification(message) else "messages_rejected"] += 1
                         continue
@@ -457,8 +459,6 @@ class Receiver:
                         observed_kinds.add(signal.kind)
                     if signal.active is not False and (signal.initialized or signal.operation == "Initialized"):
                         continue   # An initial positive only describes current state.
-                    if frame_clock is not None:
-                        signal = replace(signal, frame_clock=frame_clock)
                     current_group = self._persist_signal(db, lease, group, identities, signal, requested_at, generation, counts)
             if counts["messages_parsed"]:
                 status = "partial_messages" if counts["messages_rejected"] else "connected"

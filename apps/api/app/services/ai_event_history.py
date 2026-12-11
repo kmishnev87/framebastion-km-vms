@@ -289,10 +289,12 @@ def _process_frame_jobs(db, *, now, archive_slots=_ARCHIVE_BATCH):
     archive, expired = [], []
     for job in jobs:
         if job.event_type == ARCHIVE:
-            from app.services.camera_event_frames import archive_request
+            from app.services.camera_event_frames import archive_request, report_archive_expired
 
             request = archive_request(job)
             if request is None or request.expires.replace(tzinfo=None) <= now:
+                if request is not None:
+                    report_archive_expired(request)
                 expired.append(job.target_id)
                 db.delete(job)
             else:

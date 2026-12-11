@@ -655,7 +655,13 @@ def delete_camera_events(db, *, ids=None, through=None, actor=None):
 def record_signal(db, group, camera, signal, *, diagnostics=None):
     if signal.kind not in EVENT_KINDS and signal.active is not False:
         return None  # Unknown signals belong to bounded receiver diagnostics.
+    if signal.active is not False and getattr(signal, "time_rejection", None):
+        if diagnostics is not None:
+            diagnostics["messages_time_rejected"] = diagnostics.get("messages_time_rejected", 0) + 1
+        db.rollback()
+        return None  # Check the normalized age even if this camera only sends alerts.
     received = now_utc()
+    observed_at = getattr(signal, "received_at", None) or received
     from app.services.ai_recording import camera_history_matches_policy, observe_camera_signal
     target_type = "camera" if camera else "camera_device"
     target_id = str(camera["id"]) if camera else group["device_id"]
@@ -665,7 +671,7 @@ def record_signal(db, group, camera, signal, *, diagnostics=None):
         identity.append(signal.key)
     episode = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
     if signal.active is False:
-        observe_camera_signal(db, group, camera, signal, received=received)
+        observe_camera_signal(db, group, camera, signal, received=observed_at)
         # Close pre-upgrade property alarms without changing the new episode's
         # deadline. The end of one object is not the end of all activity.
         changed = False
@@ -693,7 +699,7 @@ def record_signal(db, group, camera, signal, *, diagnostics=None):
     owner_id = camera["id"] if camera else min((lens["id"] for lens in group["cameras"]), default=None)
     owner = db.query(Camera).filter(Camera.id == owner_id, Camera.deleted_at.is_(None),
                                    Camera.status != "deleting").populate_existing().with_for_update().first()
-    if owner is None or not camera_history_matches_policy(db, group, camera, signal, received=received):
+    if owner is None or not camera_history_matches_policy(db, group, camera, signal, received=observed_at):
         db.commit()
         return None
     policy = owner.recording_policy or {}
@@ -707,7 +713,7 @@ def record_signal(db, group, camera, signal, *, diagnostics=None):
     if episodes.is_replay(owner, source="camera", device=device, fingerprint=fingerprint):
         db.commit()
         return None  # A new ONVIF subscription generation can replay a device stamp.
-    observed = observe_camera_signal(db, group, camera, signal, received=received)
+    observed = observe_camera_signal(db, group, camera, signal, received=observed_at)
     if camera and policy.get("mode") == "events" and not observed:
         db.commit()
         return None  # The same validation prevents stale pulses extending the Recorder window.
@@ -732,18 +738,17 @@ def record_signal(db, group, camera, signal, *, diagnostics=None):
                          "object_kinds": list(getattr(signal, "object_kinds", ()) or filter(None, [getattr(signal, "object_kind", None)])),
                          **admitted.metadata,
                      })
-    target, indexed, frame_jobs = None, False, False
+    target, frame_jobs = None, False
     revision = camera.get("revision") if camera else None
     if revision:
-        from app.services.camera_event_clock import frame_moment, utc
+        from app.services.camera_event_clock import utc
         from app.services.camera_event_frame_work import expects_archive, stage_archive_frame
 
-        target, indexed = frame_moment(signal.camera_at, received, getattr(signal, "frame_clock", None))
-        if target is not None:
-            row.event_metadata = {**row.event_metadata, "photo_fast": True, "photo_pending": True}
-            if indexed and expects_archive(db, owner, target):
-                frame_jobs = stage_archive_frame(db, camera_id=camera["id"], event_id=identifier, revision=revision,
-                                                 occurred=target, received=utc(received), segment_minutes=owner.segment_minutes)
+        target = min(utc(signal.occurred_at), utc(received))
+        row.event_metadata = {**row.event_metadata, "photo_fast": True, "photo_pending": True}
+        if expects_archive(db, owner, target):
+            frame_jobs = stage_archive_frame(db, camera_id=camera["id"], event_id=identifier, revision=revision,
+                                             occurred=target, received=utc(received), segment_minutes=owner.segment_minutes)
     db.add(row)
     db.flush()
     auto_read_new_event(db, row, received)
@@ -757,7 +762,7 @@ def record_signal(db, group, camera, signal, *, diagnostics=None):
     if target is not None:
         from app.services.camera_event_frames import queue_frame
 
-        queue_frame(camera["id"], row.id, revision, target, received, indexed=indexed)
+        queue_frame(camera["id"], row.id, revision, target, received)
     return row.id
 
 

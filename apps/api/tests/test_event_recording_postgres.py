@@ -2,7 +2,7 @@
 import shutil
 import subprocess
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import event, text
@@ -13,14 +13,16 @@ from app.models.recording import ArchiveRoot
 from app.models.storage_operation import StorageOperation
 from app.schemas.ai_recording import PolicyUpdate
 from app.services import ai_recording, camera_events
+from app.services.camera_event_clock import reply_clock
 from app.services.camera_event_health import Recovery, publish_channel
-from app.services.onvif_events import Signal
+from app.services.onvif_events import parse_notification
 from app.services.storage_operations_foundation import acquire_worker_lease
 from recorder_core.storage_activation import recording_start_allowed
 from recorder_core.event_buffer import BufferedCamera, capture_command
 from test_event_recording_profiles_postgres import archive_free_percent
 from test_self_recovery_stage1374 import worker
 from test_stage14_history_large_totals_postgres import history_database
+from test_camera_events_stage172 import notification
 
 
 def test_fenced_receiver_signal_reaches_real_writer_and_seekable_archive(history_database, worker, monkeypatch, tmp_path,
@@ -55,7 +57,8 @@ def test_fenced_receiver_signal_reaches_real_writer_and_seekable_archive(history
         args = capture_command(url, transport)
         return args[:args.index("-rtsp_transport")] + ["-re", "-stream_loop", "-1", "-i", str(source)] + args[args.index("-i") + 2:]
 
-    monkeypatch.setattr(worker, "BufferedCamera", lambda *args: BufferedCamera(*args, command=local_input))
+    monkeypatch.setattr(worker, "BufferedCamera",
+                        lambda *args, **hooks: BufferedCamera(*args, command=local_input, **hooks))
     with Session(engine) as db:
         db.add(SystemSettings(id=1, system_initialized=True, timezone="UTC", language="en",
                               storage_path=str(worker.STORAGE_ROOT), recording_format="mkv"))
@@ -81,9 +84,11 @@ def test_fenced_receiver_signal_reaches_real_writer_and_seekable_archive(history
             db.commit()
 
     def activity():
-        at = now()
-        signal = Signal("RuleEngine/CellMotionDetector/Motion", "motion", True, False, at, at, False,
-                        source={"VideoSourceConfigurationToken": "owned"})
+        at = now().replace(tzinfo=timezone.utc)
+        clock = reply_clock(at + timedelta(seconds=35), at - timedelta(seconds=20), at, 20, 100)
+        signal = parse_notification(notification(source="owned", stamp=(at + timedelta(seconds=35)).isoformat()),
+                                    at, frame_clock=clock)
+        assert signal.occurred_at == at.replace(tzinfo=None) and not signal.clock_uncertain
         with Session(engine) as db:
             return camera_events.record_signal(db, group, group["cameras"][0], signal)
 
@@ -115,7 +120,8 @@ def test_fenced_receiver_signal_reaches_real_writer_and_seekable_archive(history
             db.commit()
         worker.sync_cameras()
         assert worker.jobs[1].process is None and worker.jobs[1].waiting_for_storage_activation
-        assert worker.jobs[1].event_buffer.primary.proc is None
+        buffer = worker.jobs[1].event_buffer
+        assert buffer is None or buffer.primary.proc is None  # Economy may not allocate a buffer yet.
         with Session(engine) as db:
             db.get(StorageOperation, "stage3-root-fence").status = "completed"
             db.commit()
@@ -130,6 +136,7 @@ def test_fenced_receiver_signal_reaches_real_writer_and_seekable_archive(history
         media_deadline = time.monotonic() + 12
         while job.state != "recording" and time.monotonic() < media_deadline:
             time.sleep(.25)
+            worker.check_children()  # Collect actual media progress as in the main Recorder loop.
             worker.sync_cameras()
             worker.confirm_recording_startups()
         assert job.state == "recording"

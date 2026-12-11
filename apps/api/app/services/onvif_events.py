@@ -22,7 +22,7 @@ from zeep.exceptions import Fault, TransportError
 from zeep.wsa import WsAddressingPlugin
 
 from app.services import onvif_service as sdk
-from app.services.camera_event_clock import ReplyClock, reference_clock, reply_clock
+from app.services.camera_event_clock import event_moment, reference_clock, reply_clock, utc
 from app.services.onvif_transport import CameraResponseError, CameraTransport, on_device_endpoint
 
 EVENT_NS = sdk.EVENT_NS
@@ -221,11 +221,12 @@ class Signal:
     object_kinds: tuple[str, ...] = ()
     key: dict = field(default_factory=dict)
     operation: str | None = None
-    frame_clock: ReplyClock | None = None
+    received_at: datetime | None = None
+    time_rejection: str | None = None
 
 
-def parse_notification(notification, received_at=None):
-    received_at = received_at or datetime.now(timezone.utc).replace(tzinfo=None)
+def parse_notification(notification, received_at=None, *, frame_clock=None):
+    received_at = utc(received_at or datetime.now(timezone.utc)).replace(tzinfo=None)
     topic = notification_topic(notification)
     if not re.fullmatch(r"[A-Za-z_][\w.:-]*(?:/[A-Za-z_][\w.:-]*)*", topic) or ignored_notification(notification):
         return None
@@ -239,7 +240,7 @@ def parse_notification(notification, received_at=None):
         camera_at = stamp.astimezone(timezone.utc).replace(tzinfo=None) if stamp.tzinfo else None
     except (ValueError, OverflowError):
         pass
-    uncertain = camera_at is None or abs((camera_at - received_at).total_seconds()) > 300
+    moment = event_moment(camera_at, received_at, frame_clock)
     source, data, key = {}, {}, {}
     for section in root:
         if not isinstance(section.tag, str):
@@ -276,8 +277,9 @@ def parse_notification(notification, received_at=None):
         known = [v for v in classes if v is not None]
         active = any(known) if known else None
     return Signal(topic, kind_for(topic, data), active, operation == "Initialized",
-                  received_at if uncertain else camera_at, camera_at, uncertain, source,
-                  rule, object_kind_for(topic, data), tuple(data)[:32], object_kinds_for(topic, data), key, operation)
+                  moment.occurred.replace(tzinfo=None), camera_at, moment.uncertain, source,
+                  rule, object_kind_for(topic, data), tuple(data)[:32], object_kinds_for(topic, data), key, operation,
+                  received_at=received_at, time_rejection=moment.rejection)
 
 
 def safe_endpoint(address, host, port, *, fallback="/onvif/event_service"):

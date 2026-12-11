@@ -1,4 +1,4 @@
-"""Relate ONVIF event time to NAS video time without moving either clock."""
+"""Normalize ONVIF event time before admitting a signal or looking up video."""
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
@@ -7,6 +7,8 @@ _MAX_OFFSET = timedelta(minutes=5)
 _SECONDS_PRECISION = timedelta(seconds=1)
 _CLOCK_STEP = timedelta(seconds=2)
 _REFERENCE_LIFETIME = 180
+MAX_FRESH_SECONDS = 60
+MAX_FUTURE_SECONDS = 10
 
 
 def utc(value: datetime) -> datetime:
@@ -20,6 +22,14 @@ class ReplyClock:
     received: datetime
     offset: timedelta | None
     sampled: float
+    device_at: datetime | None = None
+
+
+@dataclass(frozen=True)
+class EventMoment:
+    occurred: datetime
+    uncertain: bool
+    rejection: str | None = None
 
 
 def _device_offset(device_time, at):
@@ -44,28 +54,32 @@ def reference_clock(device_time, started, received, elapsed, sampled):
 def reply_clock(device_time, started, received, elapsed, sampled, previous=None, reference=None):
     """Use the end of a long poll, not the middle of the time spent waiting."""
     started, received = utc(started), utc(received)
+    try:
+        device_at = utc(device_time) if isinstance(device_time, datetime) else None
+    except (ValueError, OverflowError):
+        device_at = None
     if abs((received - started).total_seconds() - elapsed) > .5:
-        return ReplyClock(received, None, sampled)  # NAS wall clock stepped during the poll.
-    offset = _device_offset(device_time, received)
+        return ReplyClock(received, None, sampled, device_at)  # NAS wall clock stepped during the poll.
+    offset = _device_offset(device_at, received)
     if (reference is not None and reference.offset is not None
             and 0 <= sampled - reference.sampled <= _REFERENCE_LIFETIME):
         if offset is not None and abs(offset - reference.offset) > _CLOCK_STEP:
             # Transport stalled, the camera clock stepped, or the reply is
             # wrong. Do not mistake that extra wait for a new clock offset.
-            return ReplyClock(received, None, sampled)
+            return ReplyClock(received, None, sampled, device_at)
         if device_time is None or offset is not None:
-            return ReplyClock(received, reference.offset, sampled)
+            return ReplyClock(received, reference.offset, sampled, device_at)
     if device_time is None:
         return None
     if offset is None:
-        return ReplyClock(received, None, sampled)
+        return ReplyClock(received, None, sampled, device_at)
     if (previous is not None and previous.offset is not None
             and 0 <= sampled - previous.sampled <= _REFERENCE_LIFETIME
             and abs(offset - previous.offset) > _CLOCK_STEP):
         # A queued event may have been stamped on the old clock. Let the next
         # normal reply establish a new reference instead of shifting this batch.
-        return ReplyClock(received, None, sampled)
-    return ReplyClock(received, offset, sampled)
+        return ReplyClock(received, None, sampled, device_at)
+    return ReplyClock(received, offset, sampled, device_at)
 
 
 def frame_moment(camera_at, received, clock=None):
@@ -95,3 +109,32 @@ def frame_moment(camera_at, received, clock=None):
     # Whole-second device time can put a genuine event fractionally ahead of
     # the response. A frame before this NAS-side boundary is never selected.
     return min(target, reference, received), True
+
+
+def event_moment(camera_at, received, clock=None):
+    """Check age on a common clock, then choose one time for history and video.
+
+    Even an uncalibrated reply's CurrentTime can disprove a fresh event: both
+    device stamps then use the same clock. Without that reference, an ahead-of-
+    NAS stamp alone cannot prove a future event; a clearly old stamp must not
+    be revived as a new alert. Missing or unusable time falls back to receipt.
+    """
+    received = utc(received)
+    if camera_at is None:
+        return EventMoment(received, True)
+    try:
+        camera_at = utc(camera_at)
+        if clock is not None and clock.offset is not None:
+            age = (received - (camera_at + clock.offset)).total_seconds()
+        elif clock is not None and clock.device_at is not None:
+            age = (clock.device_at - camera_at).total_seconds()
+        else:
+            age = max(0, (received - camera_at).total_seconds())
+        if age > MAX_FRESH_SECONDS:
+            return EventMoment(received, True, "stale")
+        if age < -MAX_FUTURE_SECONDS:
+            return EventMoment(received, True, "future")
+    except (ValueError, OverflowError):
+        return EventMoment(received, True)
+    target, _ = frame_moment(camera_at, received, clock)
+    return EventMoment(received, True) if target is None else EventMoment(target, False)

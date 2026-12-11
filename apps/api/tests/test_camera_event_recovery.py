@@ -175,7 +175,7 @@ def test_local_commit_failure_after_a_successful_pull_does_not_repeat_camera_io(
                              pull=Mock(return_value=[response]), close=Mock())
     monkeypatch.setattr(worker, "DeviceClient", lambda *a: device)
     signal = SimpleNamespace(initialized=False, active=True, operation=None, kind="motion")
-    monkeypatch.setattr(worker, "parse_notification", lambda item: signal if item is response else None)
+    monkeypatch.setattr(worker, "parse_notification", lambda item, *_args, **_kwargs: signal if item is response else None)
     receiver._publish = Mock(return_value=group)
     states = Mock()
     monkeypatch.setattr(worker, "_state", states)

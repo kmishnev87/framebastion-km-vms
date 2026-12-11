@@ -70,7 +70,7 @@ import kotlinx.coroutines.launch
                                 Checkbox(checked, onCheckedChange = null, enabled = enabled && preference.notifications, modifier = Modifier.size(40.dp))
                                 Column(Modifier.weight(1f).padding(end = 4.dp)) {
                                     Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-                                    val detail = if (!item.receiving) stringResource(R.string.widget_receiving_off) else if (preference.hoursEnabled) {
+                                    val detail = if (preference.hoursEnabled) {
                                         val hours = if (preference.perCameraHours) preference.hoursFor(item.id)
                                             else ru.kmvms.mobile.events.EventHours(preference.startMinute, preference.endMinute)
                                         if (hours.startMinute == hours.endMinute) stringResource(R.string.widget_all_day)

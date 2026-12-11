@@ -16,7 +16,7 @@ Someone comes through the gate. Open the alert to check the camera live, or find
 
 Choose **Recording** on an alert or pick an event in the feed: available footage starts playing without a separate Play click. In Recordings, the player switches files if the event is in a different recording. In Chronology, the event camera joins the views already on screen. Even in single-camera fullscreen, you can drag the timeline to preview a time, then release to move every camera there together. A manual seek leaves paused playback paused.
 
-Hover over a timeline marker to see its available snapshot, type, date, and time. If one camera has a gap, the others keep playing. The NAS looks for the event frame in video it already received, including pre-recording. The Recorder keeps those frame times aligned with the NAS clock while an input is running. For ONVIF it corrects a measured camera clock offset, or uses NAS receipt time when the event has no timestamp. A missed ONVIF or AI photo can be recovered from the matching recording. Recording does not wait for photos; the first push waits at most two seconds for an in-progress photo.
+Hover over a timeline marker to see its available snapshot, type, date, and time. If one camera has a gap, the others keep playing. The NAS looks for the event frame in video it already received, including pre-recording. The Recorder keeps those frame times aligned with the NAS clock while an input is running. For ONVIF, the NAS checks the camera clock offset before deciding whether an event is current. A fresh event falls back to NAS receipt time if the offset or camera timestamp is unavailable. A missing ONVIF or AI photo can be recovered from the matching recording. Recording does not wait for photos; the first push waits at most two seconds for an in-progress photo.
 
 The timeline distinguishes events from video coverage. When there is a gap the clock keeps moving; **Next recording** skips to the next video. Deleting video doesn't delete the event or its photo. If its archive was kept, a removed camera's footage stays available. The interface uses the NAS time zone; archive time stays in UTC.
 
@@ -94,13 +94,13 @@ Open **System Health** from Android settings. Beside the installed or available 
 
 ## Quick start
 
-Use a compatible NAS or Linux host with Docker Engine **25.0+**, Docker Compose **2.20.2+** (or compatible `healthcheck.start_interval` support), and the [required host utilities and permissions](https://github.com/kmishnev87/framebastion-km-vms/blob/v1.0.28/docs/INSTALL.md#before-you-start). You do not need Node.js, npm, or Git on the host for a normal installation.
+Use a compatible NAS or Linux host with Docker Engine **25.0+**, Docker Compose **2.20.2+** (or compatible `healthcheck.start_interval` support), and the [required host utilities and permissions](https://github.com/kmishnev87/framebastion-km-vms/blob/v1.0.29/docs/INSTALL.md#before-you-start). You do not need Node.js, npm, or Git on the host for a normal installation.
 
-1. **Install release `v1.0.28`** on the server:
+1. **Install release `v1.0.29`** on the server:
 
    ```sh
-   curl -fsSL https://raw.githubusercontent.com/kmishnev87/framebastion-km-vms/v1.0.28/scripts/install.sh -o km-vms-install.sh
-   sh km-vms-install.sh --branch v1.0.28
+   curl -fsSL https://raw.githubusercontent.com/kmishnev87/framebastion-km-vms/v1.0.29/scripts/install.sh -o km-vms-install.sh
+   sh km-vms-install.sh --branch v1.0.29
    ```
 
 2. **Open `http://<NAS-IP>:8088/setup`** on a trusted network. Choose where to keep the archive and create your owner account. There is no default administrator password.
@@ -108,7 +108,7 @@ Use a compatible NAS or Linux host with Docker Engine **25.0+**, Docker Compose 
 
 **Already installed?** Use **Settings → Maintenance** to update. Do not run the new installation command over your existing directory.
 
-[Installation and maintenance guide](https://github.com/kmishnev87/framebastion-km-vms/blob/v1.0.28/docs/INSTALL.md) · [All releases](https://github.com/kmishnev87/framebastion-km-vms/releases)
+[Installation and maintenance guide](https://github.com/kmishnev87/framebastion-km-vms/blob/v1.0.29/docs/INSTALL.md) · [All releases](https://github.com/kmishnev87/framebastion-km-vms/releases)
 
 ## Compatibility
 
@@ -117,12 +117,12 @@ Use a compatible NAS or Linux host with Docker Engine **25.0+**, Docker Compose 
 - **Network.** Use HTTP on a trusted local network. For remote access, use a VPN or HTTPS through a secured reverse proxy. Android accepts a local `IP:port` address, warns before connecting over unencrypted HTTP, and verifies HTTPS certificates. The installer doesn't open your NAS to the internet or issue a certificate.
 - **Languages.** The web and Android interfaces are available in English, Russian, and Simplified Chinese.
 
-[Camera setup and compatibility notes](https://github.com/kmishnev87/framebastion-km-vms/blob/v1.0.28/docs/INSTALL.md#4-add-cameras-and-choose-your-language)
+[Camera setup and compatibility notes](https://github.com/kmishnev87/framebastion-km-vms/blob/v1.0.29/docs/INSTALL.md#4-add-cameras-and-choose-your-language)
 
 ## Documentation and support
 
-- [Install, update, and troubleshoot](https://github.com/kmishnev87/framebastion-km-vms/blob/v1.0.28/docs/INSTALL.md)
-- [Set up recording profiles and local AI rules](https://github.com/kmishnev87/framebastion-km-vms/blob/v1.0.28/docs/AI-RECORDING.md)
+- [Install, update, and troubleshoot](https://github.com/kmishnev87/framebastion-km-vms/blob/v1.0.29/docs/INSTALL.md)
+- [Set up recording profiles and local AI rules](https://github.com/kmishnev87/framebastion-km-vms/blob/v1.0.29/docs/AI-RECORDING.md)
 - [Report a bug or suggest an improvement](https://github.com/kmishnev87/framebastion-km-vms/issues)
 
 Diagnostic reports are sent only at your request. Server reports don't contain video recordings; the Android app sends its own diagnostics separately. Keep credentials and private diagnostic archives out of public issues.
@@ -734,7 +734,7 @@ The current NAS and Android source tree: 627 entries in 21 tables. Each row desc
 | 69 | Update the same Android notification when its snapshot becomes available, without a second alert or reopening a notification already dismissed. |
 | 70 | Keep individual delivery schedules separate from the NAS-wide read status and unread badge. |
 | 71 | Keep ordinary events from cameras visible in Live without a popup in that client, including during PTZ control and buffering. History, unread status and critical alerts are unchanged. |
-| 72 | Choose ONVIF photos using a measured camera clock offset or, if no timestamp was supplied, NAS receipt time. Keep the Recorder’s frame times aligned to NAS time, reuse an existing stream, and recover missing ONVIF or AI frames from the matching recording when available. |
+| 72 | Account for a camera’s clock offset before checking ONVIF event freshness. For fresh events without a reliable camera timestamp, use NAS receipt time. Use the same time for fast snapshots and archive recovery, and reuse incoming video when available. |
 
 </details>
 
@@ -965,7 +965,7 @@ The current NAS and Android source tree: 627 entries in 21 tables. Each row desc
 | 22 | Add a widget from app settings or the launcher widget menu. |
 | 23 | Choose which NAS and account the widget is bound to. |
 | 24 | Use a 2×1 widget with controls for notifications, Live, and event history, with the server name below. |
-| 25 | Open quick notification settings by tapping the widget's bell. |
+| 25 | Open personal notification settings by tapping the widget's bell. See configured alert hours regardless of whether events come from the camera or NAS AI. |
 | 26 | Mute alerts from individual cameras on the home screen. |
 | 27 | Keep your personal schedule in effect when changing camera notification settings from the widget. |
 | 28 | Open Live for the chosen NAS from the widget. |

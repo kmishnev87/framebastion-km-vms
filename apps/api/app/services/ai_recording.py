@@ -21,6 +21,7 @@ from app.services.ai_rule_frame import (
 from app.services.audit_log import create_event
 from app.services.camera_alert_episodes import MEMBERS as ALERT_MEMBERS, settings_from as alert_minutes
 from app.services.camera_archive_placement import ARCHIVE_TARGET_FAILURES, low_disk_root_scope, storage_route_evidence
+from app.services.camera_event_clock import MAX_FRESH_SECONDS, MAX_FUTURE_SECONDS
 from app.services.camera_event_settings import camera_activity_enabled, camera_event_reception_selected
 from app.services.group_recording_settings import group_settings
 from app.services.onvif_events import EVENT_KINDS
@@ -29,8 +30,6 @@ from app.services.recording_schedule import alerts_allowed, schedule_configured
 POLICY_VERSION = 1
 MAX_SIGNAL_KEYS = 64
 MAX_STATE_BYTES = 32768
-MAX_FRESH_SECONDS = 60
-MAX_FUTURE_SECONDS = 10
 AI_KINDS = frozenset({"person", "vehicle", "animal", "motion"})
 SOURCE_FAULTS = frozenset({"failed", "exhausted", "recovering", "stalled"})
 

@@ -362,6 +362,7 @@ def _work(request):
         # Evidence is optional; no credential, URL or camera error enters logs
         # or the notification payload from this path.
         _log.debug("Camera event evidence not saved (%s)", type(exc).__name__)
+        _record_result(request, "archive_capture_error" if request.archive_job else "fast_capture_error")
     finally:
         if request.archive_job is None:
             try:
@@ -380,6 +381,9 @@ def _start_pending():
     global _archive_active
     was_full = len(_archive_pending) >= MAX_PENDING
     now = utc_now()
+    for request in _pending:
+        if request.expires <= now:
+            _record_result(request, "fast_queue_deadline")
     _pending[:] = [request for request in _pending if request.expires > now]
     _archive_pending[:] = [request for request in _archive_pending if request.expires > now]
     for source in (_pending, _archive_pending):
@@ -405,6 +409,7 @@ def _start_pending():
                     _archive_active = None
                 else:
                     _active.discard(request.camera_id)
+                _record_result(request, "capture_worker_unavailable")
     if was_full and len(_archive_pending) < MAX_PENDING:
         from app.services.ai_event_history import wake_frame_jobs
 
@@ -430,9 +435,14 @@ def queue_frame(camera_id, event_id, revision, occurred, received=None, *, index
             _start_pending()
             return
     try:
+        _record_result(request, "fast_queue_deadline" if request.expires <= utc_now() else "fast_queue_full")
         _stop_fast_wait(request)
     except Exception:
         pass
+
+
+def report_archive_expired(request):
+    _record_result(request, "archive_evidence_expired")
 
 
 def archive_request(job):

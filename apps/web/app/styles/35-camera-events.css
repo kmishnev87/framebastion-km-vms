@@ -7,13 +7,23 @@
 .operationFeedbackDialog.cameraEventsDialog { width: min(1120px, calc(100vw - 24px)); height: calc(100dvh - 16px); max-height: calc(100dvh - 16px); padding: 0; gap: 0; }
 .cameraEventsDialog .operationFeedbackHead { padding: 16px 20px; flex-shrink: 0; border-bottom: 1px solid #dce5ee; }
 .cameraEventsDialog .operationFeedbackBody { flex: 1; min-height: 0; display: flex; overflow: hidden; padding: 0; }
-.cameraEventsPanel { min-width: 0; min-height: 0; display: flex; flex: 1; flex-direction: column; color: #172238; }
-.cameraEventsTabs { display: flex; gap: 6px; justify-content: space-between; align-items: center; padding: 12px 18px; border-bottom: 1px solid #dce5ee; flex-shrink: 0; }
+.cameraEventsPanel {
+  --camera-events-workbench-inset: 18px;
+  --camera-events-tabs-inset: var(--camera-events-workbench-inset);
+  --camera-events-row-padding: 14px;
+  --camera-events-actions-inset: calc(var(--camera-events-row-padding) + 1px + var(--camera-events-scrollbar, 0px));
+  min-width: 0; min-height: 0; display: flex; flex: 1; flex-direction: column; color: #172238;
+}
+.cameraEventsTabs { display: flex; gap: 6px; justify-content: space-between; align-items: center; padding: 12px var(--camera-events-tabs-inset); border-bottom: 1px solid #dce5ee; flex-shrink: 0; }
+.cameraEventsTabs > .eventFeedViewToggle {
+  /* Align the button edge, not the padded frame, with the refresh button. */
+  margin-inline-end: calc(var(--camera-events-workbench-inset) - var(--camera-events-tabs-inset) + var(--camera-events-actions-inset) - var(--event-feed-toggle-padding));
+}
 .cameraEventsTabGroup { display: flex; align-items: center; min-width: 0; gap: 8px; }
 .cameraEventsTabs button[role="tab"] { border: 1px solid transparent; border-radius: 7px; background: transparent; padding: 8px 12px; color: #64748b; font: inherit; cursor: pointer; }
 .cameraEventsTabs button.isActive { border-color: #c5d8e8; background: #eaf3fb; color: #315c80; }
-.cameraEventsWorkbench { --camera-events-row-padding: 14px; --camera-events-columns: 18px 8px minmax(0, 1fr) 160px 124px; --camera-events-gap: 12px; flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 14px 18px 12px; gap: 10px; }
-.cameraEventsFilters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) auto; align-items: end; gap: 12px; padding: 0 calc(var(--camera-events-row-padding) + 1px + var(--camera-events-scrollbar, 0px)) 0 0; flex-shrink: 0; }
+.cameraEventsWorkbench { --camera-events-columns: 18px 8px minmax(0, 1fr) 160px 124px; --camera-events-gap: 12px; flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 14px var(--camera-events-workbench-inset) 12px; gap: 10px; }
+.cameraEventsFilters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) auto; align-items: end; gap: 12px; padding: 0 var(--camera-events-actions-inset) 0 0; flex-shrink: 0; }
 .cameraEventsFilterActions { display: grid; grid-template-columns: minmax(84px, max-content) 36px; align-items: center; justify-content: end; gap: 12px; height: 36px; }
 .cameraEventsFilterActions .cameraEventsCheck { white-space: nowrap; height: 36px; min-height: 36px; line-height: 16px; }
 .cameraEventsFilterActions .cameraEventsCheck > span { display: block; line-height: 16px; }
@@ -155,10 +165,11 @@
   .cameraEventsPreferenceScroll { padding: 14px; }
   .cameraEventsPreferenceFooter { padding: 12px 14px; }
   .cameraEventsDialog .operationFeedbackHead { padding: 12px 14px; }
-  .cameraEventsWorkbench { --camera-events-columns: 18px 8px minmax(0, 1fr) 124px; --camera-events-gap: 10px; --camera-events-row-padding: 10px; padding: 12px; }
+  .cameraEventsPanel { --camera-events-workbench-inset: 12px; --camera-events-tabs-inset: 10px; --camera-events-row-padding: 10px; }
+  .cameraEventsWorkbench { --camera-events-columns: 18px 8px minmax(0, 1fr) 124px; --camera-events-gap: 10px; padding: 12px var(--camera-events-workbench-inset); }
   .cameraEventsFilters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .cameraEventsFilterActions { grid-column: 1 / -1; grid-template-columns: auto 36px; }
-  .cameraEventsTabs { padding: 10px; gap: 4px; }
+  .cameraEventsTabs { padding: 10px var(--camera-events-tabs-inset); gap: 4px; }
   .cameraEventsTabs button[role="tab"] { padding: 8px; font-size: 13px; }
   .cameraEventsTabGroup { gap: 4px; }
   .cameraEventsRow { gap: 8px var(--camera-events-gap); }
@@ -202,7 +213,7 @@
 .eventFeedIconButton:focus-visible, .eventFeedPhotoButton:focus-visible { outline: 2px solid #456f94; outline-offset: 2px; }
 .eventFeedIconButton:disabled { opacity: .45; cursor: default; }
 .eventFeedViewToggle, .recordingViewerHeaderActions { display: inline-flex; align-items: center; gap: 6px; }
-.eventFeedViewToggle { border-radius: 8px; padding: 2px; gap: 2px; background: #f2f6fa; }
+.eventFeedViewToggle { --event-feed-toggle-padding: 2px; border-radius: 8px; padding: var(--event-feed-toggle-padding); gap: 2px; background: #f2f6fa; }
 .eventFeedViewToggle .eventFeedIconButton { height: 32px; width: 34px; padding: 6px; }
 .eventFeedViewerTrigger { position: absolute; right: 14px; top: 14px; z-index: 32; }
 .eventFeedChronologyTrigger { position: fixed; z-index: 5500; }
