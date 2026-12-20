@@ -107,8 +107,60 @@ def test_scoped_changes_during_claim_and_preemption_stay_scoped(archive, monkeyp
     assert seen[0]["camera_id"] == camera_id
     assert retention._camera_operation_id(camera_id, 1, seen[0]["signal_scope_row_id"]) != retention._camera_operation_id(camera_id, 1)
     row, = db.query(StorageWorkSignal).all()
-    assert row.status == "pending" and row.requested_watermark == 3 and row.consumed_watermark == 1
+    # One real change during the claim; no artificial rerun of a completed camera.
+    assert row.status == "pending" and row.requested_watermark == 2 and row.consumed_watermark == 1
     assert row.scope["camera_ids"] == [camera_id]
+
+
+def test_persistent_pressure_drains_other_cameras_instead_of_restarting(archive, monkeypatch):
+    db, ids = archive
+    seen = []
+    def operation(tx, snapshot, **kwargs):
+        seen.append(snapshot["camera_id"])
+        return {"status": "compliant"}
+    monkeypatch.setattr(retention, "run_camera_retention_operation", operation)
+    retention.advance_retention_signal(db)
+    handle = retention.claim_retention_signal(db, owner_instance_id="pressure-test")
+    for _ in ids:
+        retention.run_retention_signal_generation(db, handle, page_size=10, should_preempt=lambda: True)
+        keys = retention.pending_camera_retention_keys(db)
+        if not keys:
+            break
+        handle = retention.claim_retention_signal(db, owner_instance_id="pressure-test", camera_scope_key=keys[0])
+    assert sorted(seen) == ids
+    assert not retention.pending_camera_retention_keys(db)
+
+
+def test_daily_history_does_not_slow_storage_pressure_checks(monkeypatch):
+    from app.services import automatic_retention as task
+    from unittest.mock import Mock
+    calls = []
+    def run(**options):
+        calls.append(options["history_due"])
+        return {"history_cleanup": {"status": "completed" if options["history_due"] else "not_due"}}
+    stop = Mock()
+    stop.is_set.return_value = False
+    stop.wait.side_effect = [False, False, False, True]
+    clock = iter([0, 0, 0, 0, 30, 60, 86401, 86401, 86401])
+    monkeypatch.setattr(task, "time", Mock(monotonic=lambda: next(clock)))
+    monkeypatch.setattr(task, "_stop_event", stop)
+    monkeypatch.setattr(task, "run_automatic_retention_cycle", run)
+    task._worker()
+    assert calls == [True, False, False, True]
+
+
+def test_mount_map_reused_only_until_final_mutation(monkeypatch):
+    from app.services import recording_storage as storage
+    from types import SimpleNamespace
+    paths = iter(["/first", "/changed", "/next"])
+    monkeypatch.setattr(storage, "_archive_roots_runtime_entries",
+        lambda: {"root": {"backend_runtime_path": next(paths)}})
+    mount = lambda: str(storage.archive_root_runtime_mount_path(SimpleNamespace(id="root")))
+    with storage.mount_map_scope():
+        assert [mount() for _ in range(7)] == ["/first"] * 7
+        with storage.mount_map_scope():
+            assert [mount() for _ in range(7)] == ["/changed"] * 7
+    assert mount() == "/next"
 
 
 def test_initialization_does_not_write_unchanged_global_signal(archive):

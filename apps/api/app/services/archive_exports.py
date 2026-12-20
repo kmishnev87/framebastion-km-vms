@@ -201,6 +201,7 @@ class ExportClipInput:
     frame_rate: str | None
     direct_concat: bool = False
     average_frame_rate: str | None = None
+    clock_metadata: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -1097,7 +1098,7 @@ def _probe_clip_input(path: Path, direct_duration: float | None = None) -> Expor
         entries = "format=duration,format_name,start_time:packet=stream_index,pts_time,duration_time,flags:stream=index,start_pts,"
     else:
         interval_args = []
-        entries = "format=duration:stream="
+        entries = "format=duration,format_name:stream=start_pts,duration_ts,nb_frames,"
     probe = _run_media_tool([
         "ffprobe", "-v", "error", "-show_data_hash", "sha256",
         *interval_args, "-show_entries", entries + ",".join(_PROBE_FIELDS),
@@ -1128,6 +1129,7 @@ def _probe_clip_input(path: Path, direct_duration: float | None = None) -> Expor
         video.get("r_frame_rate") or video.get("avg_frame_rate"),
         inspect_direct and not probe.stderr.strip() and _direct_concat_input(path, data, video, audio),
         video.get("avg_frame_rate"),
+        data if not inspect_direct and not probe.stderr else None,
     )
 
 

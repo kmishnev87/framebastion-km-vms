@@ -173,6 +173,7 @@ def ingest(db, path, *, received=None):
     """The file is removed by the caller only after a commit or a permanent rejection."""
     identifier = str(UUID(hex=path.stem))
     value, jpeg = _read(path)
+    clock_at = received
     received = received or events.now_utc()
     camera_id, revision, captured = value.get("camera_id"), value.get("revision"), value.get("captured")
     if (value.get("v") not in (1, 2) or type(camera_id) is not int or not 1 <= camera_id <= 2**31 - 1
@@ -247,8 +248,15 @@ def ingest(db, path, *, received=None):
     from app.services.mobile_push import wake_local
 
     events.auto_read_new_event(db, row, received)
-    events.touch_attention(db, unread_delta=int((row.event_metadata or {}).get("ai_notify") is not False), history_delta=1)
+    events.touch_attention(db, unread_delta=int((row.event_metadata or {}).get("ai_notify") is not False),
+                           history_delta=1, publishing=row, clock_at=clock_at)
     db.commit()
+    if picture_saved:
+        ready = datetime.now(timezone.utc).replace(tzinfo=None)
+        _log.info("event_photo result=ready path=ai_frame camera=%s event=%s source=ai target=%s received=%s "
+                  "elapsed_ms=%d ready_at=%s reads=0 decodes=0",
+                  camera_id, identifier, target.isoformat() + "Z", received.isoformat() + "Z",
+                  round((ready - received).total_seconds() * 1000), ready.isoformat() + "Z")
     if fallback:
         wake_frame_jobs()
     events.notify_change()

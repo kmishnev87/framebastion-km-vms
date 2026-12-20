@@ -442,7 +442,8 @@ def live_playlist(
     db: Session = Depends(get_db),
 ):
     _authorize_live_media_token(media_token, camera_id, stream, db, request)
-    _get_camera(db, camera_id)
+    if not manager.owns_hls(_get_camera(db, camera_id), stream):
+        raise HTTPException(503, detail={"code": "stream_not_ready"})
     return _serve_live_playlist(camera_id, stream, media_token or "")
 
 
@@ -456,8 +457,10 @@ def live_segment(
     db: Session = Depends(get_db),
 ):
     _authorize_live_media_token(media_token, camera_id, stream, db, request)
-    _get_camera(db, camera_id)
+    camera = _get_camera(db, camera_id)
     _validate_hls_filename(filename)
+    if not manager.owns_hls(camera, stream):
+        raise HTTPException(503, detail={"code": "stream_not_ready"})
 
     if filename == "index.m3u8":
         return _serve_live_playlist(camera_id, stream, media_token or "")

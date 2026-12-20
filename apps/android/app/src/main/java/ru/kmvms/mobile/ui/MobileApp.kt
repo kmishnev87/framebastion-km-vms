@@ -470,4 +470,5 @@ private fun problemResource(problem: ApiProblem) = when (problem) {
     ApiProblem.CONNECTION -> R.string.server_unavailable
     ApiProblem.SERVER -> R.string.server_error
     ApiProblem.SAVED_SIGN_IN -> R.string.saved_login_unavailable
+    ApiProblem.REMOVAL_LOCAL_ONLY -> R.string.profile_removed_locally
 }

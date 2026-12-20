@@ -136,6 +136,9 @@ class NasApi(val address: ServerAddress, internal val profileId: String? = null)
             }
         } catch (error: IOException) { throw NasException(ApiProblem.CONNECTION) }
     }
+    internal suspend fun updateCheck(id: String, poll: Boolean): JSONObject =
+        request(if (poll) "api/system/update/status" else "api/system/update/check",
+            if (poll) "GET" else "POST", checkId = id) as JSONObject
     suspend fun longPoll(path: String): Any? = request(path, longPolling = true)
     suspend fun generateClip(id: String): Any? {
         require(id.matches(Regex("[a-fA-F0-9-]{1,64}")))
@@ -146,11 +149,12 @@ class NasApi(val address: ServerAddress, internal val profileId: String? = null)
         return request("api/archive/exports/$id/manifest", "POST", JSONObject(), longOperation = true)
     }
     private suspend fun request(path: String, method: String = "GET", body: JSONObject? = null,
-                                authenticated: Boolean = true, mayRenew: Boolean = true, longOperation: Boolean = false,
+                                authenticated: Boolean = true, mayRenew: Boolean = true, longOperation: Boolean = false, checkId: String? = null,
                                 longPolling: Boolean = false): Any? = withContext(Dispatchers.IO) {
         val url = try { address.endpoint(path).toASCIIString() } catch (_: IllegalArgumentException) { throw NasException(ApiProblem.ADDRESS) }
         val builder = Request.Builder().url(url).header("Accept", "application/json").header("User-Agent", "KM-VMS-Android/0.1")
         val ownAccess = access
+        if (checkId != null) builder.header("X-KMVMS-Check", checkId)
         if (authenticated) builder.header("Authorization", "Bearer ${ownAccess ?: throw NasException(ApiProblem.AUTHENTICATION)}")
         val payload = if (method in setOf("POST", "PUT", "PATCH")) (body ?: JSONObject()).toString().toRequestBody("application/json".toMediaType()) else null
         builder.method(method, payload)
@@ -159,7 +163,7 @@ class NasApi(val address: ServerAddress, internal val profileId: String? = null)
                 if (response.code == 401 && authenticated && mayRenew && renewal != null) {
                     response.close()
                     renewSession(ownAccess ?: throw NasException(ApiProblem.AUTHENTICATION))
-                    return@withContext request(path, method, body, authenticated, mayRenew = false, longOperation = longOperation, longPolling = longPolling)
+                    return@withContext request(path, method, body, authenticated, mayRenew = false, longOperation = longOperation, checkId = checkId, longPolling = longPolling)
                 }
                 if (!response.isSuccessful) {
                     // Expose allowlisted reason codes, never arbitrary server error bodies.

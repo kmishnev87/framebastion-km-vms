@@ -92,6 +92,16 @@ def restore_request_path() -> Path:
     return restore_control_root() / "restore-request.json"
 
 
+def background_writes_allowed() -> bool:
+    """During restore the helper brings up the API before it accepts the new DB."""
+    payload, state = read_bounded_json(restore_request_path())
+    if state == "missing":
+        return True
+    request = restore_request_contract(payload) if state == "valid" else None
+    return bool(request and request["state"] == "terminal" and
+                request["terminal"]["status"] in {"completed", "failed_rolled_back", "blocked"})
+
+
 def restore_journal_path() -> Path:
     return restore_control_root() / "restore-journal.json"
 

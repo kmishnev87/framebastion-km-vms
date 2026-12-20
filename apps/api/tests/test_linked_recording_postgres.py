@@ -70,7 +70,7 @@ def stage5(history_database, worker, monkeypatch, tmp_path):
             args = local_command(args, worker.choose_input_url(row))
         return args, pattern
 
-    monkeypatch.setattr(worker, "BufferedCamera", lambda *args: BufferedCamera(*args, command=local_capture))
+    monkeypatch.setattr(worker, "BufferedCamera", lambda *args, **hooks: BufferedCamera(*args, command=local_capture, **hooks))
     monkeypatch.setattr(worker, "ffmpeg_cmd", render_ffmpeg_command)
 
     with Session(engine) as db:

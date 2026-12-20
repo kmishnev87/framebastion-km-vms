@@ -11,6 +11,15 @@ import {
 function MaintenanceCheckIcon() {
   return <span aria-hidden="true" className="storageOpsCheckIcon">✓</span>;
 }
+function BackupOperationLine({ progress, children }) {
+  return (
+    <span className="settingsBackupOperationLine">
+      <span className={progress ? "is-reserved" : undefined} aria-hidden={progress ? true : undefined}>{children}</span>
+      <span className="settingsBackupOperationStatus" role="status" aria-atomic="true">{progress}</span>
+    </span>
+  );
+}
+
 function MaintenanceBackupDimensionStatus({ tone, label }) {
   if (!["ok", "problem"].includes(tone)) {
     return <strong className={`settingsMaintenanceBackupStatusPill is-${tone}`}>{label}</strong>;
@@ -478,9 +487,7 @@ export function SettingsMaintenanceModal({
                     <div className="settingsMaintenanceCardHeading settingsMaintenanceCardHeadingAligned">
                       <h3>{t.maintenanceBackupsTitle}</h3>
                       <div className="settingsMaintenanceHeaderTools">
-                        {maintenanceBackupPending || maintenanceBackupResult?.recovering ? (
-                          <span className="settingsMaintenanceActivity" role="status">{t.checking}</span>
-                        ) : maintenanceOverview && maintenanceBackupOverview.tone !== "ok" && maintenanceBackupOverview.tone !== "neutral" ? (
+                        {!maintenanceBackupPending && maintenanceOverview && maintenanceBackupOverview.tone !== "ok" && maintenanceBackupOverview.tone !== "neutral" ? (
                           <button type="button" className="settingsMaintenancePill is-blocked" onClick={() => setMaintenanceDetail("backup")} title={`${t.open}: ${t.maintenanceBackupsTitle}`}>{maintenanceBackupOverview.statusText}</button>
                         ) : null}
                         <div className="settingsMaintenanceBackupActions">
@@ -510,7 +517,9 @@ export function SettingsMaintenanceModal({
                     </div>
                   </div>
                   {maintenanceOverview ? <><p className="settingsMaintenanceBackupTotals">
-                    {maintenanceBackupOverview.countText} · {maintenanceBackupOverview.totalBytesText}
+                    <BackupOperationLine progress={maintenanceBackupPending ? maintenanceBackupProgressText : null}>
+                      {maintenanceBackupOverview.countText} · {maintenanceBackupOverview.totalBytesText}
+                    </BackupOperationLine>
                   </p>
                   <div className="settingsMaintenanceBackupLatestRow">
                     <div className="settingsMaintenanceBackupLatest">
@@ -576,7 +585,11 @@ export function SettingsMaintenanceModal({
                       </button>
                       <div>
                         <h3>{t.maintenanceBackupsTitle}</h3>
-                        <p>{maintenanceBackupManager.statusText} · {t.maintenanceBackupTotalSize}: {maintenanceBackupManager.totalBytesText}</p>
+                        <p>
+                          <BackupOperationLine progress={maintenanceBackupPending ? maintenanceBackupProgressText : null}>
+                            {maintenanceBackupManager.statusText} · {t.maintenanceBackupTotalSize}: {maintenanceBackupManager.totalBytesText}
+                          </BackupOperationLine>
+                        </p>
                       </div>
                       <button
                         type="button"

@@ -48,6 +48,9 @@ class ChronologyController(private val context: Context, private val api: Chrono
     private val lookups = mutableMapOf<Long, Job>()
     private val prefetches = mutableMapOf<Long, Job>()
     private val prefetchAttempted = mutableMapOf<Long, String>()
+    private var coverage: TimelineRanges? = null
+    private var coverageTime = 0L
+    private val probeAt = mutableMapOf<Long, Long>()
     private val emptyProbeAfter = mutableMapOf<Long, Long>()
     private val reads = ChronologyReadQueue(api.api.mediaClient.dispatcher.maxRequestsPerHost)
     private var rangesJob: Job? = null
@@ -100,6 +103,7 @@ class ChronologyController(private val context: Context, private val api: Chrono
     private fun selectAt(selected: List<Long>, position: Long) {
         tracks.keys.filter { it !in selected }.toList().forEach { id ->
             lookups.remove(id)?.cancel(); prefetches.remove(id)?.cancel()
+            probeAt.remove(id)
             tracks.remove(id)?.close(); prefetchAttempted.remove(id); emptyProbeAfter.remove(id)
         }
         selected.forEach { id -> tracks.getOrPut(id) { TimelineTrack(context, api, id) } }
@@ -224,6 +228,8 @@ class ChronologyController(private val context: Context, private val api: Chrono
                 val result = api.ranges(ids, from, to)
                 if (request == rangeRequest) {
                     val dayInZone = if (zoneKnown) day else Instant.ofEpochMilli(clock.positionMillis).atZone(result.zone).toLocalDate()
+                    coverage = result
+                    coverageTime = SystemClock.elapsedRealtime()
                     zoneKnown = true
                     mutable.update { it.copy(zone = result.zone, day = dayInZone, ranges = result.cameras) }
                     if (zone != result.zone || dayInZone != day) {
@@ -237,24 +243,37 @@ class ChronologyController(private val context: Context, private val api: Chrono
         }
     }
 
-    private fun resolve(id: Long, position: Long) {
+    private fun resolve(id: Long, position: Long, silent: Boolean = false) {
         if (lookups[id]?.isActive == true || !active) return
         val track = tracks[id] ?: return
         val own = epoch
         val reference = eventReference(id, position)
-        track.resolving()
+        if (!silent) track.resolving()
         lookups[id] = scope.launch {
             try {
                 val result = reads.foreground { api.resolve(id, position, reference) }
                 if (own != epoch || tracks[id] !== track || !active) return@launch
                 when (result) {
-                    is TimelineLookup.Video -> { emptyProbeAfter.remove(id); track.load(result.source, position) }
-                    TimelineLookup.Empty -> { track.empty(); emptyProbeAfter[id] = position + 2000 }
-                    TimelineLookup.Unavailable -> track.failed()
+                    is TimelineLookup.Video -> {
+                        emptyProbeAfter.remove(id); probeAt.remove(id)
+                        if (!silent || result.source.covers(clock.positionMillis)) {
+                            track.load(result.source, if (silent) clock.positionMillis else position)
+                        } else resolveAfterMiss(id)
+                    }
+                    TimelineLookup.Empty -> { track.empty(); resolveAfterMiss(id) }
+                    TimelineLookup.Unavailable -> { track.failed(); resolveAfterMiss(id) }
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { if (own == epoch && tracks[id] === track) track.failed() }
+            catch (_: Exception) { if (own == epoch && tracks[id] === track) {
+                if (!silent) track.failed()
+                resolveAfterMiss(id)
+            } }
         }
+    }
+
+    private fun resolveAfterMiss(id: Long) {
+        emptyProbeAfter[id] = clock.positionMillis + 2000
+        probeAt[id] = SystemClock.elapsedRealtime() + 10_000L
     }
 
     private fun prefetch(track: TimelineTrack, source: TimelineSource) {
@@ -264,7 +283,7 @@ class ChronologyController(private val context: Context, private val api: Chrono
         val own = epoch
         prefetches[id] = scope.launch {
             try {
-                val next = reads.prefetch { api.resolve(id, source.end + 1) }
+                val next = reads.prefetch { api.resolve(id, source.end) }
                 if (own == epoch && tracks[id] === track && track.source()?.key == source.key && next is TimelineLookup.Video) {
                     track.append(next.source, source.end)
                 }
@@ -291,10 +310,17 @@ class ChronologyController(private val context: Context, private val api: Chrono
         }
         for ((id, track) in tracks) {
             val source = track.source()
-            if (track.phase() == TimelinePhase.EMPTY && clock.wantsPlayback && (!inGap || gapLookupFailed)
-                && clock.positionMillis >= (emptyProbeAfter[id] ?: 0)) {
-                val ranges = mutable.value.ranges[id]
-                if (ranges == null || ranges.any { it.contains(clock.positionMillis) }) resolve(id, clock.positionMillis)
+            val empty = track.phase() == TimelinePhase.EMPTY
+            if (clock.wantsPlayback && (empty || track.phase() == TimelinePhase.FAILED && id in probeAt)) {
+                val now = SystemClock.elapsedRealtime()
+                val position = clock.positionMillis
+                val atRecording = mutable.value.ranges[id]?.any { it.contains(position) } == true
+                val due = now >= (probeAt[id] ?: Long.MAX_VALUE)
+                if (empty && atRecording && position >= (emptyProbeAfter[id] ?: 0L)) {
+                    resolve(id, position)
+                } else if (due && (!empty || coverage?.confirmedGap(id, position, now - coverageTime) != true)) {
+                    resolve(id, position, silent = empty)
+                }
             }
             val lookAhead=maxOf(5000L,(clock.bufferReserveMillis*mutable.value.speed).toLong()+1000)
             if (source != null && track.phase() in setOf(TimelinePhase.READY, TimelinePhase.BUFFERING) && source.end - clock.positionMillis < lookAhead) {

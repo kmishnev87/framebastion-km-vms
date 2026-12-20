@@ -438,7 +438,7 @@ def test_actual_receiver_passes_activity_after_120_history_messages(active_env, 
     monkeypatch.setattr(worker, "lock_receiving_group", lambda db, group: group)
     monkeypatch.setattr(worker, "profile_identities", lambda _: [])
     monkeypatch.setattr(worker, "signal_camera", lambda *a: (GROUP["cameras"][0], True))
-    def parse(value):
+    def parse(value, received, *, frame_clock=None):
         clock[0] = value.occurred_at
         return value
     monkeypatch.setattr(worker, "parse_notification", parse)

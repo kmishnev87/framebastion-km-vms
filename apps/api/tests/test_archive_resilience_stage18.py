@@ -9,6 +9,7 @@ from app.models.recording import ArchiveRoot
 from app.services.archive_root_provisioning import RESULT, REQUEST, provision_status, queue_provision
 from app.services.camera_archive_placement import archive_target_status, storage_route_evidence
 from recorder_core.archive_destination import Destination, select_route, writer_disk_problem
+from test_self_recovery_stage1374 import worker
 
 
 def disk(root, volume, dev, free, error=None):
@@ -62,10 +63,32 @@ def test_failover_waits_for_stable_recovery_and_uses_another_target_if_the_alter
 
 
 def test_network_failure_is_not_a_storage_fault():
+    import errno
+    assert writer_disk_problem(None, errno.ENOSPC) == "camera_archive_root_low_disk"
+    assert writer_disk_problem(None, errno.EROFS) == "camera_archive_root_read_only"
+    assert writer_disk_problem(None, errno.ETIMEDOUT) is None
     assert writer_disk_problem("RTSP: connection timed out") is None
     assert writer_disk_problem("camera RTSP 401 permission denied") is None
     assert writer_disk_problem("Error muxing packet: Input/output error") == "camera_archive_root_unavailable"
     assert writer_disk_problem("Error writing trailer: No space left on device") == "camera_archive_root_low_disk"
+
+
+def test_rearm_retry_only_on_a_new_ready_archive_target(worker):
+    a, b = disk("a", "A", 1, 150), disk("b", "B", 2, 200)
+    job = worker.RecordingJob(1, "test", "test", "always", True)
+    job.state = worker.RecorderState.RESTARTING
+    job.storage_route = SimpleNamespace(target=a)
+    for reason, target, immediate in [
+        (worker.ERROR_STORAGE_UNAVAILABLE, a, False),
+        (worker.ERROR_STORAGE_UNAVAILABLE, b, True),
+        (worker.ERROR_NETWORK_TIMEOUT, a, False),
+        (worker.ERROR_STORAGE_UNAVAILABLE, None, False),
+        (worker.ERROR_STORAGE_UNAVAILABLE, a, True),
+    ]:
+        job.next_retry_at = worker.time.time() + 120
+        job.last_error_type = reason
+        worker.apply_archive_route(job, SimpleNamespace(target=target))
+        assert worker.can_retry(job) is immediate
 
 
 def test_archive_provision_is_not_visible_as_ready_until_verified_receipt(tmp_path, monkeypatch):

@@ -53,12 +53,13 @@ class _Handler(socketserver.StreamRequestHandler):
                            for role, key in keys.items())):
                 return
             after = request.get("after") is True
-            window, active = self.server.lookup(camera, at, keys, after=after)
+            trace = {}
+            window, active = self.server.lookup(camera, at, keys, after=after, trace=trace)
             if window is None:
-                self.wfile.write(b'{"active":true}\n' if active else b'{"active":false}\n')
+                self.wfile.write(json.dumps({"active": active, **trace}, separators=(",", ":")).encode() + b"\n")
             elif 0 < len(window.data) <= MAX_CLIP:
                 self.wfile.write(json.dumps({"format": window.format, "lower": window.lower,
-                    "upper": window.upper, "size": len(window.data)}, separators=(",", ":")).encode() + b"\n")
+                    "upper": window.upper, "size": len(window.data), **trace}, separators=(",", ":")).encode() + b"\n")
                 self.wfile.write(window.data)
         except (OSError, ValueError, TypeError, KeyError, AttributeError):
             pass
@@ -114,14 +115,16 @@ class _Server(socketserver.ThreadingMixIn, _UnixServer):
     def handle_error(self, request, client_address):
         pass  # The photo side channel must not expose transport details.
 
-    def lookup(self, camera, at, keys, *, after):
+    def lookup(self, camera, at, keys, *, after, trace=None):
         with self.guard:
             sources = [item for item in self.sources.get(camera, {}).values()
                        if keys.get(item[0]) == item[1]]
         for permit_after in (False, True) if after else (False,):
             for _role, _key, _priority, read in sorted(sources, key=lambda item: item[2]):
                 try:
-                    if (window := read(at, after=permit_after)) is not None:
+                    if trace is not None:
+                        trace.clear()
+                    if (window := read(at, after=permit_after, trace=trace)) is not None:
                         return window, True
                 except Exception:
                     continue  # Refuse evidence, never stop the Recorder.
@@ -211,12 +214,14 @@ class RelayHistory:
             while RelayHistory.total > RELAY_BYTES:
                 self._drop(next(iter(self.order.values())))
 
-    def read(self, at, *, after=False):
+    def read(self, at, *, after=False, trace=None):
         with self.guard:
             if not self.parts or self.anchor is None:
                 return None
             offset = at - self.anchor
             floor, ceiling = self.parts[0][0], max(item[1] for item in self.parts)
+            if trace is not None:
+                trace.update(first_ms=round((floor - offset) * 1000), last_ms=round((ceiling - offset) * 1000))
             if offset > ceiling or offset < floor and (not after or floor - offset > AFTER_SECONDS):
                 return None
             chunks, header = tuple(item[2] for item in self.parts), self.header

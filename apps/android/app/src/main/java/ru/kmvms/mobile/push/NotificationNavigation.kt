@@ -20,6 +20,10 @@ object NotificationNavigation {
         val uri = URI(value ?: return null)
         require(uri.scheme == "kmvms" && uri.rawAuthority == "notification" && uri.query == null && uri.fragment == null)
         val parts = uri.path.split('/').filter(String::isNotBlank)
+        if (parts.size == 2 && parts[1] == "history") {
+            require(parts[0].length == 36 && UUID.fromString(parts[0]).toString() == parts[0].lowercase())
+            return@runCatching NotificationOpen(parts[0], null, EventAction.OPEN)
+        }
         require(parts.size == 3)
         parts.take(2).forEach { require(it.length == 36 && UUID.fromString(it).toString() == it.lowercase()) }
         NotificationOpen(parts[0], parts[1], when (parts[2]) { "open" -> EventAction.OPEN; "live" -> EventAction.LIVE; "archive" -> EventAction.RECORDING; else -> error("action") })

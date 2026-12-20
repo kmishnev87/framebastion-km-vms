@@ -4,10 +4,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.os.Build
 import android.os.SystemClock
-import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
-import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
@@ -111,7 +109,8 @@ class EventPreviewWorker(context: Context, parameters: WorkerParameters) : Corou
                 .setInputData(workDataOf("frame_version" to FRAME_JOB_VERSION, "profile" to profileId, "event" to eventId,
                     "instance" to instance, "camera" to camera, "ready_signal" to ready, "immediate" to expedite,
                     "queued_elapsed" to SystemClock.elapsedRealtime()))
-                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                // A local NAS can be reachable on LAN/VPN without Android Internet validation.
+                // The card check, session and finite retry budget still apply.
                 .apply {
                     if (expedite) setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
                     else setInitialDelay(160, TimeUnit.MILLISECONDS)

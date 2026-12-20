@@ -1029,7 +1029,7 @@ def download_recording(
     archive_root_id: str | None = Query(default=None),
     recording_ref: str | None = Query(default=None),
     media_token: str | None = Query(default=None),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ):
     segment = get_finalized_segment_by_identity(
         db,

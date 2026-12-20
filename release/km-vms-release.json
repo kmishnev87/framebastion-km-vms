@@ -1,14 +1,14 @@
 {
   "schema_version": 1,
   "product": "KM VMS",
-  "version": "1.0.29",
-  "tag": "v1.0.29",
-  "title": "FrameBastion — KM VMS 1.0.29",
-  "summary": "Keep camera alerts and snapshots on the correct timeline when ONVIF clocks disagree.",
+  "version": "1.1.0",
+  "tag": "v1.1.0",
+  "title": "FrameBastion — KM VMS 1.1.0",
+  "summary": "More reliable event photos and notifications, safer recording and recovery, and lower overhead in Live and multi-camera exports. Pair with Android 0.9.5 for the new phone behavior.",
   "release_channel": "public-github",
   "source_kind": "github-release",
   "source_repo": "kmishnev87/framebastion-km-vms",
-  "source_ref": "v1.0.29",
+  "source_ref": "v1.1.0",
   "evidence_model": "semver_tag_resolves_to_commit",
   "commit_sha": null,
   "published_at": null,
@@ -20,35 +20,67 @@
     "target_version": 20
   },
   "changelog": [
-    "The NAS checks the camera clock before rejecting an ONVIF event as stale.",
-    "A fresh alert falls back to NAS receipt time if the camera offset is unknown. Fast and archive snapshots use the same time and existing video.",
-    "In the web event history, the compact list and photo mode buttons align with the controls below."
+    "Recorder checks actual frame timestamps and retries the same instant in the buffer for up to two seconds. A late photo can still be recovered from the archive.",
+    "Failed push attempts no longer block newer events. Delivery to different phones runs in parallel.",
+    "With Android 0.9.5, ordinary alerts over ten minutes old go into one silent summary. Fire and tampering alerts stay separate.",
+    "Preserve alerts committed out of order. Restart AI episodes after a camera is re-enabled. Prioritize critical web alerts and use active lenses for shared ONVIF subscriptions.",
+    "Resume recording on a healthy alternate volume after a disk error. Recheck retention rules before deletion and let cleanup continue on other volumes even if one is full.",
+    "Show backup progress and check available space before a trial restore. Keep background cleanup on hold until recovery or rollback is confirmed.",
+    "Revoke push delivery with account access. After database recovery start a new unread counter series and rebind phones after sign-in.",
+    "Refresh Live after a camera connection changes. Release hidden streams unless needed for audio or PTZ. Resume after a failed sign-out only if the session is confirmed.",
+    "Timeline reports incomplete or unavailable markers. Downloads across cameras keep one timestamp. Offline fullscreen playback no longer waits for hidden videos.",
+    "Batch compatible whole video-only segments while verifying output timing. Reduce database use during downloads and stop polling finished exports and hidden storage pages.",
+    "Preserve settings changed elsewhere and detect conflicts. Follow a slow NAS update check without starting it again. No manual database migration is required."
   ],
-  "title_i18n": {
-    "en": "FrameBastion — KM VMS 1.0.29",
-    "ru": "FrameBastion — KM VMS 1.0.29",
-    "zh-CN": "FrameBastion — KM VMS 1.0.29"
-  },
   "summary_i18n": {
-    "en": "Keep camera alerts and snapshots on the correct timeline when ONVIF clocks disagree.",
-    "ru": "Оповещения и снимки ONVIF остаются привязаны к нужному моменту, даже если часы камеры и NAS расходятся.",
-    "zh-CN": "修复摄像机与 NAS 时钟不一致时 ONVIF 告警和快照的时间定位。"
+    "en": "More reliable event photos and notifications, safer recording and recovery, and lower overhead in Live and multi-camera exports. Pair with Android 0.9.5 for the new phone behavior.",
+    "ru": "Улучшены снимки событий и доставка оповещений, защита архива и восстановление записи. Снижена нагрузка в «Онлайне» и при экспорте. Для изменений на телефоне нужен Android 0.9.5.",
+    "zh-CN": "改进事件快照与通知投递，加强录像和存档保护，降低实时预览和多路导出负载。请配合 Android 0.9.5 使用新的手机端功能。"
   },
   "changelog_i18n": {
     "en": [
-      "The NAS checks the camera clock before rejecting an ONVIF event as stale.",
-      "A fresh alert falls back to NAS receipt time if the camera offset is unknown. Fast and archive snapshots use the same time and existing video.",
-      "In the web event history, the compact list and photo mode buttons align with the controls below."
+      "Recorder checks actual frame timestamps and retries the same instant in the buffer for up to two seconds. A late photo can still be recovered from the archive.",
+      "Failed push attempts no longer block newer events. Delivery to different phones runs in parallel.",
+      "With Android 0.9.5, ordinary alerts over ten minutes old go into one silent summary. Fire and tampering alerts stay separate.",
+      "Preserve alerts committed out of order. Restart AI episodes after a camera is re-enabled. Prioritize critical web alerts and use active lenses for shared ONVIF subscriptions.",
+      "Resume recording on a healthy alternate volume after a disk error. Recheck retention rules before deletion and let cleanup continue on other volumes even if one is full.",
+      "Show backup progress and check available space before a trial restore. Keep background cleanup on hold until recovery or rollback is confirmed.",
+      "Revoke push delivery with account access. After database recovery start a new unread counter series and rebind phones after sign-in.",
+      "Refresh Live after a camera connection changes. Release hidden streams unless needed for audio or PTZ. Resume after a failed sign-out only if the session is confirmed.",
+      "Timeline reports incomplete or unavailable markers. Downloads across cameras keep one timestamp. Offline fullscreen playback no longer waits for hidden videos.",
+      "Batch compatible whole video-only segments while verifying output timing. Reduce database use during downloads and stop polling finished exports and hidden storage pages.",
+      "Preserve settings changed elsewhere and detect conflicts. Follow a slow NAS update check without starting it again. No manual database migration is required."
     ],
     "ru": [
-      "NAS учитывает поправку часов камеры до решения, считать ли событие ONVIF устаревшим.",
-      "При неизвестной поправке берётся время приёма свежей тревоги. Буфер и архив ищут снимок по одной метке в полученном видео.",
-      "В веб-истории событий переключатель списка и фото выровнен по кнопкам управления."
+      "Recorder проверяет метки реальных кадров и до двух секунд повторяет поиск того же момента в буфере. Если фото не готово, его можно получить позже из архива.",
+      "Неудачная попытка отправки пуша больше не блокирует следующие события. Разные телефоны получают оповещения параллельно.",
+      "С Android 0.9.5 обычные события старше десяти минут попадают в тихую сводку. Пожар и вмешательство остаются отдельными тревогами.",
+      "Исправлены пропуски одновременных тревог и нового эпизода AI при включении камеры. В вебе приоритет у критических тревог. Подписка ONVIF берёт данные активного объектива.",
+      "После ошибки диска запись возобновляется на доступном резервном томе, если разрешено переключение. Очистка сверяет правила и не блокирует другие диски.",
+      "Виден ход создания и проверки копии. До пробного восстановления оценивается место. Фоновая очистка ждёт подтверждения восстановления или отката.",
+      "При отзыве доступа отключается доставка на старые телефоны. После восстановления базы обновляется счётчик, а телефоны привязываются заново при входе.",
+      "При смене подключения «Онлайн» обновляет поток. Скрытые видео отключаются с учётом звука и PTZ. После сбоя выхода просмотр возобновляется только при подтверждённом сеансе.",
+      "Хронология сообщает о неполных метках и сбоях загрузки. Оригиналы скачиваются на один момент времени. В автономном HTML скрытые камеры не тормозят открытое видео.",
+      "Совместимые целые фрагменты без звука объединяются группами с проверкой видео. Снижена нагрузка при скачивании. Готовые клипы и скрытое «Хранилище» не опрашиваются.",
+      "При сохранении настроек проверяются конфликты с другими устройствами. Долгий поиск обновлений можно продолжить без повторного запуска. Ручная миграция БД не нужна."
     ],
     "zh-CN": [
-      "NAS 先校准摄像机时钟偏差，再判断 ONVIF 事件是否为实时事件，避免仅因时钟不一致而丢弃新告警。",
-      "无法确认偏差时，新告警采用 NAS 接收时间。快速快照和存档回查使用同一事件时间，并重用已接收的视频。",
-      "网页事件历史的列表和照片模式按钮与下方控件对齐。"
+      "录像服务检查实际帧时间戳，在首次通知的两秒预算内从已有视频重试同一时刻。找不到合适帧时仍可先发送提醒，再从存档补充快照。",
+      "单条推送失败不再阻塞后续事件，多台手机可并行接收。",
+      "配合 Android 0.9.5，超过十分钟的普通事件归入静默摘要，火警和防拆警报除外。",
+      "按提交顺序投递并发事件，重新启用摄像机后开启新 AI 事件。网页优先显示关键警报，共享 ONVIF 订阅使用启用镜头的凭据。",
+      "允许故障转移时，磁盘出错后在可用备用卷上恢复录像。删除前重新检查保留规则；单个磁盘空间不足不再阻塞其他卷的清理。",
+      "网页显示备份与验证进度。试恢复前评估可用空间，后台清理等待数据库恢复或回滚确认。",
+      "撤销账户访问权限时同时撤销旧通知通道。恢复数据库后重新编号未读计数，手机登录后重新绑定。",
+      "摄像机连接更改后刷新视频和快照来源。短暂延迟后释放隐藏的预览流，保留音频和云台控制所需的连接。注销失败后仅在确认会话有效时恢复播放。",
+      "时间线区分事件标记加载失败和列表截断。多路原始录像下载固定同一时刻。离线时间线全屏查看单个镜头时不再等待隐藏视频。",
+      "批量合并兼容的完整无音频片段并验证输出时间。下载期间释放数据库连接，停止轮询已完成的导出和隐藏的存储页面。",
+      "保留其他设备已修改的设置并识别编辑冲突。网页和 Android 可跟踪耗时的更新检查而不重复启动。无需手动迁移数据库。"
     ]
+  },
+  "title_i18n": {
+    "en": "FrameBastion — KM VMS 1.1.0",
+    "ru": "FrameBastion — KM VMS 1.1.0",
+    "zh-CN": "FrameBastion — KM VMS 1.1.0"
   }
 }

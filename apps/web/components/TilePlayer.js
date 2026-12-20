@@ -57,6 +57,7 @@ function sleep(ms) {
 export default function TilePlayer({
   cameraId,
   stream,
+  standby = false,
   audioEnabled = false,
   audioRequestId = 0,
   onAudioStatusChange,
@@ -88,6 +89,14 @@ export default function TilePlayer({
   const previousPtzIntent = useRef(lowLatency);
   const nasModeRef = useRef("stable");
   const [ptzTransportRevision, setPtzTransportRevision] = useState(0);
+  const [idle, setIdle] = useState(false);
+  const suspended = standby && idle;
+  useEffect(() => {
+    if (!standby) { setIdle(false); return; }
+    // Let brief fullscreen switches reuse the already open stream.
+    const timer = setTimeout(() => setIdle(true), 2500);
+    return () => clearTimeout(timer);
+  }, [standby]);
   ptzIntentRef.current = lowLatency;
   const [transport, setTransport] = useState("hls");
   const retryTimerRef = useRef(null);
@@ -310,6 +319,7 @@ export default function TilePlayer({
   }, [lowLatency]);
 
   useEffect(() => {
+    if (suspended) return;
     let cancelled = false;
     let recoveryAttempt = 0;
     let recoveryScheduled = false;
@@ -801,13 +811,22 @@ export default function TilePlayer({
       clearDimensionProbe();
       return closeViewer();
     }
-    const beforeLogout = (event) => event.detail.waitUntil(dispose());
+    let interrupted = null;
+    const resumeConfirmed = () => {
+      if (cancelled && interrupted?.()) setPtzTransportRevision(value => value + 1);
+    };
+    window.addEventListener("km-vms-live-session-confirmed", resumeConfirmed);
+    const beforeLogout = (event) => {
+      interrupted = captureAuthSession();
+      event.detail.waitUntil(dispose());
+    };
     window.addEventListener("km-vms-before-logout", beforeLogout);
     return () => {
+      window.removeEventListener("km-vms-live-session-confirmed", resumeConfirmed);
       window.removeEventListener("km-vms-before-logout", beforeLogout);
       dispose();
     };
-  }, [cameraId, stream, ptzTransportRevision]);
+  }, [cameraId, stream, ptzTransportRevision, suspended]);
 
   useEffect(() => {
     audioStatusChangeRef.current = onAudioStatusChange;

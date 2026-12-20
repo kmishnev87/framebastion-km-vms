@@ -56,7 +56,8 @@ import java.time.format.DateTimeFormatter
         LazyColumn(Modifier.fillMaxSize().testTag("backup-content"),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
             item{Text(stringResource(R.string.backup_scope),style=MaterialTheme.typography.bodySmall,color=Muted)}
             if(state.operationState!=null)item{Panel{
-                Text(stringResource(when(state.operationState){"completed"->R.string.operation_completed;"running"->R.string.operation_running;"unknown"->R.string.operation_unknown;else->R.string.operation_failed}),color=if(state.operationState in setOf("failed","blocked","interrupted"))MaterialTheme.colorScheme.error else Muted)
+                Text(state.trialSpaceMiB?.let { stringResource(R.string.backup_space_needed,it.first,it.second) }
+                    ?: stringResource(when(state.operationState){"completed"->R.string.operation_completed;"running"->R.string.operation_running;"unknown"->R.string.operation_unknown;else->R.string.operation_failed}),color=if(state.operationState in setOf("failed","blocked","interrupted"))MaterialTheme.colorScheme.error else Muted)
                 if(state.pending!=null&&!state.polling)Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
                     OutlinedButton(onClick=controller::check,modifier=Modifier.weight(1f)){Text(stringResource(R.string.check_status))}
                     OutlinedButton(onClick=controller::retry,modifier=Modifier.weight(1f)){Text(stringResource(R.string.retry))}

@@ -2,35 +2,47 @@
   "format": 1,
   "published": true,
   "package_name": "ru.kmvms.mobile",
-  "version_name": "0.9.4",
-  "version_code": 904,
-  "release_tag": "android-v0.9.4",
-  "size_bytes": 8239349,
-  "sha256": "a01169e99b57d87aececd5b4a1416139002d12faeab9295e69a342e43363a46b",
+  "version_name": "0.9.5",
+  "version_code": 905,
+  "release_tag": "android-v0.9.5",
+  "size_bytes": 8258269,
+  "sha256": "9f94eb8aab032127e47172837ec9c74472c8fc02025da1c7b087b9ccf1512ac5",
   "certificate_sha256": "2d3a85fdd3b2573be0eceb33aebb05b9cac8cd1f4fb07bc72416899feca1fbff",
   "min_android_sdk": 26,
-  "summary": "Show only personal alert settings in the notification widget.",
+  "summary": "More reliable notification photos, missed-alert summaries and archive playback.",
   "changelog": [
-    "Removed the camera event-reception message from the notification widget. Personal alert hours are shown for both camera and NAS AI events when a schedule is configured.",
-    "Recording, event reception, and notification delivery are unchanged."
+    "An alert appears immediately. Its photo can be added silently to the same card over LAN or VPN even when Android cannot confirm internet access.",
+    "With NAS 1.1.0, ordinary alerts up to 10 minutes old remain individual. Older alerts go into one silent summary that opens the correct server's history. Fire and tampering alerts remain separate.",
+    "Retry unconfirmed widget registrations after network interruptions. Refresh notification delivery after signing in again. Removing a second NAS also attempts to close its session and reports if only local removal was confirmed.",
+    "Timeline seeks to the first playable millisecond. During playback it rechecks unavailable camera tracks without repeatedly fetching the entire archive map.",
+    "Follow long NAS update checks through a temporary connection loss. Do not repeat a backup validation already performed by the server; report space needed for the check. Detect conflicting settings edits with NAS 1.1.0."
   ],
   "summary_i18n": {
-    "en": "Show only personal alert settings in the notification widget.",
-    "ru": "В виджете «Оповещения» остались только личные настройки.",
-    "zh-CN": "通知小组件仅显示个人通知设置。"
+    "en": "More reliable notification photos, missed-alert summaries and archive playback.",
+    "ru": "Надёжнее загружаются фото в уведомлениях. Добавлена тихая сводка пропущенных событий и исправлены переходы по архиву.",
+    "zh-CN": "改进通知快照加载和录像回放，新增过期提醒的静默摘要。"
   },
   "changelog_i18n": {
     "en": [
-      "Removed the camera event-reception message from the notification widget. Personal alert hours are shown for both camera and NAS AI events when a schedule is configured.",
-      "Recording, event reception, and notification delivery are unchanged."
+      "An alert appears immediately. Its photo can be added silently to the same card over LAN or VPN even when Android cannot confirm internet access.",
+      "With NAS 1.1.0, ordinary alerts up to 10 minutes old remain individual. Older alerts go into one silent summary that opens the correct server's history. Fire and tampering alerts remain separate.",
+      "Retry unconfirmed widget registrations after network interruptions. Refresh notification delivery after signing in again. Removing a second NAS also attempts to close its session and reports if only local removal was confirmed.",
+      "Timeline seeks to the first playable millisecond. During playback it rechecks unavailable camera tracks without repeatedly fetching the entire archive map.",
+      "Follow long NAS update checks through a temporary connection loss. Do not repeat a backup validation already performed by the server; report space needed for the check. Detect conflicting settings edits with NAS 1.1.0."
     ],
     "ru": [
-      "Из виджета убрана строка «Приём событий выключен». Настроенное расписание видно и для событий камеры, и для AI.",
-      "Запись, приём событий и доставка оповещений не менялись."
+      "Оповещение появляется сразу. Фото может добавиться без повторного звука в ту же карточку через локальную сеть или VPN, даже если Android не подтвердил доступ в интернет.",
+      "С NAS 1.1.0 обычные события возрастом до 10 минут включительно приходят отдельно. Более старые попадают в тихую сводку с переходом к истории нужного сервера. Пожар и вмешательство остаются отдельными тревогами.",
+      "Виджет повторяет неподтверждённую регистрацию после обрыва связи. Повторный вход обновляет доставку. При удалении второго NAS приложение пытается завершить его сеанс и предупреждает, если удаление подтверждено только на телефоне.",
+      "Хронология переходит к первой доступной миллисекунде записи. При воспроизведении повторно проверяются недоступные дорожки, без постоянной загрузки всей карты архива.",
+      "Приложение отслеживает долгую проверку обновлений NAS после краткого обрыва связи. Не дублирует уже выполненную проверку копии и показывает необходимое место. С NAS 1.1.0 учитываются одновременные изменения настроек."
     ],
     "zh-CN": [
-      "移除了通知小组件中的摄像机事件接收状态。设置了个人通知时段时，摄像机事件和 NAS AI 事件均会显示该时段。",
-      "录像、事件接收和通知推送的行为保持不变。"
+      "先显示提醒。即使 Android 未确认互联网连接，也可通过局域网或 VPN 静默补充同一张通知卡片的照片。",
+      "与 NAS 1.1.0 配合时，10 分钟内的普通事件单独提醒。更早的事件归入静默摘要，可打开对应服务器的历史。火警和防拆警报仍单独提醒。",
+      "网络中断后重试未确认的小组件注册。重新登录后恢复通知投递。移除其他 NAS 时尝试注销会话，如果仅完成本地移除则提示用户。",
+      "时间线定位到可播放的首个毫秒。回放期间重新检查不可用的通道，无需反复加载整个录像索引。",
+      "短暂断线后继续跟踪 NAS 更新检查。不再重复服务器已完成的备份验证，并显示所需空间。配合 NAS 1.1.0 可识别并发设置冲突。"
     ]
   }
 }

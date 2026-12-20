@@ -33,9 +33,10 @@ class WidgetUnreadSync(context: Context, parameters: WorkerParameters) : Corouti
             val api = alertWidgetClient(applicationContext, AlertWidgetBinding(id, profile.username))
             if (!wanted) {
                 val old = store.binding(id) ?: return Result.success()
-                if (!old.badgeEnabled) return Result.success()
-                val next = store.counter(id, false, old.vapid) ?: return Result.success()
-                if (!next.transportActive) UnifiedPush.unregister(applicationContext, next.instance)
+                if (!old.badgeEnabled && !old.uploadPending) return Result.success()
+                val next = store.counter(id, false, old.vapid, expectedRevision = initialRevision) ?: return Result.success()
+                if (old.badgeEnabled && !next.transportActive) UnifiedPush.unregister(applicationContext, next.instance)
+                if (next.transportActive && next.subscription == null) return Result.success()
                 PushUploadWorker.upload(api, next)
                 store.uploaded(id, next.revision)
                 return Result.success()
@@ -53,7 +54,7 @@ class WidgetUnreadSync(context: Context, parameters: WorkerParameters) : Corouti
             unread.install(profile, WidgetUnread.parse(config.getJSONObject("unread_badge")), requestEpoch)
             val next = store.counter(id, true, vapid, expectedRevision = initialRevision) ?: return Result.success()
             if (next.subscription == null) UnifiedPush.register(applicationContext, next.instance, vapid = vapid)
-            else if (old?.revision != next.revision) {
+            else if (next.uploadPending) {
                 PushUploadWorker.upload(api, next)
                 store.uploaded(id, next.revision)
             }
@@ -84,7 +85,11 @@ class WidgetUnreadSync(context: Context, parameters: WorkerParameters) : Corouti
                 if (replace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP, request)
         }
         fun opened(context: Context) {
-            ProfileVault(context).profiles().filter { hasCountWidgets(context, it.id) || PushStore(context).binding(it.id)?.badgeEnabled == true }
+            ProfileVault(context).profiles().filter { profile ->
+                hasCountWidgets(context, profile.id) || PushStore(context).binding(profile.id)?.let {
+                    it.badgeEnabled || (it.uploadPending && !it.transportActive)
+                } == true
+            }
                 .forEach { enqueue(context, it.id) }
             AlertWidgetProvider.refresh(context)
         }

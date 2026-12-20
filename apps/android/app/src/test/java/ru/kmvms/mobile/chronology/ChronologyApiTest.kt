@@ -15,6 +15,23 @@ import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.RecordedRequest
 
 class ChronologyApiTest {
+    @Test fun onlyRecentCompleteHistoricalGapsSuppressProbes() {
+        val coverage = TimelineRanges(ZoneId.of("UTC"), mapOf(1L to emptyList(), 2L to emptyList()), setOf(1L), 100, 900)
+        assertTrue(coverage.confirmedGap(1, 150, 500))
+        assertFalse(coverage.confirmedGap(2, 150, 500))
+        assertFalse(coverage.confirmedGap(1, 150, 60_000))
+        assertFalse(coverage.confirmedGap(1, 900, 0))
+    }
+
+    @Test fun exactBoundariesAndFractionalStartsArePlayable() {
+        val exact = Instant.parse("2026-12-13T12:00:00.750Z")
+        assertEquals(exact.toEpochMilli(), exact.timelineMillis())
+        val first = exact.plusNanos(200_000).timelineMillis()
+        assertEquals(exact.toEpochMilli()+1, first)
+        assertTrue(TimelineRange(first, first+1000).contains(first))
+        assertFalse(TimelineRange(first-1000, first).contains(first))
+    }
+
     private fun client(server: MockWebServer) = ChronologyApi(NasApi(ServerAddress.parse(server.url("/").toString())).apply { useSession("fixture") })
 
     @Test fun coldPlaybackAndRangesSendUtcWithoutTimezoneBootstrap() = runBlocking {

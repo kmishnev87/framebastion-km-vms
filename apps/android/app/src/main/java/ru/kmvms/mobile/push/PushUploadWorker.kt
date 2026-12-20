@@ -47,6 +47,7 @@ class PushUploadWorker(context: Context, parameters: WorkerParameters) : Corouti
                 body.put("badge_enabled", binding.badgeEnabled)
             }
             if (binding.enabled && config.optBoolean("preview_updates_v1")) body.put("preview_updates", true)
+            if (binding.enabled && config.optBoolean("missed_summary_v1")) body.put("missed_summary", true)
             api.json("api/mobile/push/devices/${binding.instance}", "PUT", body)
         }
         fun enqueue(context: Context, profileId: String) {

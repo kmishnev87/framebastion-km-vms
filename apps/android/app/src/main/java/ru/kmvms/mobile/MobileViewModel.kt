@@ -18,6 +18,15 @@ import ru.kmvms.mobile.ptz.PtzCapabilities
 import ru.kmvms.mobile.push.PushLifecycle
 import ru.kmvms.mobile.push.PushUploadWorker
 
+internal suspend fun revokeRemovedProfile(disable: suspend () -> Unit, logout: suspend () -> Unit): Boolean {
+    var confirmed = true
+    for (step in listOf(disable, logout)) {
+        try { step() } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { confirmed = false }
+    }
+    return confirmed
+}
+
 data class MobileState(
     val profiles: List<ServerProfile> = emptyList(),
     val active: ServerProfile? = null,
@@ -71,6 +80,7 @@ class MobileViewModel(application: Application) : AndroidViewModel(application) 
                 attachRenewal(client, profile)
                 clients[profile.id] = client
                 mutable.value = MobileState(profiles = vault.profiles(), active = profile, user = user)
+                lastPushCheck = null
                 reloadCameras()
                 checkPushRegistration()
             } catch (cancelled: CancellationException) { throw cancelled }
@@ -165,7 +175,11 @@ class MobileViewModel(application: Application) : AndroidViewModel(application) 
     }
     fun removeProfile(profile: ServerProfile) {
         val active = mutable.value.active?.id == profile.id
-        val client = clients.remove(profile.id)
+        val client = clients.remove(profile.id) ?: try {
+            vault.signIn(profile.id)?.access?.let { token ->
+                NasApi(ServerAddress.parse(profile.address), profile.id).apply { useSession(token) }
+            }
+        } catch (_: Exception) { null }
         val disabledPush = PushLifecycle.signOut(getApplication(), profile.id)
         client?.disableSessionRenewal()
         vault.remove(profile.id)
@@ -178,8 +192,11 @@ class MobileViewModel(application: Application) : AndroidViewModel(application) 
             profiles.firstOrNull()?.let { select(it) }
         } else mutable.update { it.copy(profiles = vault.profiles()) }
         viewModelScope.launch {
-            try { if (client != null && disabledPush != null) PushUploadWorker.upload(client, disabledPush) } catch (_: NasException) { }
-            try { client?.logout() } catch (_: NasException) { }
+            val confirmed = client != null && revokeRemovedProfile(
+                { if (disabledPush != null) PushUploadWorker.upload(client, disabledPush) },
+                { client.logout() }
+            )
+            if (!confirmed) mutable.update { it.copy(problem = ApiProblem.REMOVAL_LOCAL_ONLY) }
         }
     }
     private fun attachRenewal(client: NasApi, profile: ServerProfile) {

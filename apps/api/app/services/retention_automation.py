@@ -27,6 +27,7 @@ from app.services.recording_retention import (
     validate_segment_for_deletion,
 )
 from app.services.recording_storage import (
+    mount_map_scope,
     archive_root_physical_volume_id,
     archive_root_runtime_access_state,
     archive_root_runtime_path,
@@ -448,6 +449,7 @@ def measure_camera_retention(db: Session, snapshot: dict) -> dict:
     }
 
 
+@mount_map_scope()
 def select_camera_retention_candidates(
     db: Session,
     snapshot: dict,
@@ -504,6 +506,7 @@ def select_camera_retention_candidates(
         selected_bytes += int(actual_size or authoritative_size)
         quota_remaining = max(0, quota_remaining - authoritative_size)
         expected_identities[int(row.id)] = {
+            "retention_policy": snapshot,
             "segment_id": int(row.id),
             "camera_id": int(row.camera_id),
             "archive_root_id": str(row.archive_root_id or ""),
@@ -821,6 +824,13 @@ def run_camera_retention_operation(
             totals["failed_count"] += int(execution.get("failed_count") or 0)
             totals["bytes_freed"] += int(execution.get("bytes_freed") or 0)
             totals["reason_counts"].update(execution.get("reason_counts") or {})
+            if execution.get("superseded_policy"):
+                result = _camera_terminal_result(snapshot, totals, measurement, status="superseded_policy_changed")
+                finish_operation(db, handle, status="partial" if totals["deleted_count"] else "completed",
+                                 result=result, progress=_operation_progress(snapshot, totals, measurement),
+                                 reason_code="retention_policy_changed_after_claim")
+                advance_retention_signal(db, camera_id=int(snapshot["camera_id"]))
+                return result
             measurement = measure_camera_retention(db, snapshot)
             current_measurement = measurement
             heartbeat_operation(db, handle, progress=_operation_progress(snapshot, totals, measurement))
@@ -912,7 +922,7 @@ def run_retention_signal_generation(
     bytes_freed = 0
     processed = 0
     preempted = False
-    for camera_id in camera_ids:
+    for index, camera_id in enumerate(camera_ids):
         camera = db.get(Camera, camera_id)
         if camera is None:
             status_counts["camera_missing"] += 1
@@ -939,10 +949,13 @@ def run_retention_signal_generation(
         deleted_count += int(result.get("deleted_count") or 0)
         bytes_freed += int(result.get("bytes_freed") or 0)
         if result.get("retryable"):
-            advance_retention_signal(db, camera_id=scoped_camera_id)
+            advance_retention_signal(db, camera_id=camera_id)
         if pressure_preemption_requested():
             preempted = True
-            advance_retention_signal(db, camera_id=scoped_camera_id)
+            # Resume on the durable per-camera queue, not at camera 1. An
+            # interrupted page already signals its own camera before returning.
+            for remaining in camera_ids[index + 1:]:
+                advance_retention_signal(db, camera_id=remaining, commit=False)
             break
     signal = acknowledge_work_signal(db, handle)
     return {
@@ -1137,6 +1150,7 @@ def low_disk_policy_status(db: Session, groups: list[dict] | None = None) -> dic
             if acknowledgement["configured_enabled"] and acknowledgement["acknowledgement_required"]
             else "OFF"
         ),
+        "archive_failover_enabled": bool(getattr(system, "archive_failover_enabled", False)),
         "auto_free_space_cleanup_enabled": acknowledgement["configured_enabled"],
         "auto_free_space_cleanup_effective": acknowledgement["effective_enabled"],
         "acknowledgement_required": acknowledgement["acknowledgement_required"],
@@ -1579,6 +1593,7 @@ def _claim_auto_free_operation(db: Session, group: dict) -> dict:
     return claimed
 
 
+@mount_map_scope()
 def _select_group_candidates(
     db: Session,
     root_ids: list[str],

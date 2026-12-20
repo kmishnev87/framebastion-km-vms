@@ -247,3 +247,33 @@ def test_existing_preroll_exports_the_trigger_frame_using_the_shipping_pyav():
                               "-frames:v", "1", "-f", "rawvideo", "pipe:1"],
                              input=image, capture_output=True, check=True, timeout=5).stdout
         assert len(rgb) == 3 and rgb[1] > 170 and rgb[0] < 50 and rgb[2] < 50
+
+
+def test_last_packet_duration_does_not_invent_a_future_frame():
+    # The Panorama failure: 960 ms PTS + 40 ms nominal duration, target 998.4 ms.
+    av = pytest.importorskip("av")
+    epoch = 1_800_000_000.
+    feed = Feed(PacketBudget(), 7, None, "tcp", "main", 30)
+    raw = subprocess.check_output(["ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi",
+        "-i", "color=lime:s=128x72:r=25:d=2", "-c:v", "libx264", "-threads", "1",
+        "-g", "25", "-bf", "0", "-f", "matroska", "pipe:1"], timeout=8)
+    with av.open(BytesIO(raw), format="matroska") as demuxer:
+        stream = demuxer.streams.video[0]
+        feed.streams = {stream.index: stream}
+        goal = epoch + .9984
+        for seq, packet in enumerate(demuxer.demux(stream), 1):
+            if packet.pts is None or not packet.size:
+                continue
+            at = epoch + float(packet.pts * packet.time_base)
+            feed.pool.append(feed, Sample(seq, packet, at, .04, True, packet.is_keyframe, at))
+            if seq == 25:
+                trace = {}
+                assert feed.still_window(goal, trace=trace) is None
+                assert trace["last_ms"] == -38
+            if seq == 26:
+                window = feed.still_window(goal)
+                assert window is not None
+                rgb = _pixel(frames._from_recorder(window, frames.utc_now() + timedelta(seconds=2)))
+                assert rgb[1] > 170
+                return
+    pytest.fail("fixture must include the next keyframe")

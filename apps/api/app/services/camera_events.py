@@ -313,7 +313,7 @@ def serialize(row, read=False, ctx=None):
     result = {"id": row.id, "camera_id": int(row.target_id) if row.target_type == "camera" and str(row.target_id).isdigit() else None,
             "camera_name": row.target_name, "kind": kind if kind in KINDS else "other",
             "occurred_at": data.get("occurred_at") or format_storage_utc_iso(row.created_at),
-            "received_at": row.created_at.replace(tzinfo=timezone.utc).isoformat(),
+            "received_at": data.get("receipt_time") or row.created_at.replace(tzinfo=timezone.utc).isoformat(),
             "ended_at": ended_at, "active": active, "clock_uncertain": bool(data.get("clock_uncertain")),
             # This is an observation, not a promise that an old alarm is live now.
             "state_observed_at": data.get("last_seen_at") or format_storage_utc_iso(row.created_at),
@@ -470,17 +470,40 @@ def initialize_attention(db, *, reconcile=False):
     return bool(created)
 
 
+def reset_restored_badge_epoch(db):
+    """Only invoked after importing a DB, never for a normal API restart."""
+    state = db.query(AuditEvent).filter_by(id=ATTENTION_STATE_ID).with_for_update().first()
+    if state is not None:
+        state.event_metadata = {**(state.event_metadata or {}), "epoch": str(uuid.uuid4()),
+                                "revision": 1, "generation": str(uuid.uuid4())}
+
+
 def _lock_attention(db):
     return db.query(AuditEvent).filter_by(id=ATTENTION_STATE_ID).populate_existing().with_for_update().one()
 
 
-def touch_attention(db, *, unread_delta=None, history_delta=None):
+def touch_attention(db, *, unread_delta=None, history_delta=None, publishing=None, clock_at=None):
     """Commit count and version with the history change, never after it."""
     from app.services.mobile_push import signal_change
     db.flush()
     baseline_includes_change = initialize_attention(db)
     state = _lock_attention(db)
     meta = state.event_metadata
+    if publishing is not None:
+        # This row lock lasts through commit. Both web and push cursors use
+        # the indexed created_at, never the detector's out-of-order clock.
+        last = meta.get("published_through")
+        previous = (datetime.fromisoformat(last) if last else
+                    event_query(db).with_entities(AuditEvent.created_at)
+                    .filter(AuditEvent.id != publishing.id).order_by(AuditEvent.created_at.desc()).limit(1).scalar())
+        received = publishing.created_at
+        stamp = max(clock_at or now_utc(), received)
+        if previous is not None and stamp <= previous:
+            stamp = previous + timedelta(microseconds=1)
+        publishing.event_metadata = {**publishing.event_metadata,
+                                     "receipt_time": received.replace(tzinfo=timezone.utc).isoformat()}
+        publishing.created_at = stamp
+        meta = {**meta, "published_through": stamp.isoformat(timespec="microseconds")}
     count = _stored_unread(meta)
     if count is not None and unread_delta is not None and not baseline_includes_change:
         count += unread_delta
@@ -496,6 +519,8 @@ def touch_attention(db, *, unread_delta=None, history_delta=None):
     if total is None or total < 0:
         total = db.execute(select(_history_count_sql(db))).scalar_one()
     generation = str(uuid.uuid4())
+    if history_delta:
+        meta = {**meta, "markers_version": generation}
     state.event_metadata = {**meta, "revision": meta["revision"] + 1, "generation": generation,
                             "unread_count": count, "unread_generation": generation,
                             "history_count": total, "history_generation": generation}
@@ -752,7 +777,7 @@ def record_signal(db, group, camera, signal, *, diagnostics=None):
     db.add(row)
     db.flush()
     auto_read_new_event(db, row, received)
-    touch_attention(db, unread_delta=int((row.event_metadata or {}).get("ai_notify") is not False), history_delta=1)
+    touch_attention(db, unread_delta=int((row.event_metadata or {}).get("ai_notify") is not False), history_delta=1, publishing=row)
     from app.services.mobile_push import wake_local
     db.commit()
     if frame_jobs:
@@ -798,6 +823,7 @@ def updates_summary(db, user_id, result):
     state, count = shared_unread_snapshot(db)
     result["unread_count"] = count
     result["attention_version"] = state["generation"] if state else None
+    result["markers_version"] = (state or {}).get("markers_version", "initial")
     return result
 
 

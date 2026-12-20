@@ -82,7 +82,7 @@ export default function ChronologyTimeline({
   const endMs = centerMs + spanMs / 2;
   const { base, paddedEnd, center, padding, shiftPct } = timelineRenderWindow(centerMs, spanMs);
   const cameraKeyList = selectedCameraIds.map(String).join(",");
-  const { events: cameraEvents } = useTimelineCameraEvents(fullscreen ? NO_EVENT_CAMERAS : selectedCameraIds, centerMs, zoom.hours);
+  const { events: cameraEvents, truncated, failed: markersFailed, retry: retryMarkers } = useTimelineCameraEvents(fullscreen ? NO_EVENT_CAMERAS : selectedCameraIds, centerMs, zoom.hours);
   const eventMarkers = useMemo(() => cameraEvents.map(event => ({ ...event, ms: chronologyInstant(event.timestamp_utc).getTime() }))
     .filter(event => Number.isFinite(event.ms)).sort((a, b) => a.ms - b.ms), [cameraEvents]);
   const eventLanes = useMemo(() => {
@@ -193,6 +193,10 @@ export default function ChronologyTimeline({
     return first < last;
   }));
   const showNoRangeState = hasSelectedCameras && !rangesLoading && !rangesError && visibleCameras.size === 0;
+  const markerCopy = locale === "en" ? ["Events unavailable · Retry", "Latest 5000 events · Narrow interval"]
+    : locale?.startsWith("zh") ? ["事件不可用 · 重试", "仅最近 5000 个事件 · 请缩短时段"]
+    : ["Метки не загружены · Повторить", "Последние 5000 событий · Сократите интервал"];
+  const markerStatus = markersFailed ? markerCopy[0] : truncated ? markerCopy[1] : "";
   const archiveStatus = rangesError ? "Диапазоны архива сейчас недоступны"
     : showNoRangeState ? "Нет архивных диапазонов в выбранном окне" : "";
   const rangeLayers = useMemo(() => new Map(cameraKeyList.split(",").filter(Boolean).map(cameraKey => [
@@ -351,7 +355,10 @@ export default function ChronologyTimeline({
         <div className={`chronologyTimelineHeader${toolbar ? " hasToolbar" : ""}`}>
           {toolbar}
           <div className="chronologyTimelineContext">
-            {!fullscreen && archiveStatus && <div className={`chronologyTimelineHeaderStatus${rangesError ? " error" : ""}`} role="status" title={archiveStatus} aria-label={archiveStatus}>
+            {!fullscreen && markerStatus && <button type="button" className="chronologyTimelineHeaderStatus markerNotice error"
+              title={[markerStatus, archiveStatus].filter(Boolean).join(" · ")}
+              aria-label={markerStatus} onClick={markersFailed ? retryMarkers : onZoomIn}>{markerStatus}</button>}
+            {!fullscreen && !markerStatus && archiveStatus && <div className={`chronologyTimelineHeaderStatus${rangesError ? " error" : ""}`} role="status" title={archiveStatus} aria-label={archiveStatus}>
               <span className="chronologyTimelineHeaderStatusFull">{archiveStatus}</span>
               <span className="chronologyTimelineHeaderStatusShort" aria-hidden="true">{rangesError ? "Архив недоступен" : "Нет записей"}</span>
             </div>}

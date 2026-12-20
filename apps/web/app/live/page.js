@@ -266,6 +266,13 @@ export default function LivePage() {
   const [isSystemFullscreen, setIsSystemFullscreen] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [fullscreenTileId, setFullscreenTileId] = useState(null);
+  const [backgrounded, setBackgrounded] = useState(false);
+  useEffect(() => {
+    const changed = () => setBackgrounded(document.hidden);
+    changed();
+    document.addEventListener("visibilitychange", changed);
+    return () => document.removeEventListener("visibilitychange", changed);
+  }, []);
   const rememberColumnScroll = useWorkspaceColumnScroll(workspaceRef, columnGrid, fullscreenTileId);
   const sidebarHidden = isSystemFullscreen && isSidebarCollapsed;
   const ptzInSidebar = !fullscreenTileId && !sidebarHidden;
@@ -1268,6 +1275,7 @@ export default function LivePage() {
                     <TilePlayer
                       cameraId={camera.id}
                       stream={stream}
+                      standby={!audioState.active && !ptzOpen && (backgrounded || Boolean(fullscreenTileId && !tileFullscreen))}
                       fitVideoFrame
                       aiOverlay={showContours ? overlay : null}
                       onAiStatus={state => setAiStatuses(value =>

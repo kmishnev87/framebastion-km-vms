@@ -4,6 +4,7 @@ import json
 import os
 import re
 import shutil
+import tempfile
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -529,6 +530,40 @@ def _admin_postgres_url(current_url: URL) -> URL:
     return current_url.set(database="postgres" if current_url.database != "postgres" else "template1")
 
 
+def _check_trial_capacity(db: Session, manifest: dict) -> None:
+    # In the supported installation both directories are on the application
+    # volume (data/postgres and data/maintenance-control), unlike backup_root.
+    # Do not expose PGDATA to the API container.
+    volume = Path(settings.maintenance_control_root)
+    temporary = Path(tempfile.gettempdir())
+    try:
+        db_size, active = db.execute(text(
+            "SELECT pg_database_size(current_database()), "
+            "(SELECT count(*) FROM pg_database WHERE starts_with(datname, :prefix))"
+        ), {"prefix": TEMPORARY_VALIDATION_DB_PREFIX}).one()
+        estimate = max(int(db_size), int((manifest.get("free_space") or {}).get("estimated_backup_bytes") or 0),
+                       int(manifest.get("file_size") or 0))
+        # Allow for index creation and WAL, and a private uncompressed evidence stream.
+        margin = 64 * 1024**2
+        pg_need = 2 * estimate + margin
+        temp_need = estimate + margin
+        shared = volume.stat().st_dev == temporary.stat().st_dev
+        pg_free = shutil.disk_usage(volume).free
+        temp_free = shutil.disk_usage(temporary).free
+    except (OSError, ValueError, TypeError) as exc:
+        raise RestoreMaintenanceBlocked("validation_space_unavailable", {"status": "blocked",
+            "reason": "Cannot verify validation storage capacity."}) from exc
+    if active:
+        raise RestoreMaintenanceBlocked("validation_target_busy", {"status": "blocked",
+            "reason": "Another temporary validation database is present."})
+    for location, free, need in (("database", pg_free, pg_need + (temp_need if shared else 0)),
+                                 ("temporary", temp_free, temp_need)):
+        if free < need:
+            raise RestoreMaintenanceBlocked("insufficient_free_space", {"status": "blocked",
+                "required_bytes": need, "available_bytes": free,
+                "reason": f"Insufficient {location} space: need {need} bytes; available {free} bytes."})
+
+
 def _create_server_side_disposable_target(current_url: URL) -> dict[str, Any]:
     backend = str(current_url.get_backend_name()).lower()
     if not backend.startswith("postgresql"):
@@ -936,6 +971,8 @@ def apply_restore_maintenance(
         }
 
     if target_kind == TARGET_TEMPORARY_VALIDATION_DB and not target_database_url:
+        if db.get_bind().url.get_backend_name() == "postgresql":
+            _check_trial_capacity(db, manifest)
         disposable_target = _create_server_side_disposable_target(db.get_bind().url)
         if on_disposable_target_created is not None:
             try:
@@ -1179,6 +1216,14 @@ def validate_backup_receipt(
             )
         except (RestoreMaintenanceBlocked, RestoreValidationBlocked) as exc:
             reason_code = str(getattr(exc, "status", "temporary_restore_failed"))
+            if reason_code in {"insufficient_free_space", "validation_space_unavailable", "validation_target_busy"}:
+                # The trial never started: do not invalidate existing integrity evidence.
+                receipt = update_backup_operation(receipt, state="failed", phase="preflight_failed",
+                    retryable=True, reason_code=reason_code, backup_root=root,
+                    result={"status": "check_failed", "restore_validation_status": "not_performed",
+                            "required_bytes": exc.diagnostics.get("required_bytes"),
+                            "available_bytes": exc.diagnostics.get("available_bytes")})
+                return safe_receipt(receipt)
             failed_at = backup_operation_utc_iso()
             result = _check_public_result(
                 verification=verification,

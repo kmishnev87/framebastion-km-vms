@@ -38,6 +38,24 @@ class NasUpdatesTest {
         close()
         withTimeout(5_000) { awaitClosed() }
     }
+    @Test fun slowCheckPollsOneReceipt() = kotlinx.coroutines.runBlocking {
+        MockWebServer().use { server ->
+            val ids = mutableListOf<String?>()
+            server.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    val id = request.getHeader("X-KMVMS-Check")
+                    ids.add(id)
+                    val value = if (ids.size == 1) JSONObject().put("check_state","checking") else JSONObject(available)
+                    return MockResponse().setBody(value.put("check_id",id).toString())
+                }
+            }
+            assertEquals(candidate,api(server).check(true).candidate)
+            assertEquals(2,ids.size)
+            assertTrue(ids[0]!=null && ids[0]==ids[1])
+            assertEquals("POST",server.takeRequest().method)
+            assertEquals("GET",server.takeRequest().method)
+        }
+    }
     @Test fun onlyTheNasCanAuthorizeAnUpdateCandidate(){
         assertNull(NasUpdateCheck.from(JSONObject(available).put("can_apply_from_ui",false)).candidate)
         assertEquals(candidate,NasUpdateCheck.from(JSONObject(available)).candidate)

@@ -145,7 +145,14 @@ def select_route(primary: Destination, destinations: dict[str, Destination], pre
     return Route(primary.root_id, None, primary.problem or "camera_archive_root_unavailable")
 
 
-def writer_disk_problem(message: str | None) -> str | None:
+def writer_disk_problem(message: str | None, write_errno: int | None = None) -> str | None:
+    import errno
+    if write_errno in (errno.ENOSPC, errno.EDQUOT):
+        return "camera_archive_root_low_disk"
+    if write_errno == errno.EROFS:
+        return "camera_archive_root_read_only"
+    if write_errno in (errno.EIO, errno.EACCES, errno.ESTALE, errno.ENOENT, errno.ENOTDIR):
+        return "camera_archive_root_unavailable"
     detail = (message or "").lower()
     if "no space left on device" in detail:
         return "camera_archive_root_low_disk"

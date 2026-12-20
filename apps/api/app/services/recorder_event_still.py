@@ -19,7 +19,7 @@ class RecorderWindow:
     data: bytes
 
 
-def event_window(previews, camera, occurred, *, after=False, timeout=.45):
+def event_window(previews, camera, occurred, *, after=False, timeout=.45, trace=None):
     base = Path(previews) / ".ai-events" / ".photo"
     path = base / "recorder.sock"
     keys = {}
@@ -46,6 +46,11 @@ def event_window(previews, camera, occurred, *, after=False, timeout=.45):
                 if not header.endswith(b"\n") or len(header) > 256:
                     return None, active
                 metadata = json.loads(header)
+                if trace is not None:
+                    for key in ("first_ms", "last_ms", "tail"):
+                        trace.pop(key, None)
+                        if type(metadata.get(key)) is int:
+                            trace[key] = metadata[key]
                 if "active" in metadata:
                     return None, metadata["active"] is not False
                 fmt, start, end, size = (metadata[k] for k in ("format", "lower", "upper", "size"))

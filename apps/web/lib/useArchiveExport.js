@@ -130,7 +130,7 @@ export default function useArchiveExport() {
           accepted = await apiFetch(packageExport ? "/archive/exports/package" : "/archive/exports", { method: "POST", signal: operation.signal,
             headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...payload, request_id: requestId, ...(!packageExport && { background: true }) }) });
         } catch (error) {
-          if (error?.status >= 400 && error.status < 500) changeClipNotice(requestId, false);
+          if (operation.isCurrent() && error?.status >= 400 && error.status < 500) changeClipNotice(requestId, false);
           throw error;
         }
         if (!operation.isCurrent()) return null;

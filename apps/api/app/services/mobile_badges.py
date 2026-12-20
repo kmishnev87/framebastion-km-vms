@@ -73,7 +73,9 @@ def deliver_one(factory, device_id, owner, *, sender=send_push, defer=None):
                     defer(row.badge_retry_at)
                 return False
             user = db.get(User, row.user_id)
-            if not user or not registration_active(user.is_active, user.role, row.registered_at, now):
+            owner_id, fingerprint = row.user_id, row.configuration_hash
+            if (not user or not registration_active(user.is_active, user.role, row.registered_at, now)
+                    or not store.current(owner_id, fingerprint)):
                 row.enabled, row.badge_enabled, row.subscription_encrypted = False, False, None
                 row.save(); db.commit()
                 return True
@@ -94,6 +96,8 @@ def deliver_one(factory, device_id, owner, *, sender=send_push, defer=None):
             try:
                 if not subscription:
                     raise PushDeliveryError("push_registration_invalid", permanent=True)
+                if not store.current(owner_id, fingerprint):
+                    return True
                 sender(subscription, json.dumps(value, separators=(",", ":")))
             except PushDeliveryError as error:
                 failure = error

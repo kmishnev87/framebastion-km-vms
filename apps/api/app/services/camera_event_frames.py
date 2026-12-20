@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+import hashlib
 import logging
 import math
 import os
@@ -23,7 +24,7 @@ from app.models.recording import RecordingSegment
 from app.services.ai_rule_frame import jpeg_size, run_ffmpeg
 from app.services.archive_timing import indexed_segment_overlap, segment_end_sql
 from app.services.camera_event_clock import utc
-from app.services.camera_event_frame_work import ARCHIVE, FAST_CAPTURE_SECONDS, FRAME_WORK_CATEGORY, archive_frame_id
+from app.services.camera_event_frame_work import ARCHIVE, FAST_CAPTURE_SECONDS, FIRST_PUSH_SECONDS, FRAME_WORK_CATEGORY, archive_frame_id
 from app.services.camera_event_settings import camera_event_reception_selected
 from app.services.recorder_event_still import event_window
 
@@ -39,8 +40,6 @@ _archive_active: str | None = None
 _lock = threading.Lock()
 _segment_name = re.compile(r"[A-Za-z0-9_-]+\.ts\Z")
 _log = logging.getLogger(__name__)
-_diag_guard = threading.Lock()
-_diag_last = {}
 _scale = "scale=w='min(640,iw)':h='min(480,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1"
 
 
@@ -126,7 +125,11 @@ def _from_timed_file(path, offset, expires, *, short_segment=False):
     # A standalone TS chunk has no reliable seek index: decode its short
     # prefix then discard frames before the target. Use indexed input seek
     # for archive files so we don't decode minutes of preceding footage.
-    return _jpeg(source + seek if short_segment else seek + source, expires, read_paths=(path,))
+    # A seek across missing packets can return a frame seconds later.
+    # Reject that scene just like a gap in the in-memory Recorder window.
+    limit = offset + .5 if short_segment else .5
+    return _jpeg(source + seek if short_segment else seek + source, expires, read_paths=(path,),
+                 frame_filter=f"select='lte(t,{limit:.6f})',")
 
 
 def _from_recorder(window, expires):
@@ -149,16 +152,37 @@ def capture(camera, occurred, expires, *, indexed=True, cold=False, received=Non
     existing = False
     trace = {} if trace is None else trace
 
+    # The first-push clock includes queueing and decoding, not just polling.
+    expires = min(expires, received + timedelta(seconds=FIRST_PUSH_SECONDS))
+    if expires <= now:
+        return b""
+    stop = time.monotonic() + (expires - now).total_seconds()
+    previous = None
+
+    def remaining():
+        return min(stop - time.monotonic(), (expires - utc_now()).total_seconds())
+
     def recorder(after=False):
-        nonlocal existing
-        remaining = (expires - utc_now()).total_seconds()
-        if remaining < .25:
+        nonlocal existing, previous
+        budget = remaining()
+        if budget < .25:
             return b""
+        trace["reads"] = trace.get("reads", 0) + 1
         window, active = event_window(settings.storage_previews, camera, occurred, after=after,
-                                      timeout=min(.45, remaining))
+                                      timeout=min(.45, budget), trace=trace)
         existing = existing or active
         if window is None:
             return b""
+        # Matroska may get a new segment UID every time it is muxed. For
+        # packet buffers compare the original sequence; relay bytes are stable.
+        revision = trace.get("tail")
+        if revision is None:
+            revision = hashlib.blake2s(window.data, digest_size=16).digest()
+        key = (revision, window.format, window.lower, window.upper)
+        if key == previous or remaining() < .25:
+            return b""
+        previous = key
+        trace["decodes"] = trace.get("decodes", 0) + 1
         image = _from_recorder(window, expires)
         trace["path"] = "recorder" if image else "recorder_decode"
         return image
@@ -166,21 +190,22 @@ def capture(camera, occurred, expires, *, indexed=True, cold=False, received=Non
     if indexed:
         if image := recorder():
             return image
+        from app.services.live_engine import manager
         for role in ("main", "sub", "sub2"):
+            if not manager.owns_hls(camera, role):
+                continue
             playlist = Path(settings.storage_previews) / "live" / str(camera.id) / role / "index.m3u8"
             part = hls_segment(playlist, occurred, forward_gap=0.)
             if part and (image := _from_timed_file(*part, expires, short_segment=True)):
                 trace["path"] = "online"
                 return image
     if indexed and (existing or economic and fresh):
-        # A writer can be receiving the next predictive frame, or opening the
-        # first input for an economical episode. Never race it with new RTSP.
-        remaining = max(0, (expires - utc_now()).total_seconds() - .25)
-        stop = time.monotonic() + (remaining if economic else min(.48, remaining))
-        while time.monotonic() < stop:
+        # Wait for the next presentation stamp of this same scene. A retry
+        # never starts RTSP. Only the cold economical writer may start later.
+        while remaining() > .25:
+            time.sleep(min(.12, max(0., remaining() - .25)))
             if image := recorder(after=economic and fresh):
                 return image
-            time.sleep(min(.16, max(0, stop - time.monotonic())))
     if existing or economic or not cold or not fresh:
         trace.setdefault("path", "recorder_no_matching_frame" if existing else "no_matching_video")
         return b""
@@ -232,18 +257,18 @@ def _finish_archive(db, request):
                    AuditEvent.category == FRAME_WORK_CATEGORY, AuditEvent.event_type == ARCHIVE))
 
 
-def _record_result(request, reason, *, success=False):
-    with _diag_guard:
-        now = time.monotonic()
-        key = success, reason
-        if now - _diag_last.get(key, float("-inf")) < 30:
-            return
-        _diag_last[key] = now
+def _record_result(request, reason, *, success=False, trace=None):
+    # One result per fast job, not one message per probe. Do not mask events
+    # on other cameras that happen to use the same path in the same 30s.
+    trace = trace or {}
+    now = utc_now()
     method = _log.info if success else _log.warning
-    method("event_photo result=%s path=%s camera=%s event=%s source=%s target=%s received=%s elapsed_ms=%d",
+    method("event_photo result=%s path=%s camera=%s event=%s source=%s target=%s received=%s elapsed_ms=%d "
+           "ready_at=%s reads=%d decodes=%d first_ms=%s last_ms=%s",
            "ready" if success else "pending_or_unavailable", reason, request.camera_id, request.event_id,
            "ai" if request.ai else "onvif", request.occurred.isoformat(), request.received.isoformat(),
-           round((utc_now() - request.received).total_seconds() * 1000))
+           round((now - request.received).total_seconds() * 1000), now.isoformat() if success else "-",
+           trace.get("reads", 0), trace.get("decodes", 0), trace.get("first_ms", "-"), trace.get("last_ms", "-"))
 
 
 def _stop_fast_wait(request):
@@ -326,7 +351,7 @@ def _work(request):
                             received=request.received, trace=trace)
         if not image:
             if request.archive_job is None:
-                _record_result(request, trace.get("path", "fast_budget"))
+                _record_result(request, trace.get("path", "fast_budget"), trace=trace)
             return
         with SessionLocal() as db:
             current = db.execute(select(Camera).where(Camera.id == camera_id).with_for_update()).scalar_one_or_none()
@@ -357,12 +382,12 @@ def _work(request):
         events.notify_change()  # Refresh the existing row, not a new alert or unread item.
         from app.services.mobile_push import wake_local
         wake_local()
-        _record_result(request, trace.get("path", "recorder"), success=True)
+        _record_result(request, trace.get("path", "recorder"), success=True, trace=trace)
     except Exception as exc:
         # Evidence is optional; no credential, URL or camera error enters logs
         # or the notification payload from this path.
         _log.debug("Camera event evidence not saved (%s)", type(exc).__name__)
-        _record_result(request, "archive_capture_error" if request.archive_job else "fast_capture_error")
+        _record_result(request, "archive_capture_error" if request.archive_job else "fast_capture_error", trace=trace)
     finally:
         if request.archive_job is None:
             try:

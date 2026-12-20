@@ -4,6 +4,20 @@ from app.services.live_engine.manager import StreamManager
 from app.services.live_engine.viewers import ViewerRegistry, ViewerSession
 
 
+def test_hls_rejects_replaced_source_and_closing_process():
+    from types import SimpleNamespace
+    manager = StreamManager()
+    camera = SimpleNamespace(id=12, rtsp_main_url="new")
+    instance = manager._get_stream_locked(12, "main")
+    instance.proc = SimpleNamespace(poll=lambda: None)
+    instance.camera_source = SimpleNamespace(rtsp_main_url="old")
+    assert not manager.owns_hls(camera, "main")
+    instance.camera_source = SimpleNamespace(rtsp_main_url="new")
+    assert manager.owns_hls(camera, "main")
+    instance.start_cancelled.set()
+    assert not manager.owns_hls(camera, "main")
+
+
 def test_wall_status_checks_only_queried_stream_but_background_is_global(monkeypatch):
     manager = StreamManager()
     inspected = []

@@ -18,6 +18,8 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from urllib3 import HTTPSConnectionPool
 from urllib3.util import Timeout
+from urllib3.exceptions import (TimeoutError as HTTPTimeout, SSLError as HTTPSSLError,
+                                HTTPError as TransportError, NewConnectionError)
 
 from app.core.config import settings
 
@@ -28,8 +30,12 @@ P256_ORDER = 0xFFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551
 
 
 class PushDeliveryError(RuntimeError):
-    def __init__(self, code: str, *, permanent: bool = False):
+    def __init__(self, code: str, *, permanent: bool = False, diagnostic=None):
         self.code, self.permanent = code, permanent
+        self.diagnostic = diagnostic or (code if code in {
+            "push_target_changed", "push_payload_too_large", "push_registration_invalid",
+            "push_endpoint_invalid", "push_delivery_unavailable", "push_registration_expired",
+            "push_service_rejected", "push_endpoint_unavailable"} else "push_delivery_unavailable")
         super().__init__(code)
 
 
@@ -129,6 +135,14 @@ class _PinnedSession:
             result.reason, result._content = "", b""
             response.close()
             return result
+        except (HTTPTimeout, TimeoutError) as exc:
+            # NewConnectionError inherits ConnectTimeoutError, but usually means a refused connection.
+            raise PushDeliveryError("push_delivery_unavailable", diagnostic=(
+                "network" if isinstance(exc, NewConnectionError) else "timeout")) from None
+        except (HTTPSSLError, ssl.SSLError):
+            raise PushDeliveryError("push_delivery_unavailable", diagnostic="tls") from None
+        except (TransportError, OSError):
+            raise PushDeliveryError("push_delivery_unavailable", diagnostic="network") from None
         finally:
             pool.close()
 
@@ -147,12 +161,17 @@ def send_push(subscription: dict, payload: str) -> None:
     except WebPushException as exc:
         code = exc.response.status_code if exc.response is not None else 0
         raise PushDeliveryError("push_registration_expired" if code in (404, 410) else "push_service_rejected",
-                                permanent=code in (400, 401, 403, 404, 410, 413)) from None
+                                permanent=code in (400, 401, 403, 404, 410, 413),
+                                diagnostic=f"service_http_{code}" if code else "service_no_response") from None
     except PushEndpointUnavailable:
-        raise PushDeliveryError("push_endpoint_unavailable") from None
+        raise PushDeliveryError("push_endpoint_unavailable", diagnostic="dns") from None
     except ValueError:
         raise PushDeliveryError("push_endpoint_invalid", permanent=True) from None
     except PushDeliveryError:
         raise
+    except (TimeoutError, requests.Timeout):
+        raise PushDeliveryError("push_delivery_unavailable", diagnostic="timeout") from None
+    except (OSError, requests.ConnectionError):
+        raise PushDeliveryError("push_delivery_unavailable", diagnostic="network") from None
     except Exception:
         raise PushDeliveryError("push_delivery_unavailable") from None

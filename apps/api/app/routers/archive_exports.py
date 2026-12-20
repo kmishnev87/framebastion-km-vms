@@ -389,6 +389,13 @@ def download_export(
         actor=current_user,
         request=request,
     )
+    # This route shares its request-scoped session with the permission check.
+    # The audit refresh starts a new transaction after the audit commit.
+    try:
+        db.rollback()  # release the read transaction; keep dependency ownership of the session
+    except Exception:
+        verified.close()
+        raise
     return _VerifiedArchiveFileResponse(verified, media_type=media_type, filename=filename)
 
 
@@ -418,7 +425,7 @@ def issue_export_download_token(
 def download_export_file(
     export_id: str, request: Request,
     media_token: str | None = Query(default=None),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
 ):
     job = get_export_job(db, export_id)
     if not job:

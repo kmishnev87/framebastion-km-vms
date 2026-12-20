@@ -73,6 +73,18 @@ def make_export(tmp_path, monkeypatch):
     return run
 
 
+@pytest.mark.parametrize("ext,rate", [("mp4",15), ("mkv",25), ("mkv",15)])
+def test_whole_batch_identity_and_fallback(tmp_path, make_export, ext, rate):
+    sources = [cut(make_video(tmp_path / f"clip '{i}.{ext}", rate=rate), 4*i, 4*i+2) for i in range(4)]
+    expected = [digest for item in sources for digest in decoded_hashes(item.path)]
+    (output, _, _, checksum, coverage), calls = make_export(sources, end=16)
+    assert all(item.path.is_file() for item in sources)
+    assert decoded_hashes(output) == expected
+    assert checksum == exports._sha256(output)
+    assert len(coverage["episodes"]) == 4
+    assert len(calls) == (5 if ext == "mkv" and rate == 15 else 1)
+
+
 def test_compatible_mkv_copies_video_with_exact_decoded_frames_and_wall_gap(tmp_path, make_export):
     first = make_video(tmp_path / "first.mkv", rate=15)
     second = make_video(tmp_path / "later.mkv", rate=15)

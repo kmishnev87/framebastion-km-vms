@@ -47,3 +47,21 @@ internal fun snapshotReadyId(bytes: ByteArray): String? = runCatching {
     require(id.length == 36 && UUID.fromString(id).toString() == id.lowercase())
     id
 }.getOrNull()
+
+internal fun PushEnvelope.isOverdue(now: Instant): Boolean =
+    !test && kind != CameraEventKind.FIRE && kind != CameraEventKind.TAMPER &&
+        occurred.isBefore(now.minusSeconds(600))
+
+/** A server may summarise expired alerts, but cannot specify their text or target. */
+internal fun missedEventIds(bytes: ByteArray): Set<String>? = runCatching {
+    require(bytes.size in 1..3000)
+    val value = JSONObject(bytes.toString(Charsets.UTF_8))
+    require(value.getInt("v") == 1 && value.getString("type") == "missed_events")
+    val ids = value.getJSONArray("event_ids")
+    require(ids.length() in 1..48)
+    (0 until ids.length()).map {
+        val id = ids.getString(it)
+        require(id.length == 36 && UUID.fromString(id).toString() == id.lowercase())
+        id.lowercase()
+    }.toSet()
+}.getOrNull()

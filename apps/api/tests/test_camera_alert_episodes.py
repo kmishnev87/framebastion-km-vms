@@ -97,6 +97,24 @@ def test_optional_interval_is_preserved_when_older_clients_edit_the_policy(env):
     assert save(client,"events",revision=2,minutes=2).json()["policy"]["postrecord_minutes"]==2
 
 
+def test_ai_fast_reenable_invalidates_pending_frames_and_reopens_once(receiving_env):
+    from app.services.ai_recording import reset_recording_cutoff
+    _, factory = receiving_env
+    with factory() as db:
+        camera = db.get(Camera, 1)
+        camera.recording_policy = {"revision": 7, "source": "ai", "mode": "continuous"}
+        start = admission.epoch(history.now_utc())
+        assert admission.admit(db, camera, source="ai", at=start, minutes=2, identifier="first").opening
+        db.commit()
+        for enabled in (False, True):
+            reset_recording_cutoff(db, camera, keep_channel=False, activation_changed=True)
+            camera.enabled = enabled
+            db.commit()
+        assert camera.recording_policy["revision"] == 9
+        assert admission.admit(db, camera, source="ai", at=start+2, minutes=2, identifier="second").opening
+        assert not admission.admit(db, camera, source="ai", at=start+3, minutes=2).opening
+
+
 def test_ai_progress_rearms_only_after_its_last_positive_even_if_history_deleted(receiving_env):
     _, factory = receiving_env
     start = admission.epoch(NOW)

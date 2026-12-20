@@ -85,7 +85,15 @@ def _camera_source(camera: Camera):
         rtsp_main_url=camera.rtsp_main_url,
         rtsp_sub_url=camera.rtsp_sub_url,
         rtsp_transport=camera.rtsp_transport,
+        onvif_profile_token=getattr(camera, "onvif_profile_token", None),
+        onvif_sub_profile_token=getattr(camera, "onvif_sub_profile_token", None),
     )
+
+
+def matches_camera(source, camera):
+    return source is not None and all(getattr(source, key, None) == getattr(camera, key, None)
+        for key in ("rtsp_main_url", "rtsp_sub_url", "rtsp_transport", "onvif_profile_token",
+                    "onvif_sub_profile_token"))
 
 
 def classify_live_failure(detail: str | None) -> str | None:
@@ -680,7 +688,9 @@ class StreamInstance:
                 return {"ok": False, "error_code": "client_stop"}
             self.touch()
             if self.is_running():
-                return self.snapshot(viewers=0)
+                if matches_camera(self.camera_source, camera):
+                    return self.snapshot(viewers=0)
+                self.stop(reason="camera_configuration_changed", cleanup_files=True)
 
             if self.proc:
                 if self.proc.poll() is not None:

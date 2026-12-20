@@ -121,3 +121,36 @@ assert.match(css, /\.settingsMaintenanceBackupDetail \.settingsMaintenanceBackup
 assert.match(css, /\.settingsMaintenanceBackupRows\s*\{[^}]*min-height:\s*0;[^}]*overflow:\s*auto;[^}]*scrollbar-gutter:\s*stable/);
 assert.match(css, /\.settingsMaintenanceBackupListHead,\s*\.settingsMaintenanceBackupPagination\s*\{\s*flex-shrink:\s*0/);
 console.log("Maintenance backup layout: no automatic result windows, guarded operations, focus recovery, persistent scroll region and pagination passed");
+
+// A slow create/check POST can still be active while real server phases arrive.
+for (const kind of ["create", "check"]) {
+  const operation = { submissionId: "test-backup", kind };
+  const pendingRef = { current: operation };
+  const seen = [];
+  let respond;
+  const scope = {
+    maintenanceBackupPollInFlightRef: { current: false },
+    maintenanceBackupAdmissionRef: { current: operation.submissionId },
+    maintenanceBackupPendingRef: pendingRef,
+    maintenanceBackupRecoveryRef: { current: false },
+    sanitizeBackupOperationPending: value => value,
+    apiFetch: () => new Promise(resolve => { respond = resolve; }),
+    acceptBackupOperationReceipt: async value => { seen.push(value.phase); },
+  };
+  const reconcile = new Function(...Object.keys(scope),
+    extract("reconcilePendingBackupOperation") + "; return reconcilePendingBackupOperation;")(...Object.values(scope));
+  for (const phase of ["integrity_preflight", "temporary_restore"]) {
+    const poll = reconcile();
+    await reconcile();  // no overlapping status reads
+    respond({ submission_id: operation.submissionId, state: "running", kind, phase });
+    await poll;
+  }
+  assert.deepEqual(seen, ["integrity_preflight", "temporary_restore"]);
+  const stale = reconcile();
+  pendingRef.current = null; // POST completed first
+  respond({ submission_id: operation.submissionId, kind, phase: "creating_backup" });
+  await stale;
+  assert.equal(seen.length, 2, "stale status must not put a finished operation back into progress");
+}
+assert.doesNotMatch(css, /\.settingsMaintenanceBackupCreatedAt\s*\{/);
+assert.equal((surface.match(/<BackupOperationLine progress=/g) || []).length, 2);

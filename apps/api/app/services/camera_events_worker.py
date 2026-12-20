@@ -11,6 +11,7 @@ import uuid
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 
+from cryptography.fernet import InvalidToken
 from requests import exceptions as request_errors
 from sqlalchemy.exc import SQLAlchemyError
 from zeep.exceptions import Fault, TransportError
@@ -73,7 +74,16 @@ def connection_groups():
                 continue
             device_id = connection_id(camera)
             group = groups.setdefault(device_id, {"device_id": device_id, "host": camera.host, "port": camera.port,
-                "username": camera.username, "password": decrypt_text(camera.password_encrypted), "onvif_path": camera.onvif_path, "cameras": []})
+                "username": camera.username, "password": None, "onvif_path": camera.onvif_path, "cameras": []})
+            if camera_event_reception_active(camera):
+                try:
+                    password = decrypt_text(camera.password_encrypted)
+                except (InvalidToken, ValueError, UnicodeError):
+                    password = None
+                if password and not group["password"]:
+                    group["password"] = password
+                if not password or password != group["password"]:
+                    group["credentials_conflict"] = True
             group["cameras"].append({"id": camera.id, "name": camera.name, "profile_token": camera.onvif_profile_token,
                                      "revision": camera_receiving_revision(camera), **_activity(camera)})
         groups = {key: group for key, group in groups.items() if any(c["events_enabled"] for c in group["cameras"])}
@@ -160,6 +170,10 @@ def _state(group, status, **fields):
     with _guard:
         for camera in group["cameras"]:
             if camera["events_enabled"]:
+                if group.get("credentials_conflict"):
+                    fields = {**fields, "credentials_conflict": True}
+                    if status in {"reconnecting", "retry_exhausted"}:
+                        status = "credentials_conflict"
                 _states[str(camera["id"])] = {"camera_id": camera["id"], "status": status, **fields}
 
 
@@ -544,6 +558,9 @@ def _run():
                         _states.pop(key, None)
             for key, group in groups.items():
                 if key in _jobs:
+                    continue
+                if not group.get("password"):
+                    _state(group, "credentials_conflict")
                     continue
                 if len(_jobs) >= MAX_CONNECTIONS:
                     _state(group, "capacity_limit")

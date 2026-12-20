@@ -132,6 +132,10 @@ def reset_recording_cutoff(db, camera, *, keep_channel, activation_changed=False
     cutoff = {"recording_cutoff_at": iso(datetime.now(timezone.utc)),
               **{key: state[key] for key in ALERT_MEMBERS if state and key in state}}
     if activation_changed:
+        # The detector, pending evidence and API all use this revision. A
+        # disable/enable between two Recorder polls must still invalidate all three.
+        if isinstance(policy, dict) and policy.get("source") == "ai" and type(policy.get("revision")) is int:
+            camera.recording_policy = {**policy, "revision": policy["revision"] + 1}
         # The next genuine signal starts a new episode. Keep the replay stamps
         # so a resubscription cannot send a duplicate notification from before.
         for key in ALERT_MEMBERS:

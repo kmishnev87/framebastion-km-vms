@@ -40,6 +40,11 @@ class MobilePushService : PushService() {
         }
         if (!binding.enabled) { log(DiagnosticCode.PUSH_DISABLED); return }
         val app = applicationContext
+        missedEventIds(message.content)?.let { ids ->
+            runCatching { MobileNotifications.missed(app, profile, ids) }
+                .onFailure { log(DiagnosticCode.PUSH_POST_FAILED) }
+            return
+        }
         snapshotReadyId(message.content)?.let { eventId ->
             if (MobileNotifications.allowed(app)) runCatching {
                 PushPhotoSignals.remember(app, profile.id, instance, eventId)

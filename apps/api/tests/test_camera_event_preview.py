@@ -366,3 +366,45 @@ def test_postgres_archive_covers_exact_moment_and_never_uses_a_later_segment(his
         monkeypatch.setattr(recording_storage, "resolve_segment_file_path", resolve)
         assert frames._archive_media(db, request) == (release_path, 2)
         assert seen == [expected.id]
+
+
+def test_new_packets_retry_same_instant_without_redecoding_identical_input(tmp_path, monkeypatch):
+    from app.core.config import settings
+    from app.services.recorder_event_still import RecorderWindow
+    monkeypatch.setattr(settings, "storage_previews", str(tmp_path))
+    camera = SimpleNamespace(id=1, recording_policy={"mode": "events", "profile": "full_quality"})
+    reads, decodes, trace = [], [], {}
+    elapsed = [0.]
+    monkeypatch.setattr(frames, "time", SimpleNamespace(monotonic=lambda: elapsed[0],
+                        sleep=lambda delta: elapsed.__setitem__(0, elapsed[0] + delta)))
+    monkeypatch.setattr(frames, "utc_now", lambda: STAMP + timedelta(seconds=elapsed[0]))
+
+    def read(_root, _camera, at, **kw):
+        reads.append(at)
+        assert not kw["after"]
+        kw["trace"]["tail"] = 1 if elapsed[0] < .8 else 2
+        return RecorderWindow("matroska", 1., 1.5, bytes([len(reads)])), True
+
+    def decode(window, deadline):
+        assert deadline == STAMP + timedelta(seconds=2)
+        decodes.append(window.data)
+        return b"correct JPEG" if elapsed[0] >= .8 else b""
+
+    monkeypatch.setattr(frames, "event_window", read)
+    monkeypatch.setattr(frames, "_from_recorder", decode)
+    target = STAMP - timedelta(milliseconds=30)
+    assert frames.capture(camera, target, STAMP + timedelta(seconds=4), received=STAMP, trace=trace) == b"correct JPEG"
+    assert set(reads) == {target} and len(decodes) == trace["decodes"] == 2
+    assert trace["reads"] > trace["decodes"] and elapsed[0] < 2
+
+
+def test_archive_gap_must_not_substitute_unrelated_later_scene(tmp_path):
+    if not shutil.which("ffmpeg"):
+        pytest.skip("FFmpeg required")
+    path = tmp_path / "gap.mkv"
+    subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi",
+                    "-i", "color=lime:s=128x72:r=10:d=5", "-vf", "select=not(between(t\\,1\\,3))",
+                    "-fps_mode", "vfr", "-threads", "1", "-c:v", "libx264", str(path)],
+                   timeout=10, check=True)
+    assert frames._from_timed_file(path, 1.25, frames.utc_now()+timedelta(seconds=3)) == b""
+    _green(frames._from_timed_file(path, 3.25, frames.utc_now()+timedelta(seconds=3)))

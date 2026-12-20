@@ -247,6 +247,8 @@
     <string name="operation_completed">已完成</string>
     <string name="operation_running">NAS 正在执行操作…</string>
     <string name="operation_unknown">结果尚未确认。可以检查同一操作或重试，不会创建重复操作。</string>
+    <string name="backup_space_needed">验证空间不足。需要 %1$d MiB，可用 %2$d MiB。</string>
+    <string name="profile_removed_locally">已从手机移除配置。NAS 未确认关闭通知或退出登录。</string>
     <string name="operation_failed">NAS 未完成操作。</string>
     <string name="check_status">检查状态</string>
     <string name="create_backup_confirmation">创建并验证备份？当前 NAS 设置和录像不会改变。</string>
@@ -306,6 +308,8 @@
     <string name="events_video_deleted">录像已删除。</string>
     <string name="events_video_storage_unavailable">录像存储当前不可用。</string>
     <string name="events_live_fallback">录像暂不可用，已打开实时视频。</string>
+    <string name="push_missed_channel">延迟事件</string>
+    <string name="push_missed_count">延迟事件：%1$d · 查看历史记录</string>
     <string name="push_channel">摄像机事件</string>
     <string name="push_phone">在此手机上接收通知</string>
     <string name="push_off">此 NAS 的后台通知已关闭。</string>

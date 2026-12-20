@@ -71,6 +71,33 @@ class PushFrameRaceTest {
         assertTrue(description, ready())
     }
 
+    @Test fun oldAlertsCollapseIntoOneQuietCardAndDoNotRequestImages() = runBlocking {
+        allowNotifications()
+        MockWebServer().use { server ->
+            val profile = profile(server)
+            val late = event(true).copy(occurred = Instant.now().minusSeconds(610))
+            val key = "${profile.id}:missed"
+            try {
+                assertFalse(MobileNotifications.show(context, profile, late))
+                MobileNotifications.missed(context, profile, setOf(late.eventId, UUID.randomUUID().toString()))
+                MobileNotifications.missed(context, profile, setOf(late.eventId))
+                await("summary count") {
+                    manager.activeNotifications.singleOrNull { it.tag == key }?.notification?.number == 2
+                }
+                val summary = manager.activeNotifications.single { it.tag == key }.notification
+                assertNull(manager.getNotificationChannel(summary.channelId).sound)
+                assertFalse(manager.getNotificationChannel(summary.channelId).shouldVibrate())
+                assertNotNull(summary.contentIntent)
+                assertNull(card(profile, late))
+                assertFalse(MobileNotifications.awaitingPhoto(context, profile.id, late.eventId))
+                val current = event(true)
+                assertTrue(MobileNotifications.show(context, profile, current))
+                await("normal alert") { card(profile, current) != null }
+                assertEquals(MobileNotifications.CHANNEL, card(profile, current)!!.notification.channelId)
+            } finally { MobileNotifications.clear(context, profile.id) }
+        }
+    }
+
     @Test fun allReadinessHintsPostTheCardBeforeSchedulingAnyFetch() {
         for (hint in listOf(false, null, true)) {
             val steps = mutableListOf<String>()

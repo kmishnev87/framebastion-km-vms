@@ -651,6 +651,29 @@ def test_missing_system_settings_read_only_fallback_does_not_create_orm_state(st
     assert not stage4102.db.deleted
 
 
+@pytest.mark.parametrize("change_at", [1, 2])
+def test_policy_change_just_before_unlink_stops_remaining_pages(stage4102, monkeypatch, change_at):
+    camera = add_camera(stage4102, days=1, quota=50)
+    rows = [add_segment(stage4102, camera, index=n, days_ago=4) for n in (1, 2, 3)]
+    snapshot = automation.camera_policy_snapshot(camera, signal_watermark=76,
+        high_watermark=rows[-1][0].id, evaluation_at=database_now(stage4102.db))
+    execute = automation.execute_segments
+    calls = []
+
+    def edit_after_selection(*args, **kwargs):
+        calls.append(True)
+        if len(calls) == change_at:
+            camera.retention_days = 30
+            camera.retention_policy_version = 2
+            stage4102.db.commit()
+        return execute(*args, **kwargs)
+
+    monkeypatch.setattr(automation, "execute_segments", edit_after_selection)
+    result = automation.run_camera_retention_operation(stage4102.db, snapshot, page_size=1)
+    assert result["status"] == "superseded_policy_changed"
+    assert sum(path.exists() for _, path in rows) == 4 - change_at
+
+
 def test_policy_change_after_precheck_supersedes_without_mutation_and_replays(stage4102, monkeypatch):
     camera = add_camera(stage4102, days=1, quota=50)
     segment, path = add_segment(stage4102, camera, index=1, days_ago=4)

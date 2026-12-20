@@ -5,12 +5,13 @@ scans. A bounded retry timer exists only after an actual failed delivery.
 """
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import logging
 import select
 import socket
 import threading
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from sqlalchemy.engine import make_url
 from sqlalchemy import or_
@@ -32,12 +33,12 @@ _ready = threading.Event()
 _read = _write = None
 
 
-def wake_mobile_push_worker():
+def wake_mobile_push_worker(_future=None):
     with _guard:
         channel = _write
     if channel:
         try:
-            channel.send(b"1")
+            channel.send(b"1" if _future is None else b"2")
         except (BlockingIOError, OSError):
             pass
 
@@ -68,7 +69,9 @@ def _due_work(db, now):
         try:
             badge_pending = wants_badge and (not registration_active(active, role, datetime.fromisoformat(registered), now)
                 or not is_current(epoch, revision, version))
-            event_due = bool(wants_events and due(event_retry))
+            # Do not inherit the old per-device 30-minute block after an upgrade.
+            event_due = bool(wants_events and (event_retry and datetime.fromisoformat(event_retry) > now + timedelta(seconds=30)
+                                              or due(event_retry)))
             badge_due = bool(badge_pending and due(badge_retry))
         except (TypeError, ValueError):
             continue  # An invalid private registration must not block the other phones.
@@ -77,10 +80,44 @@ def _due_work(db, now):
     return ready, future
 
 
+MAX_SENDERS = 4
+
+
+def _send(identifier, owner, event):
+    deferred = []
+    deliver = deliver_one if event else deliver_badge
+    try:
+        return deliver(SessionLocal, identifier, owner, defer=deferred.append), deferred
+    except Exception:
+        _log.warning("mobile_device_retry")
+        return False, [now_utc() + timedelta(seconds=30)]
+
+
+def _dispatch(pool, owner, pending, busy):
+    # At most one outstanding operation per phone. Never queue work in the
+    # executor itself: new alarms take precedence over pending badges.
+    for event in (True, False):
+        for identifier, flags in list(pending.items()):
+            if len(busy) >= MAX_SENDERS or _stop.is_set():
+                return
+            if identifier in busy or flags[0] != event:
+                continue
+            if event and flags[1]:
+                pending[identifier] = (False, True)
+            else:
+                pending.pop(identifier)
+            future = pool.submit(_send, identifier, owner, event)
+            busy[identifier] = future
+            future.add_done_callback(wake_mobile_push_worker)
+
+
 def _run():
     import psycopg
     connection = None
-    last_device = 0
+    pending, busy, deadlines = {}, {}, {}
+    pool = ThreadPoolExecutor(max_workers=MAX_SENDERS, thread_name_prefix="push-send")
+    refresh = True
+    next_scan = None
     owner = "mobile-" + uuid.uuid4().hex
     try:
         while not _stop.is_set():
@@ -98,44 +135,50 @@ def _run():
                     _stop.wait(30)
                     continue
             try:
-                with SessionLocal() as db:
-                    ready, deferred = _due_work(db, now_utc())
-                    pivot = next((i for i, work in enumerate(ready) if work[0] > last_device), 0)
-                progressed = 0
-                for identifier, event_due, badge_due in ready[pivot:] + ready[:pivot]:
-                    last_device = identifier
-                    if _stop.is_set():
-                        return
-                    worked = event_due and deliver_one(SessionLocal, identifier, owner, defer=deferred.append)
-                    if badge_due:
-                        worked = deliver_badge(SessionLocal, identifier, owner, defer=deferred.append) or worked
-                    if worked:
-                        progressed += 1
-                    if progressed >= 32:
-                        break
-                if progressed:
-                    continue  # Drain a real backlog in bounded, fair passes.
-                due = min(deferred, default=None)
+                now = now_utc()
+                for identifier, future in list(busy.items()):
+                    if future.done():
+                        progressed, waits = future.result()
+                        del busy[identifier]
+                        if waits:
+                            deadlines[identifier] = min(waits)
+                        refresh |= bool(progressed)
+                for identifier, due in list(deadlines.items()):
+                    if due <= now:
+                        del deadlines[identifier]
+                        refresh = True
+                if refresh or (next_scan and next_scan <= now):
+                    with SessionLocal() as db:
+                        work, later = _due_work(db, now)
+                    next_scan = min(later, default=None)
+                    refresh = False
+                    for identifier, event_due, badge_due in work:
+                        pending[identifier] = (event_due, badge_due)
+                _dispatch(pool, owner, pending, busy)
+                due = min([*deadlines.values(), *([next_scan] if next_scan else [])], default=None)
                 timeout = max(.01, (due - now_utc()).total_seconds()) if due else None
                 ready, _, _ = select.select([_read, connection], [], [], timeout)
                 if _read in ready:
                     try:
-                        while _read.recv(1024):
-                            pass
+                        while data := _read.recv(1024):
+                            refresh |= b"1" in data
                     except BlockingIOError:
                         pass
                 if connection in ready:
+                    refresh = True
                     # The socket is already readable; this drains libpq's notification queue.
                     for _notice in connection.notifies(timeout=0.01, stop_after=256):
                         pass
             except Exception:
                 # Never interpolate exception strings: endpoints are capability secrets.
+                refresh = True
                 _log.warning("mobile_push_worker_retry")
                 connection.close()
                 connection = None
                 _ready.clear()
                 _stop.wait(30)
     finally:
+        pool.shutdown(wait=True, cancel_futures=True)
         _ready.clear()
         if connection:
             connection.close()

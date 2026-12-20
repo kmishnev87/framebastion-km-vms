@@ -18,6 +18,55 @@ def accept(db, at):
             Signal("Motion/" + uuid.uuid4().hex, "motion", True, False, at, None, False, {}))
 
 
+def test_restore_changes_counter_epoch_but_restarts_do_not(format_database):
+    _, db = format_database
+    execute_migration_plan(db)
+    events.initialize_attention(db)
+    db.commit()
+    before = events.attention_metadata(db)
+    events.reset_restored_badge_epoch(db)
+    db.commit()
+    restored = events.attention_metadata(db)
+    assert restored["epoch"] != before["epoch"]
+    assert restored["revision"] == 1
+    events.initialize_attention(db, reconcile=True)
+    assert events.attention_metadata(db)["epoch"] == restored["epoch"]
+
+
+def test_publish_in_reverse_order_across_two_transactions(format_database):
+    from sqlalchemy.orm import Session
+    from app.services.mobile_push import _delivery_time, _after
+    engine, db = format_database
+    execute_migration_plan(db)
+    events.initialize_attention(db)
+    db.commit()
+    now = events.now_utc()
+
+    def stage(session, at):
+        row = AuditEvent(id=str(uuid.uuid4()), created_at=at, category=events.CATEGORY,
+            event_type="camera.motion", severity="info", message_ru="", message_en="",
+            target_type="camera", target_id="1", target_name="Test",
+            event_metadata={"occurred_at": at.isoformat()+"Z"})
+        session.add(row)
+        session.flush()
+        return row
+
+    with Session(engine) as other:
+        slow = stage(db, now - timedelta(seconds=2))
+        fast = stage(other, now)
+        for session, row in ((other, fast), (db, slow)):
+            events.touch_attention(session, publishing=row, unread_delta=1, history_delta=1)
+            session.commit()
+            if row is fast:
+                cursor = events.cursor_for(fast)
+                device = SimpleNamespace(cursor_id=fast.id, cursor_at=fast.created_at)
+        updated = events.updates(other, 1, cursor)
+        assert [x["id"] for x in updated["items"]] == [slow.id]
+        assert events.updates(other, 1, updated["cursor"])["items"] == []
+        assert events.event_query(other).filter(_after(device, _delivery_time(other))).one().id == slow.id
+        assert events.serialize(slow)["occurred_at"] == (now - timedelta(seconds=2)).isoformat()+"Z"
+
+
 def test_personal_suppression_survives_reenable_without_acknowledging_shared_history(format_database):
     _, db = format_database
     execute_migration_plan(db)

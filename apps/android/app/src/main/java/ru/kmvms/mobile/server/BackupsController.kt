@@ -27,7 +27,7 @@ data class BackupAttempt(val submission:String,val kind:String,val artifact:Stri
     }catch(_:Exception){null}}
 }
 data class BackupsState(val items:List<BackupArtifact> = emptyList(),val total:Int=0,val more:Boolean=false,
-    val loading:Boolean=false,val pending:BackupAttempt?=null,val operationState:String?=null,val polling:Boolean=false,val failures:Int=0)
+    val loading:Boolean=false,val pending:BackupAttempt?=null,val operationState:String?=null,val trialSpaceMiB:Pair<Long,Long>?=null,val polling:Boolean=false,val failures:Int=0)
 
 interface BackupAttemptStore {
     fun load():BackupAttempt?
@@ -69,7 +69,7 @@ class BackupsController(private val api:ServerApi,private val store:BackupAttemp
     private fun submit(attempt:BackupAttempt){
         if(posting)return
         posting=true;poll?.cancel();poll=null
-        mutable.update{it.copy(operationState="running",polling=true)}
+        mutable.update{it.copy(operationState="running",polling=true,trialSpaceMiB=null)}
         scope.launch{try{
             val receipt=when(attempt.kind){"create"->api.createBackup(attempt.submission);"validate"->api.validateBackup(attempt.artifact!!,attempt.submission);else->api.deleteBackup(attempt.artifact!!,attempt.submission)}
             accept(attempt,receipt)
@@ -99,11 +99,22 @@ class BackupsController(private val api:ServerApi,private val store:BackupAttemp
         if(mutable.value.pending!=attempt)return
         require(receipt.text("submission_id")==attempt.submission)
         val state=receipt.text("state")?:"unknown"
-        mutable.update{it.copy(operationState=state)}
+        val capacity = receipt.optJSONObject("result")?.takeIf {
+            receipt.text("reason_code")=="insufficient_free_space" && it.optLong("required_bytes")>0
+        }?.let { ((it.optLong("required_bytes") + 1048575) / 1048576) to (it.optLong("available_bytes") / 1048576) }
+        mutable.update{it.copy(operationState=state,trialSpaceMiB=capacity)}
         if(state=="completed"&&attempt.kind=="create"){
             val artifact=receipt.text("artifact_id")?:receipt.optJSONObject("result")?.text("artifact_id")
             require(!artifact.isNullOrBlank())
-            // Creation and disposable trial restore are separate NAS operations.
+            val trial = receipt.optJSONObject("result")?.text("restore_validation_status")
+                ?: receipt.text("restore_validation_status")
+            if (trial != null && trial !in setOf("not_performed", "not_performed_stage5_deferred")) {
+                store.save(null)
+                mutable.update { it.copy(pending=null,operationState=if(trial=="passed") "completed" else "failed") }
+                refresh()
+                return
+            }
+            // Older servers perform creation and trial restore as separate operations.
             // Persist a deterministic child receipt before sending it, so a lost
             // reply or reopening can retry the SAME validation rather than create
             // a second backup. Never call the current-database restore endpoint.

@@ -7,11 +7,40 @@ encrypted with the installation key. No published DDL/migration is changed.
 from __future__ import annotations
 
 from dataclasses import dataclass, fields
+import hashlib
 from datetime import datetime
 
 from app.models.workspace_layout import UserWorkspaceLayout
 
 PREFIX = "mobile_push:"
+
+
+def binding(user_id, *, create=False):
+    from app.core.user_sessions import account_session_generation, user_session_generation
+    install = user_session_generation(create=create)
+    account = account_session_generation(user_id)
+    return hashlib.sha256(f"{install}:{user_id}:{account}".encode()).hexdigest()
+
+
+def current(user_id, fingerprint):
+    from app.core.user_sessions import account_session_generation
+    try:
+        generation, sep, _ = fingerprint.partition(":")
+        if not sep:
+            # Legacy routes are removed transactionally at restore and revocation.
+            return account_session_generation(user_id) is None
+        return generation == binding(user_id)
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def revoke(db, user_id=None):
+    from app.services import mobile_delivery_queue, mobile_preview_store
+    for prefix in (PREFIX, mobile_delivery_queue.PREFIX, mobile_preview_store.PREFIX):
+        routes = db.query(UserWorkspaceLayout).filter(UserWorkspaceLayout.workspace_key.startswith(prefix, autoescape=True))
+        if user_id is not None:
+            routes = routes.filter(UserWorkspaceLayout.user_id == user_id)
+        routes.delete(synchronize_session=False)
 
 
 @dataclass

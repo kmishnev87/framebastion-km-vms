@@ -27,6 +27,7 @@ from app.services.recording_operations import (
     scope_for_segments,
 )
 from app.services.recording_storage import (
+    mount_map_scope,
     archive_root_for_segment,
     archive_root_runtime_access_state,
     is_kmvms_namespace_relative,
@@ -960,6 +961,7 @@ def execute_segments(
     )
 
 
+@mount_map_scope()
 def _execute_segments_with_lease(
     db: Session,
     segments: list[RecordingSegment],
@@ -1070,7 +1072,7 @@ def _execute_segments_with_lease(
                 else scope_lease.mutation_guard()
             )
             try:
-                with mutation_guard:
+                with mutation_guard, mount_map_scope():
                     fresh = _fresh_segment(db, int(segment.id))
                     if fresh is None:
                         _add_item(result, _item(segment, action="skipped", reason="metadata_not_found", size_bytes=0))
@@ -1092,6 +1094,9 @@ def _execute_segments_with_lease(
                     if not ok or file_path is None:
                         _add_item(result, _item(fresh, action="skipped", reason=final_reason, size_bytes=final_size))
                         continue
+                    if file_path != _file_path:
+                        _add_item(result, _item(fresh, action="skipped", reason="deletion_plan_item_changed", size_bytes=0))
+                        continue
                     file_facts_match, file_facts_reason = _matches_expected_file_facts(file_path, expected)
                     if not file_facts_match:
                         _add_item(
@@ -1099,6 +1104,19 @@ def _execute_segments_with_lease(
                             _item(fresh, action="skipped", reason=file_facts_reason, size_bytes=final_size),
                         )
                         continue
+                    # Serialize the last policy check and unlink with camera rule edits.
+                    rule = (expected or {}).get("retention_policy")
+                    if rule is not None:
+                        current = (db.query(Camera.retention_policy_version, Camera.retention_days,
+                                            Camera.storage_quota_gb, Camera.enabled, Camera.deleted_at)
+                                   .filter(Camera.id == fresh.camera_id).with_for_update().one_or_none())
+                        if (current is None or int(current.retention_policy_version or 1) != rule["policy_version"]
+                                or int(current.retention_days or 0) != rule["retention_days"]
+                                or int(current.storage_quota_gb or 0) != rule["storage_quota_gb"]
+                                or ("soft_deleted" if current.deleted_at else "enabled" if current.enabled else "disabled")
+                                != rule["camera_state"]):
+                            result["superseded_policy"] = True
+                            return _finish(result)
                     deletion_reason = reason
                     try:
                         file_path.unlink()

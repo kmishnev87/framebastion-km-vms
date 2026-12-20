@@ -146,7 +146,27 @@ interface NasUpdatesTransport {
 }
 
 class NasUpdatesApi(private val api: NasApi) : NasUpdatesTransport {
-    override suspend fun check(manual: Boolean) = NasUpdateCheck.from(api.json("api/system/update/${if (manual) "check" else "status"}", if (manual) "POST" else "GET") as JSONObject)
+    override suspend fun check(manual: Boolean): NasUpdateCheck {
+        if (!manual) return NasUpdateCheck.from(api.json("api/system/update/status") as JSONObject)
+        val id = UUID.randomUUID().toString()
+        var failures = 0
+        val deadline = System.nanoTime() + 180_000_000_000L
+        var poll = false
+        while (System.nanoTime() < deadline) {
+            try {
+                val result = api.updateCheck(id, poll)
+                if (!poll && !result.has("check_id")) return NasUpdateCheck.from(result) // older NAS
+                require(result.optString("check_id") == id)
+                if (result.optString("check_state") != "checking") return NasUpdateCheck.from(result)
+                failures = 0
+            } catch (error: NasException) {
+                if ((error.httpStatus ?: 0) in 1..499 || ++failures > 3) throw error
+            }
+            delay(if (poll) 2000L else 750L)
+            poll = true
+        }
+        throw NasException(ru.kmvms.mobile.data.ApiProblem.CONNECTION)
+    }
     override suspend fun progress() = NasUpdateProgress.from(api.json("api/system/update/apply/status") as JSONObject)
     override suspend fun apply(attempt: NasUpdateAttempt) = NasUpdateProgress.from(api.json("api/system/update/apply", "POST", attempt.json()) as JSONObject)
     override suspend fun cancel() = NasUpdateProgress.from(api.json("api/system/update/apply/cancel", "POST", JSONObject()) as JSONObject)

@@ -335,12 +335,15 @@ class Feed:
                 self.proc.stdout.close()
             self.proc = self.thread = None
 
-    def still_window(self, at, *, after=False):
+    def still_window(self, at, *, after=False, trace=None):
         """Copy references under the packet lock; mux a short video-only prefix outside it."""
+        trace = {} if trace is None else trace
         with self.pool.lock:
             if not self.groups:
                 return None
             groups = tuple(self.groups)
+            trace["first_ms"] = round((groups[0].samples[0].at - at) * 1000)
+            trace["last_ms"] = round((max(sample.at for sample in groups[-1].samples if sample.video) - at) * 1000)
             target = at
             first = min(group.samples[0].at for group in groups)
             if at < first:
@@ -360,6 +363,8 @@ class Feed:
             else:
                 selected = (groups[start],)
             packets = []
+            matched = False
+            tail = None
             bytes_total = 0
             for group in selected:
                 for sample in group.samples:
@@ -370,9 +375,15 @@ class Feed:
                     bytes_total += sample.packet.size
                     if bytes_total > MAX_CLIP - 65536 or len(packets) >= 1024:
                         return None
+                    # Use presentation time, not DTS or the nominal duration
+                    # of the preceding frame. Keep the decode-order prefix intact.
+                    if target <= sample.at <= target + MATCH_SECONDS:
+                        matched = True
+                    tail = sample.number
                     packets.append(sample.packet)
-            if not packets:
+            if not matched or not packets:
                 return None
+            trace["tail"] = tail
             start_at = selected[0].samples[0].at
             template = self.streams.get(packets[0].stream.index)
         if template is None:
@@ -554,6 +565,7 @@ class BufferedWriter:
         self.pid = None  # No independent archive-writing FFmpeg process.
         self.exit_code = None
         self.failure = None
+        self.write_errno = None
         self.stop = threading.Event()
         self.aborted = threading.Event()
         self.part = None
@@ -748,6 +760,7 @@ class BufferedWriter:
             # Code location is useful for diagnosing mux errors without
             # publishing source credentials or archive paths from the exception.
             leaf = traceback.extract_tb(exc.__traceback__)[-1]
+            self.write_errno = getattr(exc, "errno", None)
             self.failure = f"buffered_writer_failed:{type(exc).__name__}:{leaf.name}:{leaf.lineno}"
             try:
                 self._close_part()

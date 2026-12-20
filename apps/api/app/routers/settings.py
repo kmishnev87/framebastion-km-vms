@@ -22,7 +22,8 @@ from app.core.config import settings
 from app.core.permissions import ROLE_OWNER
 from app.core.sanitization import is_sensitive_query_key, redact_text as audit_redact_text
 from app.core.security import hash_password
-from app.db.session import get_db
+from app.db.session import get_db, SessionLocal
+from app.services.update_check_jobs import jobs as check_jobs
 from app.models.camera import Camera
 from app.models.recording import RecordingSegment
 from app.models.setup_lock import SetupLock
@@ -125,7 +126,17 @@ class AutoFreeSpaceAcknowledgement(BaseModel):
     terms_version: str = Field(min_length=1, max_length=64)
 
 
+class ExpectedSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    timezone: str | None = Field(default=None, max_length=128)
+    language: str | None = Field(default=None, max_length=16)
+    online_mode: Literal["fast", "stable"] | None = None
+    hardware_preferred_backend: str | None = Field(default=None, max_length=32)
+    auto_free_space_cleanup_enabled: bool | None = None
+
+
 class SettingsUpdateRequest(BaseModel):
+    expected_settings: ExpectedSettings | None = None
     timezone: str | None = None
     language: str | None = None
     storage_path: str | None = None
@@ -288,7 +299,10 @@ def system_upgrade_report(
 def system_update_status(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission("manage_settings")),
+    request: Request = None,
 ):
+    if request is not None and (key := request.headers.get("X-KMVMS-Check")):
+        return check_jobs.request(current_user.id, key)
     return build_update_status(db)
 
 
@@ -298,6 +312,20 @@ def system_update_check(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission("manage_settings")),
 ):
+    address, agent = request_ip(request), request_user_agent(request)
+    if key := request.headers.get("X-KMVMS-Check"):
+        from types import SimpleNamespace
+        actor = SimpleNamespace(id=current_user.id, username=current_user.username, role=current_user.role)
+
+        def lookup():
+            with SessionLocal() as independent:
+                return _perform_check(independent, actor, address, agent)
+
+        return check_jobs.request(actor.id, key, lookup)
+    return _perform_check(db, current_user, address, agent)
+
+
+def _perform_check(db, current_user, address, agent):
     create_event(
         db=db,
         actor=current_user,
@@ -308,8 +336,8 @@ def system_update_check(
         message_en="Requested safe product update check.",
         target_type="update_check",
         metadata={"source": "trusted_config_only", "arbitrary_url_supported": False},
-        ip_address=request_ip(request),
-        user_agent=request_user_agent(request),
+        ip_address=address,
+        user_agent=agent,
     )
     try:
         result = run_update_check(db, manual=True)
@@ -324,8 +352,8 @@ def system_update_check(
             message_en="Safe product update check was blocked.",
             target_type="update_check",
             metadata={"status": exc.status, "summary": audit_redact_text(str(exc))[:300]},
-            ip_address=request_ip(request),
-            user_agent=request_user_agent(request),
+            ip_address=address,
+            user_agent=agent,
         )
         raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS if exc.status == "manual_update_check_rate_limited" else status.HTTP_409_CONFLICT, detail=exc.diagnostics)
     create_event(
@@ -342,8 +370,8 @@ def system_update_check(
             "classification": (result.get("classification") or {}).get("classification"),
             "raw_manifest_exposed": False,
         },
-        ip_address=request_ip(request),
-        user_agent=request_user_agent(request),
+        ip_address=address,
+        user_agent=agent,
     )
     return result
 
@@ -722,6 +750,7 @@ def patch_settings(
     data.pop("storage_path", None)
     format_apply_mode = data.pop("recording_format_apply_mode", None)
     expected_recording_format = data.pop("expected_recording_format", None)
+    expected = data.pop("expected_settings", None) or {}
     acknowledgement = data.pop("auto_free_space_acknowledgement", None)
     try:
         data = validate_settings_payload(data, partial=True)
@@ -731,10 +760,18 @@ def patch_settings(
     system_row = (
         db.query(SystemSettings)
         .filter(SystemSettings.id == seeded_system.id)
+        .populate_existing()
         .with_for_update()
         .one()
     )
     previous = serialize_settings(system_row)
+    for field in expected.keys() & data.keys():
+        original = expected[field]
+        if field == "hardware_preferred_backend" and original == "auto":
+            original = None
+        if previous.get(field) not in (original, data[field]):
+            db.rollback()
+            raise HTTPException(409, detail={"code": "settings_changed", "field": field})
     requested_auto_free = data.get("auto_free_space_cleanup_enabled")
     acknowledgement_current = (
         previous.get("auto_free_space_acknowledged_terms_version") == AUTO_FREE_SPACE_TERMS_VERSION

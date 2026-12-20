@@ -64,11 +64,11 @@ def test_badges_due_retries_epoch_change_cleanup_and_ordinary_events_are_indepen
         save(db, 3, now, version, badge_revision=0, badge_retry_at=soon)
         save(db, 4, now, version, badge_epoch="previous-epoch")
         save(db, 5, now, version, enabled=True)
-        save(db, 6, now, version, enabled=True, badge_enabled=False, retry_at=later)
+        save(db, 6, now, version, enabled=True, badge_enabled=False, retry_at=now + timedelta(seconds=20))
         save(db, 7, now, version, registered_at=now-timedelta(days=push.REGISTRATION_DAYS+1))
         db.commit()
         assert worker._due_work(db, now) == ([(2, False, True), (4, False, True), (5, True, False),
-                                             (7, False, True)], [soon, later])
+                                             (7, False, True)], [soon, now + timedelta(seconds=20)])
     delivered = []
     def send(_subscription, value):
         delivered.append(json.loads(value))
@@ -77,7 +77,7 @@ def test_badges_due_retries_epoch_change_cleanup_and_ordinary_events_are_indepen
     assert delivered == [version, version]
     with factory() as db:
         assert not store.get(db, 7).badge_enabled
-        assert worker._due_work(db, now) == ([(5, True, False)], [soon, later])
+        assert worker._due_work(db, now) == ([(5, True, False)], [soon, now + timedelta(seconds=20)])
 
 
 def test_failure_is_deferred_and_registration_switch_wins_over_old_result(history_database):

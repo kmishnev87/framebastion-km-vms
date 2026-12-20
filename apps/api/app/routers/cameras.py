@@ -940,6 +940,8 @@ def update_camera(
         advance_retention_signal(db, commit=False)
     db.commit()
     db.refresh(camera)
+    if connection_sensitive_change:
+        live_manager.refresh_camera(camera)
     wake_camera_events()
     if (connection_sensitive_change or activation_changed) and spatial_ai(camera):
         wake_ai_view()

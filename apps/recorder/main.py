@@ -1676,6 +1676,17 @@ def can_retry(job: RecordingJob) -> bool:
     return bool(job.next_retry_at and job.next_retry_at <= time.time())
 
 
+def apply_archive_route(job: RecordingJob, route) -> None:
+    previous = job.storage_route.target if job.storage_route else None
+    target = route.target
+    if (job.state == RecorderState.RESTARTING and target and target.ready
+            and (not previous or previous.root_id != target.root_id)
+            and job.last_error_type in {ERROR_STORAGE_UNAVAILABLE, ERROR_PERMISSION_DENIED}):
+        # None disarms retries. Only waive the old volume's backoff on a new ready route.
+        job.next_retry_at = time.time()
+    job.storage_route = route
+
+
 def handle_start_failure(
     job: RecordingJob,
     *,
@@ -2526,12 +2537,7 @@ def sync_cameras() -> None:
         for row in rows:
             job = jobs[row.id]
             next_route = archive_route_for(row, job, snapshot, clock)
-            previous_target = job.storage_route.target if job.storage_route else None
-            next_target = next_route.target
-            if next_target and (not previous_target or previous_target.root_id != next_target.root_id) \
-                    and job.last_error_type in {ERROR_STORAGE_UNAVAILABLE, ERROR_PERMISSION_DENIED}:
-                job.next_retry_at = None
-            job.storage_route = next_route
+            apply_archive_route(job, next_route)
             archive_routes[row.id] = next_route
             former = snapshot[1].get(job.archive_root_id)
             job.storage_writer_unavailable = bool(job.archive_root_id and (former is None or not former.ready))
@@ -2636,7 +2642,7 @@ def check_children() -> None:
 
         error_text = (proc.failure if isinstance(proc, BufferedWriter) else stderr_tail_text(job)) or "recording writer stopped unexpectedly"
         error_type = classify_error(error_text, exit_code)
-        storage_fault = writer_disk_problem(error_text)
+        storage_fault = writer_disk_problem(error_text, getattr(proc, "write_errno", None))
         if storage_fault and job.archive_root_id:
             writer_root_faults[job.archive_root_id] = (storage_fault, time.monotonic() + 30)
             error_type = ERROR_STORAGE_UNAVAILABLE

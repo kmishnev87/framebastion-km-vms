@@ -41,5 +41,5 @@ data class Camera(val id: Long, val name: String, val enabled: Boolean, val prot
 class SavedSignIn(val password: String, val access: String) {
     override fun toString() = "SavedSignIn([redacted])"
 }
-enum class ApiProblem { ADDRESS, AUTHENTICATION, FORBIDDEN, RATE_LIMIT, CONNECTION, SERVER, SAVED_SIGN_IN }
+enum class ApiProblem { ADDRESS, AUTHENTICATION, FORBIDDEN, RATE_LIMIT, CONNECTION, SERVER, SAVED_SIGN_IN, REMOVAL_LOCAL_ONLY }
 class NasException(val problem: ApiProblem, val httpStatus: Int? = null, val publicReason: String? = null) : Exception(problem.name)

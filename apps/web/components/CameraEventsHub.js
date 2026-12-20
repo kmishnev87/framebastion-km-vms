@@ -17,7 +17,7 @@ import CameraEventPreferences from "./CameraEventPreferences";
 import { mergeEventPreferenceDraft } from "../lib/cameraEventPreferences";
 import { OperationDialog, OperationToast } from "./OperationFeedback";
 import { eventIsSelected, filteredSelectionBody, selectedEventCount, snapshotHistoryQuery, toggleSnapshotEvent } from "../lib/cameraEventSelection";
-import { silenceWatchedCameraEvent } from "../lib/cameraEventAttention";
+import { enqueueArrivals, silenceWatchedCameraEvent } from "../lib/cameraEventAttention";
 import { acceptMigrationRevision, migrationRevisionFor } from "../lib/migrationActivityWatch";
 
 let cached = { session: "", cursor: null, unread: 0, attention: null };
@@ -70,7 +70,9 @@ export default function CameraEventsHub({ currentUser }) {
   const [busy, setBusy] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [errorToast, setErrorToast] = useState(null);
-  const [eventToast, setEventToast] = useState(null);
+  const [arrivals, setArrivals] = useState([]);
+  const eventToast = arrivals[0];
+  const dismissArrival = () => setArrivals(items => items[0] === eventToast ? items.slice(1) : items);
   const preferenceServerRef = useRef(null);
   const generation = useRef(0);
   const openedReads = useRef(new Map());
@@ -123,7 +125,7 @@ export default function CameraEventsHub({ currentUser }) {
   }, [detail, open]);
 
   useEffect(() => {
-    setOpen(false); setDetail(null); setEventToast(null); setHistory(null); setPreference(null); clearSelection(); setDeleteTarget(null); setBusy(false);
+    setOpen(false); setDetail(null); setArrivals([]); setHistory(null); setPreference(null); clearSelection(); setDeleteTarget(null); setBusy(false);
     openedReads.current = new Map();
     preferenceServerRef.current = null;
     const owner = ++generation.current;
@@ -136,6 +138,7 @@ export default function CameraEventsHub({ currentUser }) {
     function apply(value) {
       if (!current() || !value || typeof value.cursor !== "string") return;
       if (watchMigration) acceptMigrationRevision(session, value.migration_revision);
+      const markersChanged = !value.markers_version || cached.summary?.markers_version !== value.markers_version;
       const attentionChanged = cached.attention && value.attention_version && cached.attention !== value.attention_version;
       cached = { session, cursor: value.cursor, unread: value.unread_count, attention: value.attention_version, summary: value };
       setUnread(value.unread_count);
@@ -146,13 +149,13 @@ export default function CameraEventsHub({ currentUser }) {
         for (const item of value.items) recentToasts.add(item.id);
         while (recentToasts.size > 64) recentToasts.delete(recentToasts.values().next().value);
         if (notifications.length && document.visibilityState === "visible" && !openRef.current) {
-          setEventToast({ ...notifications.at(-1), timezone: value.timezone });
+          setArrivals(items => enqueueArrivals(items, notifications.map(item => ({ ...item, timezone: value.timezone }))));
         }
         setRefresh(n => n + 1);
         window.dispatchEvent(new CustomEvent(CAMERA_EVENT_REFRESH));
       } else if (value.changed || attentionChanged) {
         setRefresh(n => n + 1);
-        window.dispatchEvent(new CustomEvent(CAMERA_EVENT_REFRESH));
+        window.dispatchEvent(new CustomEvent(CAMERA_EVENT_REFRESH, { detail: { markersChanged } }));
       }
     }
     async function watch(signal, publish) {
@@ -188,7 +191,7 @@ export default function CameraEventsHub({ currentUser }) {
 
   useEffect(() => {
     if (!eventToast) return undefined;
-    const timer = window.setTimeout(() => setEventToast(null), 8000);
+    const timer = window.setTimeout(dismissArrival, 8000);
     return () => window.clearTimeout(timer);
   }, [eventToast]);
 
@@ -251,7 +254,7 @@ export default function CameraEventsHub({ currentUser }) {
       // Read bookkeeping must not prevent opening an already authorized video.
       await markOpened(event, current);
       if (!current()) return;
-      setOpen(false); setDetail(null); setEventToast(null);
+      setOpen(false); setDetail(null); setArrivals([]);
       router.push(target.url);
       if (pathname === (mode === "live" ? "/live" : "/chronology")) window.dispatchEvent(new CustomEvent(CAMERA_EVENT_OPEN, { detail: { id: event.id, mode } }));
     });
@@ -442,10 +445,10 @@ export default function CameraEventsHub({ currentUser }) {
 
   if (!enabled) return null;
   return <>
-    <button className={`topNavItem topNavButton cameraEventsNav ${open ? "active" : ""}`} type="button" title={t("cameraEvents.title")} aria-label={t("cameraEvents.title")} onClick={() => { setOpen(true); setEventToast(null); }}><EventBell/>{unread > 0 ? <span className="cameraEventsBadge">{unread > 99 ? "99+" : unread}</span> : null}</button>
+    <button className={`topNavItem topNavButton cameraEventsNav ${open ? "active" : ""}`} type="button" title={t("cameraEvents.title")} aria-label={t("cameraEvents.title")} onClick={() => { setOpen(true); setArrivals([]); }}><EventBell/>{unread > 0 ? <span className="cameraEventsBadge">{unread > 99 ? "99+" : unread}</span> : null}</button>
     {typeof document !== "undefined" ? createPortal(<>
     <OperationToast toast={errorToast} onClose={() => setErrorToast(null)}/>
-    {eventToast ? <aside className="cameraEventArrival" role="status"><button className="cameraEventArrivalClose" type="button" aria-label={t("cameraEvents.close")} onClick={() => setEventToast(null)}>×</button><strong>{eventToast.camera_name}</strong><span>{t(eventLabelKey(eventToast))}{eventObjectLabelKeys(eventToast).map(key => ` · ${t(key)}`).join("")}</span><time dateTime={eventToast.occurred_at}>{formatProductDateTime(eventToast.occurred_at, eventToast.timezone, locale)}</time>{rowActions(eventToast)}</aside> : null}
+    {eventToast ? <aside className="cameraEventArrival" role="status"><button className="cameraEventArrivalClose" type="button" aria-label={t("cameraEvents.close")} onClick={dismissArrival}>×</button><strong>{eventToast.camera_name}</strong><span>{t(eventLabelKey(eventToast))}{eventObjectLabelKeys(eventToast).map(key => ` · ${t(key)}`).join("")}</span><time dateTime={eventToast.occurred_at}>{formatProductDateTime(eventToast.occurred_at, eventToast.timezone, locale)}</time>{rowActions(eventToast)}</aside> : null}
     <OperationDialog backgrounded={Boolean(detail || deleteTarget)} dialog={open ? { id: "camera-events", title: `${t("cameraEvents.title")}${unread ? ` · ${unread}` : ""}`, tone: "neutral", className: "cameraEventsDialog", overlayClassName: "cameraEventsHubOverlay", closeLabel: t("cameraEvents.close"), showFooterClose: false,
       content: <div className="cameraEventsPanel" style={{ "--camera-events-scrollbar": `${scrollbarWidth}px` }}>
         <div className="cameraEventsTabs">

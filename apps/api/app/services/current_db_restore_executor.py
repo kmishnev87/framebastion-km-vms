@@ -480,6 +480,18 @@ def _restore(
             mutation_started=True,
         )
     _pg_restore(url, dump_path)
+    # Neither a source restore nor a rollback may reactivate phone endpoints
+    # from a backup. Preserve personal notification preferences and history.
+    from app.services.mobile_push_store import revoke
+    from app.services.camera_events import reset_restored_badge_epoch
+    db, engine = _session()
+    try:
+        revoke(db)
+        reset_restored_badge_epoch(db)
+        db.commit()
+    finally:
+        db.close()
+        engine.dispose()
     return {
         "artifact_id": artifact_id,
         "mode": mode,

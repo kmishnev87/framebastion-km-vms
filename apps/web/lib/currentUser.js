@@ -27,6 +27,13 @@ let removeAuthListeners = null;
 const listeners = new Set();
 const verifiedUserSessions = new WeakMap();
 
+export function clipOwnerId() {
+  const user = state.currentUser;
+  const session = getAuthToken();
+  return user && session && verifiedUserSessions.get(user) === session && Number.isSafeInteger(user.id)
+    ? String(user.id) : "";
+}
+
 export function cameraWatchScopeFor(user, session) {
   return user && verifiedUserSessions.get(user) === session ? user.event_watch_scope || "" : "";
 }

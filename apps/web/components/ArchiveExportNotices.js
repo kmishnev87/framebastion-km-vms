@@ -2,15 +2,18 @@
 
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { apiFetch } from "../lib/api";
+import { apiFetch, captureAuthSession } from "../lib/api";
+import { useCurrentUser, clipOwnerId } from "../lib/currentUser";
 import { useAuthSession } from "../lib/useAuthSession";
 import { useLocaleText } from "../lib/i18n";
-import { activeClipStatuses, activityChanged, activityKey, activitySnapshot, archiveClipOpen, changeClipNotice, pendingClipNotices } from "../lib/archiveExportActivity";
+import { activeClipStatuses, activityChanged, activityKey, activitySnapshot, archiveClipOpen, changeClipNotice, clipNotices, pendingClipNotices } from "../lib/archiveExportActivity";
 import useArchiveExport from "../lib/useArchiveExport";
 import ArchiveExportDialog, { ArchiveClipCloseButton } from "./ArchiveExportDialog";
 
 export default function ArchiveExportNotices() {
   const session = useAuthSession();
+  const { currentUser } = useCurrentUser();
+  const owner = currentUser && clipOwnerId();
   const copy = useLocaleText("archiveClips");
   const controller = useArchiveExport();
   const [ready, setReady] = useState([]);
@@ -23,7 +26,8 @@ export default function ArchiveExportNotices() {
     return () => document.removeEventListener("fullscreenchange", hostChanged);
   }, []);
   useEffect(() => {
-    if (!session) return;
+    if (!session || !owner) return;
+    const misses = new Map(), current = captureAuthSession();
     let timer, controller, stopped = false;
     function schedule(delay = 1200) {
       clearTimeout(timer);
@@ -37,22 +41,32 @@ export default function ArchiveExportNotices() {
       let delay = 30000;
       try {
         const { items } = await apiFetch(`/archive/exports/activity?ids=${ids.join(",")}`, { signal: controller.signal });
-        if (stopped) return;
+        if (stopped || !current() || owner !== clipOwnerId()) return;
         window.dispatchEvent(new CustomEvent(activitySnapshot, { detail: items }));
-        const observed = new Set(pendingClipNotices());
-        const readyNow = items.filter(row => row.download_ready && observed.has(row.id));
-        setReady(readyNow);
-        for (const row of items) if (!row.download_ready && !activeClipStatuses.has(row.status)) changeClipNotice(row.id, false);
+        const observed = new Set(pendingClipNotices(owner));
+        const byId = new Map(items.map(row => [row.id, row]));
+        for (const id of ids) {
+          if (!observed.has(id)) continue;
+          const row = byId.get(id);
+          if (!row) {
+            const count = (misses.get(id) || 0) + 1;
+            misses.set(id, count);
+            if (count >= 3) changeClipNotice(id, false);
+            continue;
+          }
+          misses.delete(id);
+          if (row.download_ready) changeClipNotice(id, true, row);
+          else if (!activeClipStatuses.has(row.status)) changeClipNotice(id, false);
+        }
         if (items.some(row => activeClipStatuses.has(row.status))) delay = 4000;
       } catch (_) { /* A slow/offline server is not a failed export. */ }
       finally { controller = null; schedule(delay); }
     }
     function refresh() {
-      const ids = new Set(pendingClipNotices());
-      setReady(previous => previous.filter(row => ids.has(row.id)));
+      setReady(clipNotices(owner).filter(row => row.ready));
       schedule();
     }
-    const storage = event => { if (!event.key || event.key === activityKey) refresh(); };
+    const storage = event => { if (!event.key || event.key === activityKey + owner) refresh(); };
     window.addEventListener(activityChanged, refresh);
     window.addEventListener("storage", storage);
     document.addEventListener("visibilitychange", refresh);
@@ -62,14 +76,14 @@ export default function ArchiveExportNotices() {
       document.removeEventListener("visibilitychange", refresh);
       window.removeEventListener(activityChanged, refresh); window.removeEventListener("storage", storage);
     };
-  }, [session]);
+  }, [session, owner]);
 
   function dismiss(id) { changeClipNotice(id, false); setReady(list => list.filter(item => item.id !== id)); }
   function open(id) {
     if (window.dispatchEvent(new CustomEvent(archiveClipOpen, { cancelable: true, detail: id }))) setDialog(id);
     dismiss(id);
   }
-  return session && host ? createPortal(<>
+  return session && owner && host ? createPortal(<>
     {dialog ? <ArchiveExportDialog key={dialog} controller={controller} initialJob={dialog} onClose={() => setDialog("")} /> : null}
     {ready.length ? <div className="archiveClipReadyToast" role="status">
       <strong>{ready[0].is_package ? copy.packageReadyToDownload : copy.readyToDownload}</strong>

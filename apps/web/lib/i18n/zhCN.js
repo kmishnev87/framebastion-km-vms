@@ -109,6 +109,7 @@ export const zhCNDictionary = {
       "unsupported": "ONVIF事件不可用",
       "disabled": "事件接收已关闭",
       "other_receiver": "接收器运行中",
+      "credentials_conflict": "请检查启用镜头的凭据",
       "capacity_limit": "已达到连接上限"
     },
     "errors": {

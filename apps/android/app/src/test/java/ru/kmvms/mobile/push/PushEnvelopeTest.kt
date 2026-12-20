@@ -47,6 +47,29 @@ class PushEnvelopeTest {
         for (value in listOf("2026-11-14T10:30:00", "not-a-time", "2026-99-14T10:30:00Z"))
             assertTrue(runCatching { PushEnvelope.parse(body().put("occurred_at", value).toString().toByteArray()) }.isFailure)
     }
+    @Test fun tenMinutesAreInclusiveEvenForOlderServerPayloads() {
+        val message = PushEnvelope.parse(body().toString().toByteArray())
+        val boundary = message.occurred.plusSeconds(600)
+        assertFalse(message.isOverdue(boundary))
+        assertTrue(message.isOverdue(boundary.plusMillis(1)))
+        assertFalse(message.copy(test = true).isOverdue(boundary.plusSeconds(60)))
+        for (kind in listOf("fire", "tamper")) {
+            val alarm = PushEnvelope.parse(body().put("kind", kind).toString().toByteArray())
+            assertFalse(alarm.isOverdue(boundary.plusSeconds(300)))
+        }
+    }
+    @Test fun summaryHasOnlyBoundedEventIdsAndOpensTheRightProfile() {
+        fun summary(ids: List<String>) = JSONObject().put("v", 1).put("type", "missed_events")
+            .put("event_ids", org.json.JSONArray(ids)).toString().toByteArray()
+        assertEquals(setOf(event), missedEventIds(summary(listOf(event, event))))
+        assertNull(missedEventIds(summary(listOf("other"))))
+        assertNull(missedEventIds(summary(List(49) { event })))
+        assertNull(missedEventIds(body().toString().toByteArray()))
+        val route = NotificationNavigation.parse("kmvms://notification/$profile/history")
+        assertEquals(profile, route?.profileId)
+        assertNull(route?.eventId)
+        assertNull(NotificationNavigation.parse("kmvms://notification/unknown/history"))
+    }
     @Test fun explicitNotificationRoutesCannotBecomeExternalAddresses() {
         val parsed = NotificationNavigation.parse("kmvms://notification/$profile/$event/archive")
         assertEquals(profile, parsed?.profileId)

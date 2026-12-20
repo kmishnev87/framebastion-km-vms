@@ -56,6 +56,19 @@ def test_explicit_choice_persists_in_existing_settings(db, monkeypatch, mode):
     assert response["recording_format_change"]["state"] == "applied"
 
 
+def test_only_changed_fields_are_guarded(db):
+    row = get_system_settings(db)
+    row.language, row.timezone = "en", "UTC"
+    db.commit()
+    with pytest.raises(HTTPException) as conflict:
+        patch_settings(SettingsUpdateRequest(language="ru", expected_settings={"language": "zh-CN"}),
+                       FakeRequest(), db=db, current_user=actor())
+    assert conflict.value.status_code == 409
+    updated = patch_settings(SettingsUpdateRequest(language="ru", expected_settings={"language": "en"}),
+                             FakeRequest(), db=db, current_user=actor())
+    assert updated["language"] == "ru" and updated["timezone"] == "UTC"
+
+
 def test_choice_rejection_does_not_save_other_settings(db):
     row = get_system_settings(db)
     original_zone = row.timezone

@@ -220,7 +220,25 @@ def _seed_backup(source_url: str, tmp_path: Path, owner_password: str) -> dict:
         engine.dispose()
 
 
-def test_manual_create_validates_real_disposable_restore_without_touching_source(disposable_databases, tmp_path):
+def test_trial_checks_working_disk_and_busy_target(tmp_path, monkeypatch):
+    from app.services import restore_maintenance as svc
+    from unittest.mock import Mock
+    db = Mock()
+    monkeypatch.setattr(svc.settings, "maintenance_control_root", str(tmp_path))
+    db.execute.return_value.one.return_value = (8000, 0)
+    monkeypatch.setattr(svc.shutil, "disk_usage", lambda _: Mock(free=100))
+    with pytest.raises(svc.RestoreMaintenanceBlocked) as caught:
+        svc._check_trial_capacity(db, {})
+    assert caught.value.status == "insufficient_free_space"
+    db.execute.return_value.one.return_value = (8000, 1)
+    with pytest.raises(svc.RestoreMaintenanceBlocked) as caught:
+        svc._check_trial_capacity(db, {})
+    assert caught.value.status == "validation_target_busy"
+
+
+def test_manual_create_validates_real_disposable_restore_without_touching_source(disposable_databases, tmp_path, monkeypatch):
+    from app.core.config import settings
+    monkeypatch.setattr(settings, "maintenance_control_root", str(tmp_path))
     source_url, _target_url, password = disposable_databases
     engine = create_engine(source_url)
     Session = sessionmaker(bind=engine, autoflush=False)

@@ -41,6 +41,15 @@ object PushLifecycle {
         val remote = try {
             api.json("api/mobile/push/devices/${binding.instance}") as JSONObject
         } catch (cancelled: CancellationException) { throw cancelled }
+        catch (error: ru.kmvms.mobile.data.NasException) {
+            // After a restore or a fresh login the old registration is gone.
+            // Only the authenticated, still-current profile may re-establish it.
+            if (error.httpStatus == 404 && current() &&
+                store.renew(profileId, expectedRevision = binding.revision) != null) {
+                PushUploadWorker.enqueue(context, profileId)
+            }
+            return
+        }
         catch (_: Exception) { return }
         if (!current()) return
         when (PushRecovery.forServer(binding.revision, remote.optInt("revision", -1),
@@ -49,7 +58,8 @@ object PushLifecycle {
                 PushUploadWorker.enqueue(context, profileId)
             }
             PushRecovery.NEEDS_SERVICE -> store.status(profileId, PushStatus.SERVER_REJECTED, binding.revision)
-            PushRecovery.NONE -> if (binding.enabled && remote.has("preview_updates") && !remote.optBoolean("preview_updates")) {
+            PushRecovery.NONE -> if (binding.enabled && ((remote.has("preview_updates") && !remote.optBoolean("preview_updates")) ||
+                (remote.has("missed_summary") && !remote.optBoolean("missed_summary")))) {
                 if (store.renew(profileId, expectedRevision = binding.revision) != null) {
                     PushUploadWorker.enqueue(context, profileId)
                 }

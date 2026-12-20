@@ -340,6 +340,9 @@
     focusOnExit = tile.full;
     gridScrollBeforeFullscreen = grid.scrollTop;
     fullTile = tile;
+    for (const other of tiles.values()) {
+      if (other !== tile) closeMedia(other);
+    }
     shell.dataset.tileFullscreen = "true";
     applyWorkspaceFullscreen();
     tile.node.classList.add("fullscreen");
@@ -504,6 +507,7 @@
     $("ruler-cursor").style.left=((position-index.from)/span*100)+"%";
     let loading=false;
     for (const tile of tiles.values()) {
+      if (fullTile && tile !== fullTile) continue;
       const prepared=prepareTile(tile,position,now);
       state(tile,prepared);
       loading ||= prepared==="loading";
@@ -515,7 +519,7 @@
       clockRunning=run; clockAt=now; clockWall=position;
     }
     for (const tile of tiles.values()) {
-      if (run && tile.viewport.dataset.state==="ready") playTile(tile);
+      if (run && (!fullTile || tile === fullTile) && tile.viewport.dataset.state==="ready") playTile(tile);
       else if (!tile.video.paused) tile.video.pause();
     }
     if (play.getAttribute("aria-pressed") !== String(shouldPlay) || !play.title) {

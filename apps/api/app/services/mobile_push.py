@@ -20,7 +20,8 @@ from app.services.camera_event_frame_work import FIRST_PUSH_SECONDS
 from app.services.mobile_push_transport import PushDeliveryError, send_push, validate_subscription
 from app.services import mobile_push_store as store
 from app.services import mobile_preview_store as previews
-from app.services.storage_operations_foundation import acquire_worker_lease, release_worker_lease, renew_worker_lease
+from app.services import mobile_delivery_queue as delivery
+from app.services.storage_operations_foundation import acquire_worker_lease, release_worker_lease, check_worker_lease
 from app.services.timezone_contract import timezone_context
 
 MAX_USER_DEVICES = 16
@@ -51,7 +52,7 @@ def status(row, *, preview_updates=False):
             "last_sent_at": row.last_sent_at.isoformat() + "Z" if row.last_sent_at else None}
 
 
-def register_device(db, user_id, device_id, revision, label, enabled, subscription, *, badge_enabled=False, preview_updates=False):
+def register_device(db, user_id, device_id, revision, label, enabled, subscription, *, badge_enabled=False, preview_updates=False, missed_summary=False, session=None):
     normalized = validate_subscription(subscription) if enabled or badge_enabled else None
     configuration = {"label": label, "enabled": enabled, "subscription": normalized}
     if badge_enabled:
@@ -59,16 +60,28 @@ def register_device(db, user_id, device_id, revision, label, enabled, subscripti
     preview_updates = enabled and preview_updates
     if preview_updates:
         configuration["preview_updates"] = True
+    missed_summary = enabled and missed_summary
+    if missed_summary:
+        configuration["missed_summary"] = True
     # Preserve exact fingerprints of existing clients which never opted in.
     material = json.dumps(configuration, sort_keys=True, separators=(",", ":"))
     fingerprint = hashlib.sha256(material.encode()).hexdigest()
     # The account lock serializes creation/quota checks, not network delivery.
     db.query(User).filter(User.id == user_id).with_for_update().one()
+    if session is not None:
+        from app.core.user_sessions import validate_user_session_generation
+        try:
+            validate_user_session_generation({"uid": user_id, "usg": session[0], "asg": session[1]})
+        except (ValueError, OSError):
+            raise PermissionError from None
+    bound = store.binding(user_id, create=True) + ":" + fingerprint
     row = store.by_user(db, user_id, device_id, lock=True)
-    if row and (revision < row.revision or revision == row.revision and fingerprint != row.configuration_hash):
+    if row and (revision < row.revision or revision == row.revision and fingerprint != row.configuration_hash.split(":")[-1]):
         raise ValueError("mobile_push_revision_conflict")
-    if row and revision == row.revision:
+    if row and revision == row.revision and row.configuration_hash == bound:
         return status(row, preview_updates=preview_updates)
+    if row and not store.current(user_id, row.configuration_hash):
+        row.enabled = False
     now = events.now_utc()
     if row is None:
         # Reinstalled phones do not fill the account forever with expired routes.
@@ -76,6 +89,8 @@ def register_device(db, user_id, device_id, revision, label, enabled, subscripti
             expired = store.decode(previous)
             if expired and expired.registered_at < now - timedelta(days=REGISTRATION_DAYS):
                 previews.configure(db, expired, False)
+                expired.enabled = False
+                delivery.configure(db, expired)
                 db.delete(previous)
         db.flush()
         if store.query(db).filter(UserWorkspaceLayout.user_id == user_id).count() >= MAX_USER_DEVICES:
@@ -90,7 +105,7 @@ def register_device(db, user_id, device_id, revision, label, enabled, subscripti
         row.cursor_at = max(now, latest.created_at) if latest else now
         row.cursor_id = latest.id if latest and latest.created_at >= now else ZERO_ID
     new_activation = enabled and not row.enabled
-    row.label, row.revision, row.configuration_hash = label, revision, fingerprint
+    row.label, row.revision, row.configuration_hash = label, revision, bound
     row.subscription_encrypted = encrypt_text(json.dumps(normalized)) if normalized else None
     row.enabled, row.registered_at = enabled, now
     row.badge_enabled = badge_enabled
@@ -100,6 +115,7 @@ def register_device(db, user_id, device_id, revision, label, enabled, subscripti
     row.retry_at, row.failures, row.last_status = None, 0, "registered" if enabled else "disabled"
     row.save()
     previews.configure(db, row, preview_updates, reset=new_activation)
+    delivery.configure(db, row, missed_summary, reset=new_activation)
     if badge_enabled:
         from app.services.mobile_badges import snapshot
         snapshot(db, user_id)
@@ -139,7 +155,7 @@ def event_payload(event, *, update_preview=False):
 
 def send_test(db, user_id, device_id, *, sender=send_push):
     row = store.by_user(db, user_id, device_id, lock=True)
-    if row is None or not row.enabled:
+    if row is None or not row.enabled or not store.current(user_id, row.configuration_hash):
         raise ValueError("mobile_push_device_not_found")
     now = events.now_utc()
     if row.last_test_at and (now - row.last_test_at).total_seconds() < 30:
@@ -173,6 +189,94 @@ def _after(row, time_column):
         (time_column == row.cursor_at) & (envelope.id > row.cursor_id))
 
 
+def _pick(db, device, now, defer):
+    """Scan once, then consider independent retries. Caller holds the phone lock."""
+    queue = delivery.Pending(db, device, delivery.get(db, device))
+    cutoff = now - timedelta(hours=DELIVERY_TTL_HOURS)
+    stamp = _delivery_time(db)
+    batch = events.event_query(db).add_columns(stamp.label("delivery_at")).filter(
+        events.AuditEvent.created_at >= cutoff, _after(device, stamp)
+    ).order_by(stamp, events.AuditEvent.id).limit(delivery.BATCH).all()
+    if not batch and not queue.items:
+        return None, False
+    ctx = timezone_context(db)
+    preference = events.preferences(db, device.user_id)[0]
+    changed = False
+    summary = []
+
+    def eligible(record, queued_at):
+        nonlocal changed
+        data = events.serialize(record, ctx=ctx)
+        if queued_at < cutoff or not events.event_notification_allowed(db, device.user_id, preference, data, ctx):
+            queue.items.pop(record.id, None)
+            changed = True
+            return None
+        if delivery.overdue(data, now):
+            if queue.summaries:
+                summary.append((record.id, queued_at))
+            else:
+                queue.items.pop(record.id, None)
+                changed = True  # Legacy clients retain history and their unread badge only.
+            return None
+        meta = record.event_metadata or {}
+        missing = not data.get("snapshot_available")
+        # Waiting for the publication lock must not buy another two seconds.
+        started = record.created_at
+        if meta.get("receipt_time"):
+            try:
+                started = min(started, datetime.fromisoformat(meta["receipt_time"]).astimezone(timezone.utc).replace(tzinfo=None))
+            except (TypeError, ValueError, OverflowError):
+                pass
+        deadline = started + timedelta(seconds=FIRST_PUSH_SECONDS)
+        if missing and meta.get("photo_fast") is True and now < deadline:
+            queue.hold(record.id, deadline)
+            if defer:
+                defer(deadline)
+            return None
+        preview = bool(data.get("camera_id") and missing and meta.get("photo_pending", not data.get("ai"))
+                       and previews.get(db, device) is not None)
+        return ([record.id], queued_at, event_payload(data, update_preview=preview), preview, "event")
+
+    retry_ids = queue.due(now, defer)
+    chosen = None
+    for record, queued_at in batch:
+        device.cursor_at, device.cursor_id = queued_at, record.id
+        if record.id in queue.items:
+            continue
+        chosen = eligible(record, queued_at)
+        if chosen:
+            break
+    if not chosen and retry_ids:
+        rows = events.event_query(db).add_columns(stamp.label("delivery_at")).filter(
+            events.AuditEvent.created_at >= cutoff, events.AuditEvent.id.in_(retry_ids)).all()
+        lookup = {record.id: (record, queued_at) for record, queued_at in rows}
+        for key in retry_ids:
+            if key not in lookup:
+                queue.items.pop(key, None)  # deleted or expired
+                changed = True
+                continue
+            chosen = eligible(*lookup[key])
+            if chosen:
+                break
+    if not chosen and summary:
+        group, summary = summary[:delivery.BATCH], summary[delivery.BATCH:]
+        ids = [item[0] for item in group]
+        payload = json.dumps({"v": 1, "type": "missed_events", "event_ids": ids}, separators=(",", ":"))
+        chosen = (ids, group[0][1], payload, False, "missed_events")
+    for identifier, queued_at in summary:
+        queue.hold(identifier, queued_at)
+    if chosen:
+        # Durable before leaving the transaction, including process death
+        # during HTTPS. A retry is deduplicated by event ID on the phone.
+        for key in chosen[0]:
+            queue.hold(key, now)
+    if batch:
+        device.save()
+    if batch or changed or chosen:
+        queue.save()
+    return chosen, changed or len(batch) == delivery.BATCH
+
+
 def deliver_one(factory, device_id, owner, *, sender=send_push, defer=None):
     """One fenced attempt, with no database transaction held during HTTPS I/O.
 
@@ -186,7 +290,7 @@ def deliver_one(factory, device_id, owner, *, sender=send_push, defer=None):
             now = events.now_utc()
             if row is None or not row.enabled:
                 return False
-            if row.retry_at and row.retry_at > now:
+            if row.retry_at and now < row.retry_at <= now + timedelta(seconds=30):
                 if defer:
                     defer(row.retry_at)
                 return False
@@ -200,77 +304,63 @@ def deliver_one(factory, device_id, owner, *, sender=send_push, defer=None):
             now = events.now_utc()
             if row is None or not row.enabled:
                 return False
-            if row.retry_at and row.retry_at > now:
+            if row.retry_at and now < row.retry_at <= now + timedelta(seconds=30):
                 if defer:
                     defer(row.retry_at)
                 return False
             user = db.get(User, row.user_id)
-            if not user or not user.is_active or not user_has_permission(user.role, "view_live") or row.registered_at < now - timedelta(days=REGISTRATION_DAYS):
+            owner_id, fingerprint = row.user_id, row.configuration_hash
+            if (not user or not user.is_active or not user_has_permission(user.role, "view_live")
+                    or row.registered_at < now - timedelta(days=REGISTRATION_DAYS)
+                    or not store.current(owner_id, fingerprint)):
                 row.enabled, row.badge_enabled, row.subscription_encrypted, row.last_status = False, False, None, "registration_inactive"
                 row.save()
                 previews.configure(db, row, False)
+                delivery.configure(db, row)
                 db.commit()
                 return True
-            time_column = _delivery_time(db)
-            candidate = events.event_query(db).add_columns(time_column.label("delivery_at")).filter(
-                events.AuditEvent.created_at >= now - timedelta(hours=DELIVERY_TTL_HOURS), _after(row, time_column)
-            ).order_by(time_column, events.AuditEvent.id).first()
-            event = candidate[0] if candidate else None
             revision = row.revision
-            ready_id, remember_preview = None, False
-            if event is None:
+            selected, progressed = _pick(db, row, now, defer)
+            if selected:
+                ids, cursor, payload, remember_preview, kind = selected
+                identifier = ids[0]
+                ready_id = None
+            else:
                 preview = previews.get(db, row)
                 ready_id = previews.next_ready(db, preview, now, defer) if preview is not None else None
                 if ready_id is None:
-                    if db.dirty:
-                        db.commit()
-                    return False
-                allowed = True
+                    db.commit()
+                    return progressed
+                kind = "snapshot_ready"
                 payload = json.dumps({"v": 1, "type": "snapshot_ready", "event_id": ready_id}, separators=(",", ":"))
-            else:
-                cursor, identifier = candidate.delivery_at, event.id
-                ctx = timezone_context(db)
-                serialized = events.serialize(event, ctx=ctx)
-                preference = events.preferences(db, user.id)[0]
-                allowed = cursor >= now - timedelta(hours=DELIVERY_TTL_HOURS) and events.event_notification_allowed(
-                    db, user.id, preference, serialized, ctx)
-                data = event.event_metadata or {}
-                missing = not serialized.get("snapshot_available")
-                photo_deadline = event.created_at + timedelta(seconds=FIRST_PUSH_SECONDS)
-                if allowed and missing and data.get("photo_fast") is True and now < photo_deadline:
-                    if defer is not None:
-                        defer(photo_deadline)
-                    return False
-                pending = data.get("photo_pending", not serialized.get("ai"))
-                remember_preview = bool(allowed and serialized.get("camera_id") and missing and pending
-                                        and previews.get(db, row) is not None)
-                payload = event_payload(serialized, update_preview=remember_preview) if allowed else None
             try:
-                subscription = json.loads(decrypt_text(row.subscription_encrypted)) if allowed else None
+                subscription = json.loads(decrypt_text(row.subscription_encrypted))
             except Exception:
                 subscription = None
             db.commit()
         failure = None
-        if allowed:
-            send_started = events.now_utc()
-            send_clock = time.monotonic()
-            try:
-                if not subscription:
-                    raise PushDeliveryError("push_registration_invalid", permanent=True)
-                sender(subscription, payload)
-            except PushDeliveryError as exc:
-                failure = exc
-            except Exception:
-                failure = PushDeliveryError("push_delivery_unavailable")
-            if ready_id is None:
-                # Correlate with PUSH_PARSED on the phone. No endpoint, credentials,
-                # device identifier, payload or provider response goes into the log.
-                _delivery_log.info("push_dispatch event=%s state=%s queued=%s sent=%s accepted=%s elapsed_ms=%d",
-                                   identifier, "failed" if failure else "accepted", push_timestamp(cursor),
-                                   push_timestamp(send_started), "-" if failure else push_timestamp(events.now_utc()),
-                                   round((time.monotonic() - send_clock) * 1000))
+        send_started = events.now_utc()
+        send_clock = time.monotonic()
+        try:
+            if not subscription:
+                raise PushDeliveryError("push_registration_invalid", permanent=True)
+            if not store.current(owner_id, fingerprint):
+                return True
+            sender(subscription, payload)
+        except PushDeliveryError as exc:
+            failure = exc
+        except Exception:
+            failure = PushDeliveryError("push_delivery_unavailable")
+        ended = events.now_utc()
+        _delivery_log.info(
+            "push_dispatch event=%s state=%s queued=%s sent=%s accepted=%s elapsed_ms=%d type=%s queue_ms=%s reason=%s count=%d",
+            ready_id or identifier, "failed" if failure else "accepted",
+            "-" if ready_id else push_timestamp(cursor), push_timestamp(send_started),
+            "-" if failure else push_timestamp(ended), round((time.monotonic() - send_clock) * 1000), kind,
+            "-" if ready_id else max(0, round((send_started - cursor).total_seconds() * 1000)),
+            failure.diagnostic if failure else "-", 1 if ready_id else len(ids))
         with factory() as db:
-            renew_worker_lease(db, handle, lease_seconds=45)
+            check_worker_lease(db, handle, for_update=True)
             row = store.get(db, device_id, lock=True)
             # A concurrent logout/endpoint rotation wins over this old result.
             if row is None or not row.enabled or row.revision != revision:
@@ -281,24 +371,32 @@ def deliver_one(factory, device_id, owner, *, sender=send_push, defer=None):
                     previews.finished(preview, ready_id, events.now_utc(), failure)
                     db.commit()
                 return True
+            queue = delivery.Pending(db, row, delivery.get(db, row))
             if failure:
                 row.failures = min(20, row.failures + 1)
                 row.last_status = failure.code
                 if failure.permanent:
                     row.enabled, row.badge_enabled, row.subscription_encrypted, row.retry_at = False, False, None, None
                     previews.configure(db, row, False)
+                    delivery.configure(db, row)
                 else:
-                    row.retry_at = events.now_utc() + timedelta(seconds=min(1800, 30 * 2 ** min(row.failures - 1, 6)))
+                    for key in ids:
+                        queue.retry(key, ended)
+                    queue.save()
+                    # One failed item must not block a new event. Repeated
+                    # transport failures rate-limit this phone, not the NAS.
+                    if row.failures >= 2:
+                        row.retry_at = ended + timedelta(seconds=min(30, 5 * 2 ** min(3, row.failures - 2)))
             else:
-                row.cursor_at, row.cursor_id = cursor, identifier
-                row.retry_at, row.failures = None, 0
-                row.last_status = "service_accepted" if allowed else "filtered"
-                if allowed:
-                    row.last_sent_at = events.now_utc()
+                for key in ids:
+                    queue.items.pop(key, None)
+                queue.save()
+                row.retry_at, row.failures, row.last_status = None, 0, "service_accepted"
+                row.last_sent_at = ended
                 if remember_preview:
                     preview = previews.get(db, row)
                     if preview is not None:
-                        previews.remember(preview, identifier, events.now_utc())
+                        previews.remember(preview, identifier, ended)
             row.save()
             db.commit()
         return True

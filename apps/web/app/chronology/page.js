@@ -1273,15 +1273,15 @@ export default function ChronologyPage() {
     return formatProductTimestampParam(timelineTs || currentTs || getNow());
   }
 
-  async function startQuickDownloadForCamera(cameraId, { notify = true } = {}) {
+  async function startQuickDownloadForCamera(cameraId, { notify = true, batch = null } = {}) {
     const ownerSession = workspaceSession;
     const generation = workspaceGenerationRef.current;
     const operation = { isCurrent: () => isWorkspaceCurrent(ownerSession, generation) };
     setDownloadChooserOpen(false);
     try {
-      setQuickDownloadBusy(true);
-      const timestamp = quickDownloadTimestamp();
-      const playback = visibleTiles.map((tile) => playbackMapRef.current[tile.id])
+      if (!batch) setQuickDownloadBusy(true);
+      const timestamp = batch ? batch.timestamp : quickDownloadTimestamp();
+      const playback = batch ? batch.playback : visibleTiles.map((tile) => playbackMapRef.current[tile.id])
         .find((item) => item?.hasVideo && String(item.cameraId) === String(cameraId));
       await startChronologyCurrentRecordingDownload(cameraId, timestamp, playback, operation);
       if (!operation.isCurrent()) return;
@@ -1302,7 +1302,7 @@ export default function ChronologyPage() {
       setDownloadResults((prev) => [...prev, { cameraId, name, status: message }].slice(-12));
       showWorkspaceError(`${name}: ${message}`);
     } finally {
-      if (operation.isCurrent()) setQuickDownloadBusy(false);
+      if (!batch && operation.isCurrent()) setQuickDownloadBusy(false);
     }
   }
 
@@ -1310,9 +1310,23 @@ export default function ChronologyPage() {
     if (quickDownloadBusy) return;
     setDownloadChooserOpen(false);
     setDownloadResults([]);
-    for (const cameraId of quickDownloadCameraIds) {
-      await startQuickDownloadForCamera(cameraId, { notify: false });
-      await new Promise((resolve) => setTimeout(resolve, 600));
+    const session = workspaceSession;
+    const generation = workspaceGenerationRef.current;
+    const timestamp = quickDownloadTimestamp();
+    const snapshot = visibleTiles.map(tile => playbackMapRef.current[tile.id]);
+    const queue = quickDownloadCameraIds.map(cameraId => {
+      const row = snapshot.find(item => item?.hasVideo && String(item.cameraId) === String(cameraId));
+      return { cameraId, timestamp, playback: row ? { ...row } : null };
+    });
+    setQuickDownloadBusy(true);
+    try {
+      for (const [index, batch] of queue.entries()) {
+        if (index) await new Promise(resolve => setTimeout(resolve, 600));
+        if (!isWorkspaceCurrent(session, generation)) return;
+        await startQuickDownloadForCamera(batch.cameraId, { notify: false, batch });
+      }
+    } finally {
+      if (isWorkspaceCurrent(session, generation)) setQuickDownloadBusy(false);
     }
   }
 

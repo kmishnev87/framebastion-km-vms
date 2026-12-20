@@ -25,6 +25,28 @@ TEST_URL = os.getenv("KMVMS_MOBILE_POSTGRES_TEST_URL")
 pytestmark = pytest.mark.skipif(not TEST_URL, reason="owned mobile PostgreSQL test URL required")
 
 
+def test_slow_phone_does_not_hold_other_phones_or_duplicate_tasks(monkeypatch):
+    from threading import Event
+    slow, other = Event(), Event()
+    def deliver(_factory, identifier, _owner, **kwargs):
+        if identifier == 1:
+            slow.wait(4)
+        else:
+            other.set()
+        return True
+    monkeypatch.setattr(worker, "deliver_one", deliver)
+    monkeypatch.setattr(worker, "_stop", Event())
+    pending, busy = {1:(True, True), 2:(True, False)}, {}
+    with worker.ThreadPoolExecutor(max_workers=2) as pool:
+        try:
+            worker._dispatch(pool, "test", pending, busy)
+            assert other.wait(2)
+            assert not busy[1].done()
+            assert pending == {1:(False, True)}
+        finally:
+            slow.set()
+
+
 def test_cross_connection_notification_durable_backlog_and_no_idle_polling(monkeypatch):
     address = make_url(TEST_URL)
     name = "mobile_push_" + uuid.uuid4().hex

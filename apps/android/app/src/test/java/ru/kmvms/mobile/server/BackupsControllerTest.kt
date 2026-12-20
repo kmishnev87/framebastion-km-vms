@@ -64,6 +64,32 @@ class BackupsControllerTest {
         val body=JSONObject(attempt.json())
         assertFalse(body.has("password"));assertFalse(body.has("access_token"));assertEquals(attempt,BackupAttempt.parse(attempt.json()))
     }
+    @Test fun integratedValidationIsNeverRepeatedEvenOnFailure() = runBlocking {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        try {
+            for (trial in listOf("passed","failed")) MockWebServer().use { server ->
+                val paths = CopyOnWriteArrayList<String>()
+                server.dispatcher = object : Dispatcher() {
+                    override fun dispatch(request: RecordedRequest): MockResponse {
+                        if(request.method=="GET") return MockResponse().setBody("""{"artifacts":[],"total_count":0,"has_more":false}""")
+                        paths.add(request.path!!)
+                        val id=JSONObject(request.body.readUtf8()).getString("submission_id")
+                        return MockResponse().setBody(JSONObject().put("submission_id",id).put("state","completed")
+                            .put("artifact_id","fixture-backup").put("result",JSONObject().put("restore_validation_status",trial)).toString())
+                    }
+                }
+                val controller=BackupsController(client(server),MemoryStore())
+                try {
+                    withTimeout(5000){controller.state.first{!it.loading}}
+                    controller.start("create")
+                    val done=withTimeout(5000){controller.state.first{it.pending==null && it.operationState!=null}}
+                    assertEquals(if(trial=="passed")"completed" else "failed",done.operationState)
+                    assertEquals(listOf("/api/system/backup/create"),paths.toList())
+                } finally {controller.close();controller.awaitClosed()}
+            }
+        } finally { Dispatchers.resetMain() }
+    }
+
     @Test fun createIncludesDisposableTrialRestoreBeforeReportingCompleted()=runBlocking {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         try{MockWebServer().use{server->

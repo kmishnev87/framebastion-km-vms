@@ -616,10 +616,14 @@ function StorageOperationsPageContent() {
   const loadStatus = useCallback(async ({ silent = false } = {}) => {
     if (!silent) setRefreshing(true);
     try {
-      const [data, settingsData] = await statusReadRef.current.run(() => Promise.all([
-        apiFetch("/storage/status"),
-        apiFetch("/settings").catch(() => null),
-      ]));
+      const data = await statusReadRef.current.run(() => apiFetch("/storage/status"));
+      const policy = data.auto_free_space_policy;
+      const settingsData = typeof policy?.archive_failover_enabled === "boolean" ? {
+        ...policy,
+        auto_free_space_terms_version: policy.terms_version,
+        auto_free_space_acknowledged_terms_version: policy.acknowledged_terms_version,
+        auto_free_space_acknowledgement_required: policy.acknowledgement_required,
+      } : await apiFetch("/settings").catch(() => null);
       setStatus(data);
       statusRef.current = data;
       setSettings(settingsData);
@@ -648,7 +652,7 @@ function StorageOperationsPageContent() {
 
   useEffect(() => {
     if (!canOpenStorage) return undefined;
-    const refresh = () => loadStatus({ silent: true });
+    const refresh = () => { if (!document.hidden) void loadStatus({ silent: true }); };
     window.addEventListener(archiveOperationFinished, refresh);
     return () => window.removeEventListener(archiveOperationFinished, refresh);
   }, [canOpenStorage, loadStatus]);
@@ -681,16 +685,22 @@ function StorageOperationsPageContent() {
 
     let cancelled = false;
     let timer = null;
+    let cycle = 0;
     async function start() {
+      const current = ++cycle;
+      clearTimeout(timer);
+      if (document.hidden || cancelled) return;
       const canContinue = await loadStatus({ silent: true });
-      if (!cancelled && canContinue) {
-        timer = setInterval(() => loadStatus({ silent: true }), REFRESH_MS);
+      if (current === cycle && !cancelled && !document.hidden && canContinue) {
+        timer = setTimeout(start, REFRESH_MS);
       }
     }
+    document.addEventListener("visibilitychange", start);
     start();
     return () => {
       cancelled = true;
-      if (timer) clearInterval(timer);
+      document.removeEventListener("visibilitychange", start);
+      clearTimeout(timer);
     };
   }, [canOpenStorage, currentUser, currentUserStatus, language, loadStatus]);
 
@@ -707,7 +717,7 @@ function StorageOperationsPageContent() {
   const awaitingAttachment = status?.archive_provisioning?.status === "provisioning";
   useEffect(() => {
     if (!awaitingAttachment || !canOpenStorage) return undefined;
-    const timer = setInterval(() => loadStatus({ silent: true }), 3500);
+    const timer = setInterval(() => { if (!document.hidden) void loadStatus({ silent: true }); }, 3500);
     return () => clearInterval(timer);
   }, [awaitingAttachment, canOpenStorage, loadStatus]);
   const serverActivation = status?.archive_root_activation || operations.archive_root_activation || {};

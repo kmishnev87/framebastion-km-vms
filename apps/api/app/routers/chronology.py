@@ -712,7 +712,7 @@ def chronology_download_current_recording(
     camera_id: int = Query(...),
     ts: str = Query(...),
     media_token: str | None = Query(default=None),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_db, scope="function"),
     request: Request = None,
     segment_id: int | None = None,
     archive_root_id: str | None = None,

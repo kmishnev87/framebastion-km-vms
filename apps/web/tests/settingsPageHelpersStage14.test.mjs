@@ -79,6 +79,7 @@ assert.deepEqual(payloadFromDraft(draft), {
   online_mode: "stable",
   hardware_preferred_backend: "qsv",
 });
+assert.deepEqual(payloadFromDraft({...draft, language:"ru"}, draft), {language:"ru", expected_settings:{language:"en"}});
 assert.equal(samePayload(draft, { ...draft }), true);
 assert.equal(samePayload(draft, { ...draft, recordingProfile: "reliability" }), false);
 assert.equal(samePayload(draft, { ...draft, online_mode: "fast" }), false);

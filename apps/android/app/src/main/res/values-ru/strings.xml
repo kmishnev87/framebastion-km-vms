@@ -247,6 +247,8 @@
     <string name="operation_completed">Завершено</string>
     <string name="operation_running">NAS выполняет операцию…</string>
     <string name="operation_unknown">Результат пока не подтверждён. Можно проверить ту же операцию или повторить её без создания дубля.</string>
+    <string name="backup_space_needed">Недостаточно места для проверки. Нужно %1$d МиБ, доступно %2$d МиБ.</string>
+    <string name="profile_removed_locally">Профиль удалён с телефона. NAS не подтвердил отключение уведомлений или выход.</string>
     <string name="operation_failed">NAS не завершил операцию.</string>
     <string name="check_status">Проверить статус</string>
     <string name="create_backup_confirmation">Создать и проверить резервную копию? Текущие настройки NAS и видеоархив не изменятся.</string>
@@ -306,6 +308,8 @@
     <string name="events_video_deleted">Запись удалена.</string>
     <string name="events_video_storage_unavailable">Хранилище записи сейчас недоступно.</string>
     <string name="events_live_fallback">Запись пока недоступна. Открыт онлайн-просмотр.</string>
+    <string name="push_missed_channel">Пропущенные события</string>
+    <string name="push_missed_count">Пропущено событий: %1$d · Открыть историю</string>
     <string name="push_channel">События камер</string>
     <string name="push_phone">Оповещения на этом телефоне</string>
     <string name="push_off">Фоновая доставка от этого NAS выключена.</string>

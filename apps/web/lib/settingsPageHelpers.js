@@ -178,14 +178,25 @@ export function settingsDraftFromApi(data) {
   };
 }
 
-export function payloadFromDraft(draft) {
-  return {
+export function payloadFromDraft(draft, baseline = null) {
+  const values = {
     timezone: timezoneValueForSettings(draft.timezone),
     language: draft.language,
     recording_format: recordingFormatForProfile(draft.recordingProfile),
     online_mode: draft.online_mode === "fast" ? "fast" : "stable",
     hardware_preferred_backend: draft.hardware_preferred_backend || null,
   };
+  if (!baseline) return values;
+  const before = payloadFromDraft(baseline);
+  const patch = {}, expected = {};
+  for (const [field, value] of Object.entries(values)) {
+    if (value === before[field]) continue;
+    patch[field] = value;
+    if (field === "recording_format") patch.expected_recording_format = before[field];
+    else expected[field] = before[field];
+  }
+  if (Object.keys(expected).length) patch.expected_settings = expected;
+  return patch;
 }
 
 export function samePayload(left, right) {
@@ -552,6 +563,14 @@ export function maintenanceBackupOperationResultText(result, t) {
   const operationResult = result?.result && typeof result.result === "object" ? result.result : {};
   const status = String(operationResult.status || result?.status || result?.state || "").trim().toLowerCase();
   const operationLabels = t.maintenanceBackupOperationLabels || {};
+  if (status === "check_failed" && result?.phase === "preflight_failed" && t.maintenanceBackupTrialCauses?.[result.reason]) {
+    const label = kind === "create" ? t.maintenanceBackupCreated : t.maintenanceBackupCheck;
+    const sizes = Number(operationResult.required_bytes) > 0
+      ? " " + Math.ceil(operationResult.required_bytes / 1048576) + " / " + Math.floor(operationResult.available_bytes / 1048576)
+      : "";
+    return { kind, label, title: label, text: t.maintenanceBackupTrialCauses[result.reason] + sizes,
+      successful: false, showReason: false };
+  }
   if (kind === "create" && status === "check_failed" && result?.state === "failed") {
     const cause = t.maintenanceBackupTrialCauses?.[result.reason];
     return {

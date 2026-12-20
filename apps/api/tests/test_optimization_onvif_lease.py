@@ -73,7 +73,7 @@ def test_many_ignored_replies_do_not_renew_or_lock_each_time(history_database, m
         device = SimpleNamespace(topics=lambda: [], profiles=lambda: [], subscribe=lambda: None,
                                  pull=Mock(return_value=[pulse]))
         monkeypatch.setattr(worker, "DeviceClient", lambda *_: device)
-        monkeypatch.setattr(worker, "parse_notification", lambda _: None)
+        monkeypatch.setattr(worker, "parse_notification", lambda message, received, *, frame_clock=None: None)
         monkeypatch.setattr(worker, "ignored_notification", lambda _: True)
         def advance(*_):
             clock[0] += 1

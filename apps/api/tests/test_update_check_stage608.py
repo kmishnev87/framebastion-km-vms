@@ -794,6 +794,33 @@ def test_diagnostic_archive_includes_update_status_without_running_apply(tmp_pat
     assert update["side_effects"]["update_applied"] is False
 
 
+def test_async_check_reconnect_is_read_only_and_shared():
+    import threading, uuid
+    from app.services.update_check_jobs import CheckJobs
+    from fastapi import HTTPException
+    runner, finish = CheckJobs(), threading.Event()
+    calls = []
+    def lookup():
+        calls.append(True)
+        finish.wait(3)
+        return {"status": "current", "check_state": "checked"}
+    key = str(uuid.uuid4())
+    try:
+        assert runner.request(1, key, lookup)["check_state"] == "checking"
+        assert runner.request(1, key, lookup)["check_state"] == "checking"
+        assert runner.request(1, key)["check_state"] == "checking"
+        with pytest.raises(HTTPException) as missing:
+            runner.request(2, key)
+        assert missing.value.status_code == 404
+        finish.set()
+        runner.pending.result(3)
+        assert runner.request(1, key)["status"] == "current"
+        assert len(calls) == 1
+    finally:
+        finish.set()
+        runner.pool.shutdown()
+
+
 def test_version_compare_avoids_lexicographic_bug():
     assert compare_versions("1.0.9", "1.0.10")["ordering"] == "newer_available"
     assert compare_versions("1.0.10", "1.0.9")["ordering"] == "installed_newer_than_channel"

@@ -99,7 +99,7 @@ def test_device_client_consumes_preserved_envelope_not_lossy_typed_topic():
     assert client.frame_clock.offset.total_seconds() == pytest.approx(5, abs=.5)
 
 
-def test_receipt_and_raw_history_are_unchanged_by_the_frame_clock(db, monkeypatch):
+def test_corrected_history_and_frame_agree_and_preserve_raw_clock(db, monkeypatch):
     camera = Camera(id=7, name="Panorama", storage_folder_name="panorama", host="192.0.2.1", port=80,
         protocol="onvif", enabled=True, events_enabled=True,
         recording_policy={"schema_version": 1, "revision": 1, "mode": "events", "source": "camera",
@@ -109,8 +109,8 @@ def test_receipt_and_raw_history_are_unchanged_by_the_frame_clock(db, monkeypatc
     db.commit()
     received = datetime.now(timezone.utc)
     raw = received - timedelta(seconds=5.6)
-    signal = ov.parse_notification(notification(stamp=raw.isoformat()), received.replace(tzinfo=None))
-    signal = replace(signal, frame_clock=ReplyClock(received, timedelta(seconds=5), 0))
+    signal = ov.parse_notification(notification(stamp=raw.isoformat()), received.replace(tzinfo=None),
+                                   frame_clock=ReplyClock(received, timedelta(seconds=5), 0))
     lane = {"id": camera.id, "name": camera.name, "revision": worker.camera_receiving_revision(camera)}
     queue = Mock()
     monkeypatch.setattr(history, "now_utc", lambda: received.replace(tzinfo=None))
@@ -119,9 +119,10 @@ def test_receipt_and_raw_history_are_unchanged_by_the_frame_clock(db, monkeypatc
     assert identifier
     queued = received - timedelta(seconds=.6)
     queue.assert_called_once_with(lane["id"], identifier, lane["revision"], queued,
-                                  received.replace(tzinfo=None), indexed=True)
+                                  received.replace(tzinfo=None))
     row = history.event_query(db).one()
-    assert row.event_metadata["occurred_at"] == raw.isoformat()
+    assert row.event_metadata["occurred_at"] == queued.isoformat()
+    assert row.event_metadata["camera_at"] == raw.isoformat()
     assert row.created_at == received.replace(tzinfo=None)
     # The fast queue callback didn't run capture at all; the same transaction
     # already persisted the exact archive target and the receiver revision.

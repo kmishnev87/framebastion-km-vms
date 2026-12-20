@@ -6,6 +6,8 @@ import re
 import shutil
 import stat
 import uuid
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import datetime
 from functools import lru_cache
 from hashlib import sha256
@@ -261,8 +263,26 @@ def _root_path(root_row) -> Path:
     return archive_root_runtime_path(root_row)
 
 
+_mount_map = ContextVar("retention_mount_map", default=None)
+
+
+@contextmanager
+def mount_map_scope():
+    """Reuse only parsed paths, not access checks or file facts. Nested scopes refresh."""
+    token = _mount_map.set({})
+    try:
+        yield
+    finally:
+        _mount_map.reset(token)
+
+
 def archive_root_runtime_mount_path(root_row, *, entries=None) -> Path:
     root_id = str(getattr(root_row, "id", "") or "")
+    cache = _mount_map.get()
+    if entries is None and cache is not None:
+        if "entries" not in cache:
+            cache["entries"] = _archive_roots_runtime_entries()
+        entries = cache["entries"]
     existing = (_archive_roots_runtime_entries() if entries is None else entries).get(root_id)
     if existing is not None:
         return Path(str(existing["backend_runtime_path"]))

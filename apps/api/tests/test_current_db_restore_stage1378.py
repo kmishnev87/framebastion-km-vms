@@ -68,6 +68,22 @@ def _bind_control_roots(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
         (tmp_path / name).mkdir(parents=True, exist_ok=True)
 
 
+def test_restore_worker_gate_fail_closed(monkeypatch, tmp_path):
+    _bind_control_roots(tmp_path, monkeypatch)
+    assert restore.background_writes_allowed()
+    monkeypatch.setattr(restore, "read_bounded_json", lambda _path: (None, "invalid"))
+    assert not restore.background_writes_allowed()
+    monkeypatch.setattr(restore, "restore_request_contract", lambda value: value)
+    for state, result, allowed in [
+        ("claimed", None, False), ("admitted", None, False),
+        ("terminal", "completed", True), ("terminal", "failed_rolled_back", True),
+        ("terminal", "failed_recovery_required", False),
+    ]:
+        payload = {"state": state, "terminal": {"status": result}}
+        monkeypatch.setattr(restore, "read_bounded_json", lambda _path: (payload, "valid"))
+        assert restore.background_writes_allowed() is allowed
+
+
 def test_current_restore_request_forbids_extra_authority_fields() -> None:
     with pytest.raises(ValidationError):
         CurrentRestoreApplyRequest(
@@ -354,6 +370,30 @@ def test_restore_fault_injection_requires_explicit_test_mode(
         "_pg_restore",
         lambda _url, _path: events.append("pg_restore"),
     )
+    # This fixture replaces pg_restore, so post-import work must be bound
+    # to an owned database, never to the placeholder PostgreSQL hostname.
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from app.db.session import Base
+    from app.models.workspace_layout import UserWorkspaceLayout
+    from app.services import camera_events
+    isolated = create_engine("sqlite://")
+    Base.metadata.create_all(isolated)
+    with Session(isolated) as staged:
+        for key in ("mobile_push:fixture", "push_queue:fixture", "push_preview:fixture", "live"):
+            staged.add(UserWorkspaceLayout(user_id=1, workspace_key=key, layout={}, layout_version=1))
+        camera_events.initialize_attention(staged)
+        old_epoch = camera_events.attention_metadata(staged)["epoch"]
+        staged.commit()
+    def imported():
+        db = Session(isolated)
+        def verify():
+            with Session(isolated) as check:
+                assert [row.workspace_key for row in check.query(UserWorkspaceLayout).all()] == ["live"]
+                assert camera_events.attention_metadata(check)["epoch"] != old_epoch
+            isolated.dispose()
+        return db, SimpleNamespace(dispose=verify)
+    monkeypatch.setattr(executor, "_session", imported)
     monkeypatch.setenv("KMVMS_TEST_FAULT_INJECTION", "1")
     monkeypatch.setenv("KMVMS_RESTORE_TEST_FAILURE_PHASE", phase)
     request = {"operation_id": "restore-" + ("a" * 32)}

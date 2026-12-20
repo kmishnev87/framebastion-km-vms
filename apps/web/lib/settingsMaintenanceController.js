@@ -43,7 +43,7 @@ import {
 } from "./settingsPageHelpers";
 
 const MAINTENANCE_BACKUP_PAGE_SIZE = 5;
-const MAINTENANCE_BACKUP_POLL_INTERVAL_MS = 3000;
+const MAINTENANCE_BACKUP_POLL_INTERVAL_MS = 1500;
 const CURRENT_RESTORE_PENDING_STORAGE_KEY = "km_vms_current_restore_pending_v1";
 const CURRENT_RESTORE_CONFIRMATION_PHRASE = "RESTORE KM VMS";
 const CURRENT_RESTORE_OPERATIONAL_PHASES = [
@@ -245,13 +245,16 @@ export function useSettingsMaintenanceController({
   const maintenanceBackupProgressKind = String(
     maintenanceBackupPending?.kind || maintenanceBackupResult?.kind || "check",
   );
-  const maintenanceBackupProgressText = maintenanceBackupResult?.recovering
+  const backupPhase = maintenanceBackupResult?.phase;
+  const maintenanceBackupProgressText = maintenanceBackupResult?.recovering && !backupPhase
     ? t.maintenanceBackupRecovering
-    : maintenanceBackupProgressKind === "create"
-      ? t.maintenanceBackupCreating
-      : maintenanceBackupProgressKind === "delete"
-        ? t.maintenanceBackupDeleting
-        : t.maintenanceBackupChecking;
+    : backupPhase === "temporary_restore" || backupPhase === "cleanup_retry"
+      ? t.maintenanceBackupTrialProgress
+      : backupPhase === "integrity_preflight" || maintenanceBackupProgressKind === "check"
+        ? t.maintenanceBackupIntegrityProgress
+        : maintenanceBackupProgressKind === "delete"
+          ? t.maintenanceBackupDeleting
+          : t.maintenanceBackupCreating;
   const updateApplyLaunchNotice = updateApplyPending ? t.updateApplyLaunchUnknown : "";
 
   maintenanceBusyRef.current = maintenanceBusy;
@@ -382,7 +385,9 @@ export function useSettingsMaintenanceController({
 
   useEffect(() => {
     if (!canManageMaintenance || !maintenanceBackupPending) return undefined;
-    reconcilePendingBackupOperation();
+    // A just-started POST does not have a receipt yet. Recover a previous
+    // submission immediately, otherwise show local busy state until the first tick.
+    if (!maintenanceBackupAdmissionRef.current) reconcilePendingBackupOperation();
     const timer = window.setInterval(
       reconcilePendingBackupOperation,
       MAINTENANCE_BACKUP_POLL_INTERVAL_MS,
@@ -893,19 +898,23 @@ export function useSettingsMaintenanceController({
       if (maintenanceBackupPendingRef.current) commitBackupOperationPending(null);
       return;
     }
-    if (
-      maintenanceBackupAdmissionRef.current
-      === pending.submissionId
-    ) return;
+    // A POST can be in flight for the entire trial restore. Its status
+    // endpoint is read-only and keyed to the same submission, never a retry.
+    if (pending.kind === "delete" && maintenanceBackupAdmissionRef.current === pending.submissionId) return;
     maintenanceBackupPollInFlightRef.current = true;
     try {
       const receipt = await apiFetch(
         `/system/backup/operations/${encodeURIComponent(pending.submissionId)}`,
       );
+      if (maintenanceBackupPendingRef.current?.submissionId !== pending.submissionId) return;
+      if (receipt?.submission_id !== pending.submissionId || receipt?.kind !== pending.kind) return;
       await acceptBackupOperationReceipt(receipt, pending, {
         recovered: maintenanceBackupRecoveryRef.current,
       });
     } catch (err) {
+      if (maintenanceBackupPendingRef.current?.submissionId !== pending.submissionId) return;
+      // A slow admission or failed status GET must not override a running POST.
+      if (maintenanceBackupAdmissionRef.current === pending.submissionId) return;
       if (Number(err?.status || 0) === 404) {
         if (backupOperationWithinAdmissionGrace(pending, Date.now())) {
           setMaintenanceBusy(`backup-${pending.kind}`);
@@ -1283,8 +1292,10 @@ export function useSettingsMaintenanceController({
       ) {
         maintenanceBackupAdmissionRef.current = null;
       }
+      if (maintenanceBackupPendingRef.current?.submissionId !== pending.submissionId) return;
       await acceptBackupOperationReceipt(receipt, pending);
     } catch (error) {
+      if (maintenanceBackupPendingRef.current?.submissionId !== pending.submissionId) return;
       if (
         maintenanceBackupAdmissionRef.current
         === pending.submissionId
@@ -1333,11 +1344,29 @@ export function useSettingsMaintenanceController({
     setMaintenanceBusy("update");
     setMaintenanceActionResult(null);
     try {
-      const result = await apiFetch("/system/update/check", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({}),
-      });
+      const id = createUpdateApplySubmissionId();
+      const owns = captureAuthSession();
+      const headers = id ? { "X-KMVMS-Check": id } : {};
+      let result;
+      let failures = 0;
+      const until = Date.now() + 180000;
+      for (let attempt = 0; ; attempt++) {
+        if (!owns()) return;
+        try {
+          const options = { headers, signal: AbortSignal.timeout?.(15000) };
+          result = attempt ? await apiFetch("/system/update/status", options)
+            : await apiFetch("/system/update/check", { ...options, method: "POST",
+                headers: { ...headers, "Content-Type": "application/json" }, body: JSON.stringify({}) });
+          if (!owns()) return;
+          if ((attempt || result.check_id) && result.check_id !== id) throw new Error(t.updateApplyUnavailable);
+          if (!result.check_id || result.check_state !== "checking") break;
+          failures = 0;
+        } catch (error) {
+          if (!id || (error.status && error.status < 500) || ++failures > 3) throw error;
+        }
+        if (Date.now() > until) throw new Error(t.updateApplyUnavailable);
+        await new Promise(resolve => setTimeout(resolve, attempt < 2 ? 750 : 2000));
+      }
       setUpdateStatus(result);
       setUpdateTransportErrors((current) => ({ ...current, update: null }));
       await loadUpdateApplySurface({ silent: true });

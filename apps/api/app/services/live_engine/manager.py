@@ -12,7 +12,7 @@ from app.db.session import SessionLocal
 from app.models.camera import Camera
 from app.services.hardware import hardware_capabilities_summary
 from .viewers import ViewerRegistry, ViewerSession
-from .stream_instance import StreamInstance, _camera_source, classify_live_failure
+from .stream_instance import StreamInstance, _camera_source, classify_live_failure, matches_camera
 from .mse import MseRegistry
 
 logger = logging.getLogger(__name__)
@@ -202,6 +202,15 @@ class StreamManager:
                 instance.touch()
             return True
 
+    def owns_hls(self, camera, stream):
+        with self.lock:
+            instance = self.streams.get(self._key(camera.id, stream))
+            if not instance or instance.start_cancelled.is_set():
+                return False
+            proc = instance.proc
+            return (proc is not None and proc.poll() is None and
+                    matches_camera(instance.camera_source, camera))
+
     def get_playlist_file(self, camera_id: int, stream: str) -> Path:
         with self.lock:
             instance = self._get_stream_locked(camera_id, stream)
@@ -233,6 +242,17 @@ class StreamManager:
         for instance in instances:
             instance.stop(reason="stop_all", cleanup_files=True)
         return len(instances) + mse_stopped
+
+    def refresh_camera(self, camera):
+        """Retire old media, keeping HLS viewer IDs and their heartbeat leases."""
+        self.mse.stop_sync(int(camera.id))
+        with self.lock:
+            affected = [instance for key, instance in self.streams.items() if key[0] == camera.id]
+            for instance in affected:
+                instance.start_cancelled.set()
+        for instance in affected:
+            instance.stop(reason="camera_configuration_changed", cleanup_files=True)
+            self._launch_viewer_start(instance, _camera_source(camera))
 
     def stop_camera(self, camera_id: int, reason: str = "camera_deleted") -> int:
         """Cancel both roles and viewers after deletion is durably committed."""

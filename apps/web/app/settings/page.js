@@ -149,6 +149,9 @@ const TEXT = {
     maintenanceBackupCheckPassedTitle: "Проверка пройдена",
     maintenanceBackupTrialFailed: "Копия сохранена, но пробное восстановление не прошло. Его можно повторить в списке копий.",
     maintenanceBackupTrialCauses: {
+      insufficient_free_space: "Для проверки копии недостаточно места (МиБ). Нужно / доступно:",
+      validation_space_unavailable: "Не удалось проверить свободное место.",
+      validation_target_busy: "Другая проверка ещё не завершена.",
       pg_restore_failed: "Не удалось развернуть копию во временную базу.",
       post_restore_validation_failed: "Данные во временной базе не прошли проверку.",
       temporary_validation_target_not_available: "Временная база восстановления недоступна.",
@@ -260,6 +263,8 @@ const TEXT = {
     maintenanceBackupList: "Последние копии",
     maintenanceBackupNothingToCheck: "Проверять пока нечего",
     maintenanceBackupCheckConfirm: "Проверить копию от {date} реальным восстановлением во временную базу? Рабочая база и видеоархив не изменятся.",
+    maintenanceBackupIntegrityProgress: "Проверка целостности…",
+    maintenanceBackupTrialProgress: "Пробное восстановление…",
     maintenanceBackupChecking: "Проверяем резервную копию во временной базе…",
     maintenanceBackupRecovering: "Уточняем состояние ранее начатой проверки…",
     maintenanceBackupTotalSize: "Общий размер",
@@ -870,6 +875,9 @@ const TEXT = {
     maintenanceBackupCheckPassedTitle: "Check passed",
     maintenanceBackupTrialFailed: "The backup was saved, but the trial restore failed. You can retry it from the backup list.",
     maintenanceBackupTrialCauses: {
+      insufficient_free_space: "Not enough validation space (MiB). Required / free:",
+      validation_space_unavailable: "Free space could not be checked.",
+      validation_target_busy: "Another validation is still pending.",
       pg_restore_failed: "The backup could not be restored to a temporary database.",
       post_restore_validation_failed: "The data in the temporary database did not pass validation.",
       temporary_validation_target_not_available: "The temporary restore database is unavailable.",
@@ -981,6 +989,8 @@ const TEXT = {
     maintenanceBackupList: "Recent backups",
     maintenanceBackupNothingToCheck: "Nothing to check yet",
     maintenanceBackupCheckConfirm: "Check the backup from {date} by restoring it into a temporary database? The working database and video archive will not change.",
+    maintenanceBackupIntegrityProgress: "Checking integrity…",
+    maintenanceBackupTrialProgress: "Testing restore…",
     maintenanceBackupChecking: "Checking the backup in a temporary database…",
     maintenanceBackupRecovering: "Checking the state of a previously started check…",
     maintenanceBackupTotalSize: "Total size",
@@ -1570,6 +1580,9 @@ const ZH_TEXT_OVERRIDES = {
   maintenanceBackupCheckPassedTitle: "检查已通过",
   maintenanceBackupTrialFailed: "备份已保存，但试恢复失败。可在备份列表中重试。",
   maintenanceBackupTrialCauses: {
+    insufficient_free_space: "验证空间不足（MiB），需要 / 可用：",
+    validation_space_unavailable: "无法检查可用空间。",
+    validation_target_busy: "另一个验证尚未完成。",
     pg_restore_failed: "无法将备份恢复到临时数据库。",
     post_restore_validation_failed: "临时数据库中的数据未通过验证。",
     temporary_validation_target_not_available: "临时恢复数据库不可用。",
@@ -1681,6 +1694,8 @@ const ZH_TEXT_OVERRIDES = {
   maintenanceBackupList: "最近备份",
   maintenanceBackupNothingToCheck: "暂无可检查的备份",
   maintenanceBackupCheckConfirm: "通过恢复到临时数据库来检查 {date} 的备份？工作数据库和视频归档不会更改。",
+  maintenanceBackupIntegrityProgress: "正在检查完整性…",
+  maintenanceBackupTrialProgress: "正在试恢复…",
   maintenanceBackupChecking: "正在临时数据库中检查备份…",
   maintenanceBackupRecovering: "正在确认之前启动的检查状态…",
   maintenanceBackupTotalSize: "总大小",
@@ -2335,10 +2350,7 @@ export default function SettingsPage() {
 
   async function save() {
     if (!draft || !dirty || savingRef.current || formatChoice) return;
-    await submitSettings(null, {
-      ...payloadFromDraft(draft),
-      expected_recording_format: recordingFormatForProfile(savedDraft.recordingProfile),
-    });
+    await submitSettings(null, payloadFromDraft(draft, savedDraft));
   }
 
   async function submitSettings(applyMode, snapshot) {
@@ -2362,6 +2374,12 @@ export default function SettingsPage() {
       persistLocale(nextDraft.language);
       showFormatStatusToast(updated.recording_format_change, true);
     } catch (err) {
+      if (err?.code === "settings_changed") {
+        setFormatChoice(null);
+        showToast({ variant: "warning", title: lang === "en" ? "Settings changed elsewhere. Reload before saving."
+          : lang === "zh-CN" ? "设置已更改，请刷新后再保存。" : "Настройка уже изменена. Обновите страницу перед сохранением." });
+        return;
+      }
       const formatError = recordingFormatError(err, lang);
       if (formatError?.kind === "choice" && !applyMode) {
         setFormatChoice({ payload: snapshot, from: snapshot.expected_recording_format, to: snapshot.recording_format });

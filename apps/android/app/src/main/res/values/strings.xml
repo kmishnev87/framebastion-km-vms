@@ -247,6 +247,8 @@
     <string name="operation_completed">Completed</string>
     <string name="operation_running">The NAS is completing the operation…</string>
     <string name="operation_unknown">The result is not confirmed. Check the same operation or retry it without creating a duplicate.</string>
+    <string name="backup_space_needed">Not enough space to verify the backup. Need %1$d MiB, available %2$d MiB.</string>
+    <string name="profile_removed_locally">Profile removed from this phone. The NAS did not confirm stopping notifications or signing out.</string>
     <string name="operation_failed">The NAS did not complete the operation.</string>
     <string name="check_status">Check status</string>
     <string name="create_backup_confirmation">Create a backup and test it? Current NAS settings and video recordings will not change.</string>
@@ -306,6 +308,8 @@
     <string name="events_video_deleted">The recording was deleted.</string>
     <string name="events_video_storage_unavailable">The recording storage is currently unavailable.</string>
     <string name="events_live_fallback">The recording is not available yet. Live video was opened.</string>
+    <string name="push_missed_channel">Delayed events</string>
+    <string name="push_missed_count">Delayed events: %1$d · Open event history</string>
     <string name="push_channel">Camera alerts</string>
     <string name="push_phone">Alerts on this phone</string>
     <string name="push_off">Background delivery is off for this NAS.</string>

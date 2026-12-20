@@ -290,6 +290,16 @@ def test_receiver_groups_lenses_but_does_not_start_an_all_disabled_subscription(
     groups=worker.connection_groups()
     assert len(groups)==1 and len(next(iter(groups.values()))["cameras"])==2
     assert [c["events_enabled"] for c in next(iter(groups.values()))["cameras"]] == [True, False]
+    cameras[0].enabled = False
+    cameras[1].enabled = True
+    cameras[1].password_encrypted = "active"
+    calls = []
+    monkeypatch.setattr(worker, "decrypt_text", lambda value: calls.append(value) or value)
+    group = next(iter(worker.connection_groups().values()))
+    assert calls == ["active"] and group["password"] == "active"
+    assert len(group["cameras"]) == 2
+    cameras[0].enabled = True
+    assert next(iter(worker.connection_groups().values()))["credentials_conflict"]
 
 
 @pytest.mark.parametrize("payload",[{"notifications":"false"},{"notifications":True,"password":"x"},{"camera_ids":[True]},{"start_minute":1500},{"kinds":["invented"]}])

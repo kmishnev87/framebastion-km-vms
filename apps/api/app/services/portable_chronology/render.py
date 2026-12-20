@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 
 from app.services import archive_exports as exports
 from app.services.portable_chronology.media_index import (
-    WallCut, can_copy_cut_boundaries, probe_video_clock, verified_coverage,
+    WallCut, VideoClock, can_copy_cut_boundaries, parse_video_clock, probe_video_clock, verified_coverage,
 )
 
 
@@ -165,7 +165,7 @@ def _render_cut(source, start, end, item, target, root, *, geometry, audio_mode,
     _check_mux(result, target, budget)
 
 
-def _merge_window(parts, target, playlist, root, *, audio_mode, channels, timescale, final):
+def _merge_window(parts, target, playlist, root, *, audio_mode, channels, timescale, final, originals=False):
     # Round cumulative positions, not individual clip lengths: hours of rational
     # frame durations must not accumulate the concat demuxer's microsecond rounding.
     lines = ["ffconcat version 1.0"]
@@ -173,15 +173,20 @@ def _merge_window(parts, target, playlist, root, *, audio_mode, channels, timesc
     for path, duration in parts:
         seconds += duration
         end_us = round(seconds * 1_000_000)
-        lines.append(f"file {path.name}\nduration {(end_us - previous_us) / 1_000_000:.6f}")
+        name = path.name
+        if originals:
+            if not path.is_absolute() or any(ch in str(path) for ch in "\r\n"):
+                raise RuntimeError("incompatible_segments")
+            name = "'" + str(path).replace("'", "'\\''") + "'"
+        lines.append(f"file {name}\nduration {(end_us - previous_us) / 1_000_000:.6f}")
         previous_us = end_us
-    payload = ("\n".join(lines) + "\n").encode("ascii")
+    payload = ("\n".join(lines) + "\n").encode("utf-8")
     budget = exports._export_write_budget(root) - len(payload)
     if budget <= 0:
         raise RuntimeError("insufficient_export_space")
     playlist.write_bytes(payload)
     command = ["ffmpeg", "-v", "warning", "-xerror", "-y", "-filter_threads", "1", "-threads", "2",
-               "-f", "concat", "-safe", "1", "-protocol_whitelist", "file", "-i", str(playlist), "-map", "0:v:0",
+               "-f", "concat", "-safe", "0" if originals else "1", "-protocol_whitelist", "file", "-i", str(playlist), "-map", "0:v:0",
                "-map_metadata", "-1", "-map_chapters", "-1", "-c:v", "copy", "-video_track_timescale", str(timescale)]
     if audio_mode == "copy":
         command += ["-map", "0:a:0", "-c:a", "copy"]
@@ -196,8 +201,11 @@ def _merge_window(parts, target, playlist, root, *, audio_mode, channels, timesc
     result = exports._run_media_tool(command, timeout=exports._copy_timeout(sum(path.stat().st_size for path, _ in parts)),
                                      read_paths=(playlist, *(path for path, _ in parts)), output_file=target, output_budget=budget)
     _check_mux(result, target, budget)
-    for path, _ in parts:
-        path.unlink()
+    if not originals:
+        for path, _ in parts:
+            if path.parent != playlist.parent:
+                raise RuntimeError("incompatible_segments")
+            path.unlink()
     return target, seconds
 
 
@@ -243,6 +251,59 @@ def _render_attempt(job, sources, plan, inputs, directory, root, *, geometry, au
     return output, final, coverage
 
 
+def _original_clock(path, info):
+    if path.suffix.lower() == ".mp4":
+        return parse_video_clock(info.clock_metadata or {})
+    # Matroska has no reliable nb_frames. Count packets, without decoding,
+    # for bounded video-only inputs. Other streams use the existing remux.
+    if path.suffix.lower() != ".mkv" or info.audio or not info.duration:
+        raise RuntimeError("incompatible_segments")
+    video = _video_info(info)
+    streams = (info.clock_metadata or {}).get("streams", [])
+    try:
+        rate = Fraction(info.average_frame_rate or info.frame_rate)
+        if rate <= 0 or (1000 / rate).denominator != 1 or path.stat().st_size > 32 * 1024**2:
+            raise ValueError
+    except (ValueError, TypeError, ZeroDivisionError):
+        raise RuntimeError("incompatible_segments") from None
+    if len(streams) != 1 or streams[0].get("start_pts") != 0 or video.get("time_base") != "1/1000":
+        raise RuntimeError("incompatible_segments")
+    result = exports._run_media_tool(["ffprobe", "-v", "error", "-select_streams", "v:0", "-count_packets",
+        "-show_entries", "stream=nb_read_packets", "-of", "csv=p=0", str(path)], timeout=30, read_paths=(path,))
+    try:
+        frames = int(result.stdout.strip())
+        duration = Fraction(str(info.duration))
+        if (result.returncode or result.stderr or frames <= 0 or rate <= 0
+                or abs(frames / rate - duration) > Fraction(1, 1000)):
+            raise ValueError
+        return VideoClock(Fraction(1, 1000), duration, frames, rate, *info.size, info.duration)
+    except (ValueError, TypeError, ZeroDivisionError):
+        raise RuntimeError("incompatible_segments") from None
+
+
+def _direct_windows(job, sources, plan, inputs, directory, root):
+    cuts, chunks = [], []
+    playlist = directory / "batch.txt"
+    output = directory / "result.mp4"
+    options = dict(audio_mode="none", channels=1, timescale=_BASE_TIMESCALE)
+    batch = exports.EXPORT_RENDER_BATCH
+    for base in range(0, len(plan), batch):
+        parts = []
+        for index, start, end in plan[base:base+batch]:
+            exports._render_checkpoint(5 + int(len(cuts) * 76 / len(plan)))
+            path = sources[index].path
+            clock = _original_clock(path, inputs[path])
+            cuts.append(WallCut(start, end, clock))
+            parts.append((path, clock.duration))
+        final = len(plan) <= batch
+        target = output if final else directory / f"part-{base}.mov"
+        chunks.append(_merge_window(parts, target, playlist, root, **options, final=final, originals=True))
+    if len(chunks) > 1:
+        _merge_window(chunks, output, playlist, root, **options, final=True)
+    final, coverage = verified_coverage(output, cuts, job.start_ts, job.end_ts, exports._run_media_tool)
+    return output, final, coverage
+
+
 def render_portable_camera(job, sources, directory: Path, root: Path):
     plan = exports._checked_coverage_plan(job, [(source.start_ts, source.end_ts) for source in sources])
     inputs = exports._probe_sources([sources[index] for index, _, _ in plan])
@@ -252,6 +313,23 @@ def render_portable_camera(job, sources, directory: Path, root: Path):
     audio_options = ("copy", normalize_sound) if _copyable_audio(sources, plan, inputs) else (normalize_sound,)
     video_options = (True, False) if _copyable_video(sources, plan, inputs) else (False,)
     output = directory / "result.mp4"
+    # AAC encoder priming may cause overlapping audio timestamps even for
+    # equal stream headers. Keep the existing per-cut audio validation.
+    if (3 <= len(plan) <= exports.EXPORT_RENDER_BATCH ** 2 and video_options[0] and not sound
+            and all(_is_whole(sources[i], start, end) for i, start, end in plan)
+            and len({sources[i].path.suffix.lower() for i, _, _ in plan}) == 1):
+        with TemporaryDirectory(prefix="batch-", dir=directory) as staging:
+            try:
+                path, final, coverage = _direct_windows(job, sources, plan, inputs, Path(staging), root)
+            except (RuntimeError, subprocess.TimeoutExpired) as exc:
+                if isinstance(exc, RuntimeError) and str(exc) not in _FALLBACK_ERRORS:
+                    raise
+                exports._assert_sources_unchanged(sources)
+            else:
+                exports._assert_sources_unchanged(sources)
+                path.replace(output)
+                exports._render_checkpoint(95)
+                return output, output.stat().st_size, final.playback_seconds, exports._sha256(output), coverage
     for copy_video in video_options:
         geometry = None if copy_video else _encode_geometry(inputs)
         for audio_mode in audio_options:

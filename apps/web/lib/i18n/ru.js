@@ -109,6 +109,7 @@ export const ruDictionary = {
       "unsupported": "Приём ONVIF недоступен",
       "disabled": "Получение событий выключено",
       "other_receiver": "Приём обслуживается",
+      "credentials_conflict": "Проверьте пароли активных объективов камеры",
       "capacity_limit": "Достигнут предел подключений"
     },
     "errors": {

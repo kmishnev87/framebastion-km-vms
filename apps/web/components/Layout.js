@@ -114,8 +114,43 @@ export default function Layout({ children, className = "" }) {
       });
   }, [router]);
 
+  const [logoutRecovery, setLogoutRecovery] = useState(null);
+  useEffect(() => {
+    if (!logoutRecovery) return;
+    let active = true, pending = false, tries = 0, timer;
+    const controller = new AbortController();
+    async function verify() {
+      if (!active || pending || !logoutRecovery.current()) return;
+      pending = true;
+      try {
+        const signal = AbortSignal.any && AbortSignal.timeout
+          ? AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]) : controller.signal;
+        const user = await apiFetch("/auth/me", { signal });
+        if (!active || !logoutRecovery.current() || !user?.id) return;
+        setLogoutRecovery(null);
+        window.dispatchEvent(new CustomEvent("km-vms-live-session-confirmed"));
+      } catch {
+        if (!active) return;
+        if (!getAuthToken()) router.replace("/login");
+        else if (logoutRecovery.current() && ++tries <= 3) timer = setTimeout(verify, tries * 2000);
+      } finally { pending = false; }
+    }
+    void verify();
+    window.addEventListener("online", verify);
+    window.addEventListener("focus", verify);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      controller.abort();
+      window.removeEventListener("online", verify);
+      window.removeEventListener("focus", verify);
+    };
+  }, [logoutRecovery, router]);
+
   async function logout() {
     if (logoutBusy) return;
+    const current = captureAuthSession();
+    setLogoutRecovery(null);
     setLogoutBusy(true);
     try {
       if (!await logoutAuthSession()) return;
@@ -123,6 +158,7 @@ export default function Layout({ children, className = "" }) {
       sessionStorage.removeItem("vms_login_redirect");
       router.push("/login");
     } catch (error) {
+      if (current()) setLogoutRecovery({ current });
       setLogoutError({ id: `logout-${Date.now()}`, title: t("common.logout"), message: error?.message, tone: "error" });
     } finally { setLogoutBusy(false); }
   }

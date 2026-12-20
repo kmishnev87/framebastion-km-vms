@@ -70,6 +70,10 @@ def probe_video_clock(path: Path, run) -> VideoClock:
     data = _probe(path, ["-show_entries", "stream=codec_type,codec_name,profile,sample_rate,pix_fmt,width,height,"
                                          "start_pts,duration_ts,time_base,nb_frames,avg_frame_rate:format=format_name,duration"],
                   run, all_streams=True)
+    return parse_video_clock(data)
+
+
+def parse_video_clock(data: dict) -> VideoClock:
     try:
         stream, = [item for item in data["streams"] if item["codec_type"] == "video"]
         audio_streams = [item for item in data["streams"] if item["codec_type"] == "audio"]

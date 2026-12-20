@@ -219,6 +219,8 @@ def _safe_result(result: Any) -> dict[str, Any] | None:
         "compatibility_status",
         "restore_validation_status",
         "delete_status",
+        "required_bytes",
+        "available_bytes",
         "deleted_count",
         "missing_count",
         "failed_count",

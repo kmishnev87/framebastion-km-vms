@@ -56,6 +56,8 @@ def revoke_account_sessions(db: Session, user_id: int) -> None:
     # changed password must never leave an old credential valid.
     try:
         account_session_generation(user_id, rotate=True)
+        from app.services.mobile_push_store import revoke
+        revoke(db, user_id)
     except (OSError, ValueError):
         db.rollback()
         raise HTTPException(status_code=503, detail="Не удалось отозвать старые сеансы. Настройки не сохранены.") from None

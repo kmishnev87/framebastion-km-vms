@@ -85,10 +85,10 @@ def receiving_phone_fixture(fixture):
     return fixture
 
 
-def register(fixture, revision=1, enabled=True, *, preview=False):
+def register(fixture, revision=1, enabled=True, *, preview=False, summaries=False):
     client, factory, device_id, subscription = fixture
     response = client.put(f"/mobile/push/devices/{device_id}", json={"revision": revision, "label": "Test phone", "enabled": enabled,
-        "subscription": subscription if enabled else None, **({"preview_updates": True} if preview else {})})
+        "subscription": subscription if enabled else None, "missed_summary": summaries, **({"preview_updates": True} if preview else {})})
     assert response.status_code == 200, response.text
     with factory() as db: identifier = store.by_user(db, 1, device_id).id
     return identifier
@@ -215,6 +215,32 @@ def test_preview_retry_does_not_block_new_alerts_and_disabling_discards_old_work
     assert not deliver(capture)
 
 
+@pytest.mark.parametrize("rotate", ["account", "installation"])
+def test_revoked_authority_stops_pending_events_and_badges(fixture, monkeypatch, tmp_path, rotate):
+    from app.core import user_sessions
+    from app.services import mobile_badges
+    monkeypatch.setattr(user_sessions.settings, "maintenance_control_root", str(tmp_path))
+    _, factory, device_id, subscription = fixture
+    with factory() as db:
+        push.register_device(db, 1, device_id, 1, "test", True, subscription, badge_enabled=True)
+        route = store.by_user(db, 1, device_id)
+        identifier = route.id
+        assert store.current(1, route.configuration_hash)
+    event(factory)
+    if rotate == "account":
+        user_sessions.account_session_generation(1, rotate=True)
+    else:
+        user_sessions.user_session_generation(rotate=True)
+    sent = []
+    for deliver in (mobile_badges.deliver_one, push.deliver_one):
+        deliver(factory, identifier, "test", sender=lambda *args: sent.append(args))
+    assert not sent
+    with factory() as db:
+        assert not store.by_user(db, 1, device_id).enabled
+        push.register_device(db, 1, device_id, 2, "test", True, subscription, badge_enabled=True)
+        assert store.current(1, store.by_user(db, 1, device_id).configuration_hash)
+
+
 def test_registration_is_encrypted_actor_bound_and_uses_existing_schema(fixture):
     client, factory, device_id, subscription = fixture
     with factory() as db: before = set(inspect(db.connection()).get_table_names())
@@ -271,11 +297,10 @@ def test_failed_dns_is_retryable_on_registration_and_does_not_discard_a_working_
         saved = store.get(db, identifier)
         assert saved.enabled and saved.subscription_encrypted
         assert saved.revision == 1 and saved.last_status == "push_endpoint_unavailable"
-        assert saved.cursor_id != current and saved.retry_at > events.now_utc()
-        saved.retry_at = events.now_utc() - timedelta(seconds=1)
-        saved.save()
-        db.commit()
-
+        assert saved.cursor_id == current and saved.retry_at is None
+        retry = push.delivery.get(db, saved).layout["items"][current]
+        assert retry[1] == 1 and datetime.fromisoformat(retry[0]) > events.now_utc()
+    monkeypatch.setattr(events, "now_utc", lambda: datetime.fromisoformat(retry[0]))
     monkeypatch.setattr(transport.socket, "getaddrinfo", resolve)
     sent = []
     assert push.deliver_one(factory, identifier, "dns-test", sender=lambda sub, data: sent.append(json.loads(data)))
@@ -389,17 +414,18 @@ def test_delivery_advances_durable_cursor_without_changing_history(fixture):
         assert store.get(db, identifier).last_status == "service_accepted"
 
 
-def test_transient_failure_retries_same_event_after_backoff(fixture):
+def test_transient_failure_retries_same_event_after_backoff(fixture, monkeypatch):
     _, factory, _, _ = fixture
     identifier = register(fixture); current = event(factory)
     def fail(*_): raise transport.PushDeliveryError("push_delivery_unavailable")
     assert push.deliver_one(factory, identifier, "test-worker", sender=fail)
     with factory() as db:
         saved = store.get(db, identifier)
-        assert saved.cursor_id != current and saved.retry_at > events.now_utc()
+        assert saved.cursor_id == current and saved.retry_at is None
+        retry = push.delivery.get(db, saved).layout["items"][current]
+        assert retry[1] == 1 and datetime.fromisoformat(retry[0]) > events.now_utc()
     assert push.deliver_one(factory, identifier, "test-worker", sender=lambda *_: pytest.fail("early retry")) is False
-    with factory() as db:
-        saved = store.get(db, identifier); saved.retry_at = events.now_utc() - timedelta(seconds=1); saved.save(); db.commit()
+    monkeypatch.setattr(events, "now_utc", lambda: datetime.fromisoformat(retry[0]))
     assert push.deliver_one(factory, identifier, "another-process", sender=lambda *_: None)
     with factory() as db:
         saved = store.get(db, identifier)
@@ -460,3 +486,137 @@ def test_delivery_obeys_permissions_preferences_and_concurrent_logout(fixture, s
         if scenario in {"disabled_user", "no_permission", "permanent_error", "logout_during_send"}: assert not saved.enabled
         else: assert saved.cursor_id == current
         assert events.event_query(db).count() == 1
+
+
+def test_new_alert_beats_failed_event_and_retry_survives_process_change(fixture, monkeypatch):
+    _, factory, _, _ = fixture
+    phone = register(fixture, summaries=True)
+    time = [events.now_utc() + timedelta(seconds=1)]
+    monkeypatch.setattr(events, "now_utc", lambda: time[0])
+    failed = event(factory)
+    def unavailable(*args):
+        raise transport.PushDeliveryError("push_endpoint_unavailable")
+    assert push.deliver_one(factory, phone, "first", sender=unavailable)
+    time[0] += timedelta(seconds=1)
+    fresh = event(factory)
+    sent, wakes = [], []
+    def send():
+        return push.deliver_one(factory, phone, "restarted", defer=wakes.append,
+                                sender=lambda _, v: sent.append(json.loads(v)["event_id"]))
+    assert send() and sent == [fresh]
+    assert not send() and min(wakes) > time[0]
+    time[0] += timedelta(seconds=31)
+    assert send() and not send() and sent == [fresh, failed]
+    with factory() as db:
+        assert store.get(db, phone).cursor_id == fresh
+        assert not push.delivery.get(db, store.get(db, phone)).layout["items"]
+
+
+def test_overdue_batch_is_silent_and_does_not_consume_history(fixture, monkeypatch):
+    _, factory, _, _ = fixture
+    phone = register(fixture, summaries=True)
+    start = events.now_utc() + timedelta(seconds=1)
+    clock = [start]
+    monkeypatch.setattr(events, "now_utc", lambda: clock[0])
+    missed = {event(factory) for _ in range(20)}
+    clock[0] = start + timedelta(seconds=601)
+    recent = event(factory)
+    sent = []
+    deliver = lambda: push.deliver_one(factory, phone, "test", sender=lambda _, v: sent.append(json.loads(v)))
+    assert deliver() and sent[0]["event_id"] == recent
+    assert deliver() and not deliver()
+    assert len(sent) == 2 and sent[1]["type"] == "missed_events" and set(sent[1]["event_ids"]) == missed
+    with factory() as db:
+        assert events.event_query(db).count() == 21
+        assert events.updates(db, 1)["unread_count"] == 21
+
+
+@pytest.mark.parametrize("kind,ms,expected", [("motion", 600000, "camera_event"),
+                                            ("motion", 600001, "missed_events"),
+                                            ("fire", 601000, "camera_event"),
+                                            ("tamper", 601000, "camera_event")])
+def test_age_boundary_uses_occurrence_instead_of_wait_start(fixture, monkeypatch, kind, ms, expected):
+    _, factory, _, _ = fixture
+    phone = register(fixture, summaries=True)
+    now = events.now_utc() + timedelta(seconds=1)
+    monkeypatch.setattr(events, "now_utc", lambda: now)
+    key = event(factory, occurred_at=(now - timedelta(milliseconds=ms)).isoformat() + "Z")
+    with factory() as db:
+        db.get(AuditEvent, key).event_type = "camera." + kind
+        db.commit()
+    sent = []
+    assert push.deliver_one(factory, phone, "time-test", sender=lambda _, v: sent.append(json.loads(v)))
+    assert sent[0]["type"] == expected
+
+
+def test_retry_respects_mute_or_removed_subscription(fixture, monkeypatch):
+    _, factory, _, _ = fixture
+    phone = register(fixture, summaries=True)
+    now = events.now_utc() + timedelta(seconds=1)
+    monkeypatch.setattr(events, "now_utc", lambda: now)
+    event(factory)
+    def fail(*_):
+        raise transport.PushDeliveryError("push_delivery_unavailable")
+    assert push.deliver_one(factory, phone, "test", sender=fail)
+    with factory() as db:
+        events.save_preferences(db, 1, {**events.preferences(db, 1)[0], "notifications": False})
+    now += timedelta(minutes=11)
+    assert push.deliver_one(factory, phone, "test", sender=lambda *_: pytest.fail("muted"))
+    register(fixture, revision=2, enabled=False)
+    with factory() as db:
+        assert push.delivery.get(db, store.get(db, phone)) is None
+
+
+def test_new_alert_does_not_wait_for_another_cameras_snapshot(fixture, monkeypatch):
+    _, factory, _, _ = fixture
+    phone = register(fixture, preview=True)
+    t = events.now_utc() + timedelta(seconds=1)
+    monkeypatch.setattr(events, "now_utc", lambda: t)
+    first = event(factory, photo_pending=True, photo_fast=True)
+    t += timedelta(milliseconds=200)
+    second = event(factory, camera_snapshot=True)
+    sent = []
+    deliver = lambda: push.deliver_one(factory, phone, "test", sender=lambda _, v: sent.append(json.loads(v)))
+    assert deliver() and sent[0]["event_id"] == second
+    assert not deliver()
+    mark_snapshot(factory, first)
+    assert deliver() and sent[1]["event_id"] == first and sent[1]["preview_ready"]
+    assert not deliver()
+
+
+def test_old_clients_never_receive_unrecognized_summary_and_keep_badge(fixture, monkeypatch):
+    _, factory, _, _ = fixture
+    phone = register(fixture)
+    stamp = events.now_utc() + timedelta(seconds=1)
+    monkeypatch.setattr(events, "now_utc", lambda: stamp)
+    event(factory)
+    stamp += timedelta(minutes=11)
+    assert push.deliver_one(factory, phone, "test", sender=lambda *_: pytest.fail("stale sound"))
+    with factory() as db:
+        assert events.updates(db, 1)["unread_count"] == 1
+
+
+def test_consecutive_errors_have_capped_gate_and_no_idle_retry_loop(fixture, monkeypatch, caplog):
+    _, factory, _, _ = fixture
+    phone = register(fixture, summaries=True)
+    clock = [events.now_utc() + timedelta(seconds=1)]
+    monkeypatch.setattr(events, "now_utc", lambda: clock[0])
+    def fail(*_):
+        raise transport.PushDeliveryError("push_delivery_unavailable", diagnostic="timeout")
+    with caplog.at_level("INFO", logger=push._delivery_log.name):
+        for number in range(7):
+            event(factory)
+            assert push.deliver_one(factory, phone, "test", sender=fail)
+            wakes = []
+            assert not push.deliver_one(factory, phone, "test", sender=fail, defer=wakes.append)
+            assert clock[0] < min(wakes) <= clock[0] + timedelta(seconds=30)
+            clock[0] = min(wakes)
+    assert "reason=timeout" in caplog.text and "opaque-capability" not in caplog.text
+    clock[0] += timedelta(minutes=11)
+    fresh = event(factory)
+    sent = []
+    def deliver():
+        return push.deliver_one(factory, phone, "test", sender=lambda _, v: sent.append(json.loads(v)))
+    assert deliver() and deliver() and not deliver()
+    assert sent[0]["event_id"] == fresh and sent[1]["type"] == "missed_events"
+    assert len(set(sent[1]["event_ids"])) == 7

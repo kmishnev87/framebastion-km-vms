@@ -109,6 +109,7 @@ export const enDictionary = {
       "unsupported": "ONVIF events unavailable",
       "disabled": "Event reception is off",
       "other_receiver": "Receiver active",
+      "credentials_conflict": "Check credentials for active camera lenses",
       "capacity_limit": "Connection limit reached"
     },
     "errors": {

@@ -31,6 +31,8 @@ import ru.kmvms.mobile.diagnostics.*
 
 object MobileNotifications {
     const val CHANNEL = "camera-events-v1"
+    private const val MISSED_CHANNEL = "missed-events-v1"
+    private const val MISSED_ID = 2
     private const val PHOTO_ATTACHED = "ru.kmvms.mobile.push.frame_attached"
     private const val EVENT_NOTIFICATION_ID = 1
     private val lock = Any()
@@ -38,6 +40,43 @@ object MobileNotifications {
     // window before its returned card carries the new extras as well.
     private val attachedRecently = LruCache<String, Boolean>(256)
     fun allowed(context: Context) = (Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) && NotificationManagerCompat.from(context).areNotificationsEnabled()
+    /** Late alerts never use the audible event channel or create a card per event. */
+    internal fun missed(original: Context, profile: ServerProfile, ids: Set<String>) = synchronized(lock) {
+        if (ids.isEmpty() || !allowed(original)) return@synchronized
+        val context = AppLocales.wrap(original)
+        val manager = context.getSystemService(NotificationManager::class.java)
+        if (manager.getNotificationChannel(CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE) return@synchronized
+        val history = context.getSharedPreferences("push_delivery_ids", Context.MODE_PRIVATE)
+        val prior = JSONArray(history.getString("delivered_v1", "[]"))
+        val delivered = (0 until prior.length()).map { prior.getString(it) }
+        val fresh = ids.map { "${profile.id}:$it" }.filterNot { it in delivered }
+        if (fresh.isEmpty()) return@synchronized
+        val tag = "${profile.id}:missed"
+        manager.createNotificationChannel(NotificationChannel(
+            MISSED_CHANNEL, context.getString(R.string.push_missed_channel), NotificationManager.IMPORTANCE_LOW
+        ).apply { setSound(null, null); enableVibration(false) })
+        if (manager.getNotificationChannel(MISSED_CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE) return@synchronized
+        val previous = manager.activeNotifications.firstOrNull { it.tag == tag && it.id == MISSED_ID }
+        // The system may not have published the preceding card yet during a burst.
+        val elapsed = SystemClock.elapsedRealtime()
+        val recent = elapsed - history.getLong("batch_time:$tag", -10000L) in 0..2500L
+        val count = fresh.size + if (recent) history.getInt("batch_count:$tag", 0) else previous?.notification?.number ?: 0
+        val intent = Intent(context, MainActivity::class.java)
+            .setData(Uri.parse("kmvms://notification/${profile.id}/history"))
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val card = NotificationCompat.Builder(context, MISSED_CHANNEL)
+            .setSmallIcon(R.drawable.ic_notification).setContentTitle(profile.name)
+            .setContentText(context.getString(R.string.push_missed_count, count))
+            .setNumber(count).setAutoCancel(true).setOnlyAlertOnce(true).setSilent(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setContentIntent(PendingIntent.getActivity(context, 0, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+        manager.notify(tag, MISSED_ID, card.build())
+        history.edit().putString("delivered_v1", JSONArray((delivered + fresh).takeLast(256)).toString())
+            .putLong("batch_time:$tag", elapsed).putInt("batch_count:$tag", count)
+            .putLong("last_received.${profile.id}", System.currentTimeMillis()).apply()
+    }
+
     internal fun show(
         original: Context,
         profile: ServerProfile,
@@ -59,6 +98,12 @@ object MobileNotifications {
         val previous = JSONArray(history.getString("delivered_v1", "[]"))
         val delivered = (0 until previous.length()).map { previous.getString(it) }
         if (key in delivered) { log(DiagnosticCode.PUSH_DUPLICATE); return@synchronized false }
+        if (event.isOverdue(java.time.Instant.now())) {
+            if (!localLiveAttention.watching(profile.id, event.cameraId)) {
+                missed(original, profile, setOf(event.eventId))
+            } else log(DiagnosticCode.PUSH_LIVE_SUPPRESSED)
+            return@synchronized false // A summary never needs a picture or an individual alert.
+        }
         val text = if (event.test) context.getString(R.string.push_test_received) else eventLabels(event.kind, event.objects, event.aiCondition).joinToString(" · ") { context.getString(it) } + " · " +
             DateTimeFormatter.ofPattern("HH:mm:ss").withZone(ZoneId.systemDefault()).format(event.occurred)
         val title = if (event.test) profile.name else profile.name + " · " + event.cameraName

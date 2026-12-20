@@ -1,6 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cameraIsBeingWatched, silenceWatchedCameraEvent } from "../lib/cameraEventAttention.js";
+import { cameraIsBeingWatched, enqueueArrivals, silenceWatchedCameraEvent } from "../lib/cameraEventAttention.js";
+
+test("critical cards survive later ordinary messages in either order", () => {
+  const fire = {id: 1, kind: "fire"}, motion = {id: 2, kind: "motion"}, other = {id: 3, rule_kind: "tamper"};
+  assert.deepEqual(enqueueArrivals([], [motion, fire]), [fire, motion]);
+  const queue = enqueueArrivals([], [fire, motion]);
+  assert.deepEqual(queue, [fire, motion]);
+  assert.deepEqual(enqueueArrivals(queue, [other, motion]), [fire, other, motion]);
+});
 
 function scene() {
   const frame = {};

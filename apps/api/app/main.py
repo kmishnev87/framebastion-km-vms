@@ -1,5 +1,6 @@
 import json
 import logging
+import asyncio
 import re
 from pathlib import Path
 from typing import Any
@@ -168,9 +169,13 @@ async def safe_request_validation_error(
     )
 
 
+_deferred_workers = None
+
+
 @app.on_event("startup")
-def startup():
-    from app.services.archive_export_queue import start_archive_export_worker
+async def startup():
+    global _deferred_workers
+    from app.services.current_db_restore import background_writes_allowed
     storage_root()
     Path(settings.storage_previews).mkdir(parents=True, exist_ok=True)
     Path(settings.storage_exports).mkdir(parents=True, exist_ok=True)
@@ -192,11 +197,25 @@ def startup():
         db.close()
 
     refresh_hardware_capabilities()
+    start_cleanup_worker()
+    if background_writes_allowed():
+        _start_data_workers()
+    else:
+        _deferred_workers = asyncio.create_task(_wait_for_restore(background_writes_allowed))
+
+
+async def _wait_for_restore(allowed):
+    while not allowed():
+        await asyncio.sleep(2)
+    _start_data_workers()
+
+
+def _start_data_workers():
+    from app.services.archive_export_queue import start_archive_export_worker
     start_archive_root_activation_closeout_worker()
     start_automatic_retention_worker()
     start_archive_integrity_worker()
     start_archive_migration_worker()
-    start_cleanup_worker()
     start_camera_events_worker()
     ai_camera_view.start()
     ai_event_history.start()
@@ -205,7 +224,12 @@ def startup():
 
 
 @app.on_event("shutdown")
-def shutdown():
+async def shutdown():
+    global _deferred_workers
+    if _deferred_workers is not None:
+        _deferred_workers.cancel()
+        await asyncio.gather(_deferred_workers, return_exceptions=True)
+        _deferred_workers = None
     from app.services.archive_export_queue import stop_archive_export_worker
     stop_archive_export_worker()
     stop_mobile_push_worker()

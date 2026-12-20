@@ -134,7 +134,7 @@ def _run_storage_history_maintenance() -> dict:
     return result
 
 
-def run_automatic_retention_cycle(*, force_recovery: bool = False) -> dict:
+def run_automatic_retention_cycle(*, force_recovery: bool = False, history_due: bool = True) -> dict:
     page_size = automatic_retention_page_size()
     db = SessionLocal()
     leader = None
@@ -181,7 +181,9 @@ def run_automatic_retention_cycle(*, force_recovery: bool = False) -> dict:
                     if result["status"] == "preempted":
                         break
             heartbeat.assert_owned()
-            history_cleanup = _run_storage_history_maintenance()
+            history_cleanup = _run_storage_history_maintenance() if history_due else {
+                "status": "not_due", "integrity_deleted_count": 0, "operation_deleted_count": 0, "failed_phases": [],
+            }
             heartbeat.assert_owned()
             return {
                 "status": "completed",
@@ -204,6 +206,7 @@ def run_automatic_retention_cycle(*, force_recovery: bool = False) -> dict:
 def _worker() -> None:
     recovery_interval = automatic_retention_interval_seconds()
     next_recovery_at = time.monotonic()
+    next_history_at = next_recovery_at
     logger.info(
         "Automatic retention worker started poll=%ss recovery=%ss",
         _signal_poll_seconds,
@@ -213,7 +216,12 @@ def _worker() -> None:
         try:
             now = time.monotonic()
             force_recovery = now >= next_recovery_at
-            run_automatic_retention_cycle(force_recovery=force_recovery)
+            result = run_automatic_retention_cycle(force_recovery=force_recovery, history_due=now >= next_history_at)
+            history = result.get("history_cleanup", {}).get("status")
+            if history == "completed":
+                next_history_at = time.monotonic() + 86400
+            elif history in {"failed", "partial"}:
+                next_history_at = time.monotonic() + 900
             if force_recovery:
                 next_recovery_at = time.monotonic() + recovery_interval
         except Exception:

@@ -367,6 +367,10 @@ def test_media_endpoints_reject_access_tokens_and_accept_only_scoped_media_token
 
     assert stream_recording(FakeRequest(), path=segment.relative_path, media_token=recording_token, db=db).status_code == 200
     assert chronology_file(camera_id=camera.id, rel_path=segment.relative_path, media_token=chronology_token, db=db).status_code == 200
+    with pytest.raises(HTTPException) as stale:
+        live_playlist(FakeRequest(), camera_id=camera.id, stream="sub", media_token=live_token, db=db)
+    assert stale.value.status_code == 503
+    monkeypatch.setattr("app.routers.live.manager.owns_hls", lambda source, stream: source.id == camera.id and stream == "sub")
     assert live_playlist(FakeRequest(), camera_id=camera.id, stream="sub", media_token=live_token, db=db).status_code == 200
 
 

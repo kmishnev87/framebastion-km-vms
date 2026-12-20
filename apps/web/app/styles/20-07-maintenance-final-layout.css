@@ -418,6 +418,46 @@
   color: #334155 !important;
 }
 
+.settingsBackupOperationLine {
+  position: relative;
+  display: block;
+  min-width: 0;
+}
+
+.settingsBackupOperationLine > .is-reserved {
+  visibility: hidden;
+}
+
+.settingsBackupOperationStatus {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #2458b8;
+  pointer-events: none;
+}
+
+.settingsBackupOperationStatus:not(:empty)::before {
+  content: "";
+  flex: none;
+  width: 12px;
+  height: 12px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: 2px solid #c5d8fa;
+  border-top-color: currentColor;
+  animation: backupOperationSpin .85s linear infinite;
+}
+
+@keyframes backupOperationSpin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .settingsBackupOperationStatus:not(:empty)::before { animation: none; }
+}
+
 .settingsMaintenanceBackupLatest {
   display: grid;
   gap: 5px;

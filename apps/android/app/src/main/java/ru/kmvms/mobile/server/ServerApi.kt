@@ -73,7 +73,15 @@ class ServerApi(private val api:NasApi) {
         val array=(api.json("api/hardware/capabilities") as JSONObject).optJSONArray("available_backends")
         return (listOf("auto","cpu")+if(array==null)emptyList()else(0 until array.length()).map{array.optString(it)}).filter{it in setOf("auto","cpu","qsv","vaapi","nvenc","amf")}.distinct()
     }
-    suspend fun save(value:ServerSettings,baseline:ServerSettings,acknowledged:Boolean)=ServerSettings.from(api.json("api/settings","PATCH",value.diff(baseline,acknowledged)) as JSONObject)
+    suspend fun save(value:ServerSettings,baseline:ServerSettings,acknowledged:Boolean)=ServerSettings.from(api.json("api/settings","PATCH",value.diff(baseline,acknowledged).apply {
+        val expected = JSONObject()
+        if (has("language")) expected.put("language",baseline.language)
+        if (has("timezone")) expected.put("timezone",baseline.timezone)
+        if (has("online_mode")) expected.put("online_mode",baseline.onlineMode)
+        if (has("hardware_preferred_backend")) expected.put("hardware_preferred_backend",baseline.backend)
+        if (has("auto_free_space_cleanup_enabled")) expected.put("auto_free_space_cleanup_enabled",baseline.autoCleanup)
+        if (expected.length()>0) put("expected_settings",expected)
+    }) as JSONObject)
     suspend fun backups(offset:Int=0)=BackupInventory.from(api.json("api/system/restore/status?limit=20&offset=${offset.coerceAtLeast(0)}") as JSONObject)
     suspend fun createBackup(submission:String)=api.json("api/system/backup/create","POST",JSONObject().put("confirm",true).put("submission_id",validSubmission(submission))) as JSONObject
     suspend fun backupOperation(submission:String)=api.json("api/system/backup/operations/${validSubmission(submission)}") as JSONObject

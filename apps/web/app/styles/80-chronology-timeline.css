@@ -757,6 +757,10 @@
   text-overflow: ellipsis;
 }
 .chronologyTimelineHeaderStatus.error { color: #b91c1c; }
+.chronologyTimelineHeaderStatus.markerNotice {
+  font-family: inherit; background: transparent; border: 0; cursor: pointer;
+  padding: 2px 4px; max-width: 100%; text-decoration: underline; text-underline-offset: 2px;
+}
 .chronologyTimelineHeaderStatusShort { display: none; }
 .chronologyShell.systemFullscreen .chronologyTimelineHeaderStatus { color: #a4b7ce; }
 .chronologyShell.systemFullscreen .chronologyTimelineHeaderStatus.error { color: #fca5a5; }

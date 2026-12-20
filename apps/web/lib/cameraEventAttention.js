@@ -20,9 +20,19 @@ export function cameraIsBeingWatched(cameraId, doc) {
   return false;
 }
 
+function isCritical(event) {
+  return [event?.kind, event?.rule_kind, ...(event?.object_kinds || [])]
+    .some(kind => kind === "fire" || kind === "tamper");
+}
+
+export function enqueueArrivals(queue, incoming) {
+  const items = [...queue, ...incoming];
+  const critical = items.filter(isCritical);
+  const latest = items.findLast(item => !isCritical(item));
+  return latest ? [...critical, latest] : critical;
+}
+
 export function silenceWatchedCameraEvent(event, doc) {
-  const kinds = [event?.kind, event?.rule_kind, ...(event?.object_kinds || [])];
-  // A critical new alarm remains independent of ordinary activity/viewing.
-  if (kinds.some(kind => kind === "fire" || kind === "tamper")) return false;
+  if (isCritical(event)) return false;
   return cameraIsBeingWatched(event?.camera_id, doc);
 }

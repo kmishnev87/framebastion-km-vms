@@ -11,7 +11,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import QueuePool
 
 from app.db.session import get_db
-from app.routers import chronology, recordings
+from app.routers import archive_exports, chronology, recordings
 from app.utils.video_stream import stream_video
 from test_records_playback_stage10 import db, add_camera, add_segment, add_user
 
@@ -26,7 +26,9 @@ def test_playback_exposes_exact_duration_and_fractional_offset(db):
     assert response["duration_sec"] == pytest.approx((segment.ended_at - segment.started_at).total_seconds())
 
 
-@pytest.mark.parametrize("router,path", [(recordings.router, "/recordings/stream"), (chronology.router, "/chronology/file")])
+@pytest.mark.parametrize("router,path", [(recordings.router, "/recordings/stream"), (chronology.router, "/chronology/file"),
+    (recordings.router, "/recordings/download"), (chronology.router, "/chronology/download"),
+    (archive_exports.router, "/archive/exports/{export_id}/file")])
 def test_real_media_routes_release_db_before_streaming(router, path):
     route = next(value for value in router.routes if value.path == path)
     dependency = next(value for value in route.dependant.dependencies if value.call is get_db)
@@ -91,6 +93,9 @@ def test_range_stream_does_not_need_the_db_after_admission(tmp_path):
             if message["type"] == "http.response.body":
                 assert closed
                 assert engine.pool.checkedout() == 0
+                await asyncio.sleep(.03)
+                with engine.connect() as concurrent:
+                    assert concurrent.scalar(text("select 1")) == 1
             messages.append(message)
 
         async def receive():

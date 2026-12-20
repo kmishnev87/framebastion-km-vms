@@ -13,11 +13,21 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 import kotlin.math.roundToLong
 
+// Map both ends of [start, end) onto representable instants, without
+// skipping an already exact millisecond or landing before a fractional start.
+internal fun Instant.timelineMillis(): Long =
+    toEpochMilli() + if (nano % 1_000_000 == 0) 0L else 1L
+
 data class TimelineRange(val start: Long, val end: Long) {
     fun contains(position: Long) = position >= start && position < end
 }
 
-data class TimelineRanges(val zone: ZoneId, val cameras: Map<Long, List<TimelineRange>>)
+data class TimelineRanges(val zone: ZoneId, val cameras: Map<Long, List<TimelineRange>>,
+    val complete: Set<Long> = emptySet(), val from: Long = 0, val coveredUntil: Long = 0) {
+    fun confirmedGap(id: Long, position: Long, age: Long): Boolean =
+        age in 0L until 60_000L && id in complete && position >= from && position < coveredUntil &&
+            cameras[id]?.none { it.contains(position) } == true
+}
 
 data class TimelineSource(
     val cameraId: Long,
@@ -54,22 +64,29 @@ class ChronologyApi(val api: NasApi) {
             "&from=${encode(from.toString())}&to=${encode(to.toString())}") as JSONObject
         val zone = runCatching { ZoneId.of(body.getJSONObject("timezone").getString("id")) }.getOrDefault(ZoneOffset.UTC)
         val items = body.getJSONObject("items")
-        return TimelineRanges(zone, cameraIds.distinct().associateWith { id ->
+        val complete = mutableSetOf<Long>()
+        val observed = rangeInstant(body, "observed_at", zone)?.toEpochMilli()
+        val coverage = cameraIds.distinct().associateWith { id ->
             val ranges = items.optJSONObject(id.toString())?.optJSONArray("ranges")
-            if (ranges == null) emptyList() else (0 until ranges.length()).mapNotNull { index ->
+            val valid = if (ranges == null) emptyList() else (0 until ranges.length()).mapNotNull { index ->
                 val range = ranges.getJSONObject(index)
-                val start = rangeInstant(range, "start", zone)?.toEpochMilli()
-                val end = rangeInstant(range, "end", zone)?.toEpochMilli()
+                val start = rangeInstant(range, "start", zone)?.timelineMillis()
+                val end = rangeInstant(range, "end", zone)?.timelineMillis()
                 if (start != null && end != null && end > start) TimelineRange(start, end) else null
             }.sortedBy { it.start }
-        })
+            if (ranges != null && valid.size == ranges.length() &&
+                items.optJSONObject(id.toString())?.optBoolean("coverage_complete") == true) complete.add(id)
+            valid
+        }
+        return TimelineRanges(zone, coverage, complete, from.toEpochMilli(),
+            minOf(to.toEpochMilli(), observed?.minus(600_000L) ?: Long.MIN_VALUE))
     }
 
     suspend fun nextRecording(cameraIds: List<Long>, position: Long): Long? {
         require(cameraIds.isNotEmpty() && cameraIds.size <= 64 && cameraIds.all { it > 0 })
         val after = encode(Instant.ofEpochMilli(position).toString())
         val body = api.json("api/chronology/next-recording?camera_ids=${cameraIds.distinct().joinToString(",")}&after=$after") as JSONObject
-        return body.optJSONObject("next")?.getString("timestamp_utc")?.let { Instant.parse(it).toEpochMilli() }
+        return body.optJSONObject("next")?.getString("timestamp_utc")?.let { Instant.parse(it).timelineMillis() }
     }
 
     suspend fun resolve(cameraId: Long, position: Long, playbackRef: String? = null): TimelineLookup {
@@ -90,10 +107,12 @@ class ChronologyApi(val api: NasApi) {
         // The NAS supports legacy local-naive archive timestamps. Its offset is
         // already resolved against the requested instant; never assume file_start
         // without a timezone is UTC and shift an old archive by several hours.
-        val start = position - (offset * 1000).roundToLong()
+        val offsetUs = (offset * 1_000_000).roundToLong()
+        val start = position - offsetUs / 1000
+        val end = position + ((duration * 1_000_000).roundToLong() - offsetUs + 999) / 1000
         return TimelineLookup.Video(TimelineSource(cameraId, body.getLong("segment_id"), root,
             body.optString("playback_ref").takeUnless { it.isBlank() || it == "null" },
-            start, start + (duration * 1000).roundToLong(),
+            start, end,
             body.optString("mime_type").takeUnless { it.isBlank() || it == "null" }))
     }
 
