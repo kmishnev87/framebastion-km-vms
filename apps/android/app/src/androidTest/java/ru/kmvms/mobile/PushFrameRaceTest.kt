@@ -22,6 +22,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import ru.kmvms.mobile.data.ProfileVault
 import ru.kmvms.mobile.data.ServerProfile
+import ru.kmvms.mobile.diagnostics.AppDiagnostics
 import ru.kmvms.mobile.events.CameraEventKind
 import ru.kmvms.mobile.events.EventFrameCache
 import ru.kmvms.mobile.push.EventPreviewWorker
@@ -239,6 +240,78 @@ class PushFrameRaceTest {
             } finally {
                 MobileNotifications.clear(context,profile.id)
                 EventFrameCache.clear(context,profile.id)
+                vault.remove(profile.id)
+            }
+        }
+    }
+
+    @Test fun slowBodyAfterHttp200GetsOneFullRecoveryAndNoNewAlert() = runBlocking {
+        allowNotifications()
+        MockWebServer().use { server ->
+            val profile = profile(server)
+            val event = event(true)
+            val bytes = jpeg()
+            vault.save(profile, "fixture-password", "fixture-access")
+            val binding = PushStore(context).begin(profile.id, "fixture-public")
+            repeat(3) { server.enqueue(photoResponse(bytes).setBodyDelay(3800, TimeUnit.MILLISECONDS)) }
+            try {
+                assertTrue(MobileNotifications.show(context, profile, event))
+                EventPreviewWorker.enqueue(context, profile.id, binding.instance, event)
+                await("visible before any JPEG", 1200) { card(profile, event) != null }
+                val key = card(profile, event)!!.key
+                assertFalse(hasPicture(card(profile, event)?.notification))
+                await("the slow JPEG must update the original card", 21_000) {
+                    hasPicture(card(profile, event)?.notification)
+                }
+                val updated = card(profile, event)!!
+                assertEquals(key, updated.key)
+                assertTrue(updated.notification.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
+                assertEquals(3, server.requestCount)
+                val journal = AppDiagnostics.snapshot(context).getJSONArray("journal")
+                val entries = (0 until journal.length()).map { journal.getJSONObject(it) }
+                    .filter { it.optString("event") == event.eventId }
+                val attempts = entries.filter { it.getString("code") == "PUSH_PHOTO_ATTEMPT" }.map { it.getJSONObject("photo") }
+                assertEquals(listOf(3200, 3200, 9000), attempts.map { it.getInt("budget_ms") })
+                assertTrue(attempts.all { it.getInt("http") == 200 })
+                assertTrue(attempts.take(2).all { it.getString("stage") == "BODY" && it.getString("result") == "TIMEOUT" })
+                assertEquals("OK", attempts.last().getString("result"))
+                assertEquals(bytes.size, attempts.last().getInt("bytes"))
+                assertTrue(attempts.last().getInt("body_ms") >= 3500)
+                assertTrue(entries.any { it.getString("code") == "PUSH_PREVIEW_ATTACHED" })
+                assertFalse(entries.toString().contains("fixture-access"))
+            } finally {
+                MobileNotifications.clear(context, profile.id)
+                EventFrameCache.clear(context, profile.id)
+                vault.remove(profile.id)
+            }
+        }
+    }
+
+    @Test fun noRetryOnDeniedOrInvalidImages() = runBlocking {
+        allowNotifications()
+        MockWebServer().use { server ->
+            val profile = profile(server)
+            vault.save(profile, "fixture-password", "fixture-access")
+            val binding = PushStore(context).begin(profile.id, "fixture-public")
+            server.enqueue(MockResponse().setResponseCode(403))
+            server.enqueue(photoResponse(byteArrayOf(1, 2, 3)))
+            server.enqueue(photoResponse(ByteArray(128 * 1024 + 1)))
+            try {
+                repeat(3) { index ->
+                    val event = event(true)
+                    assertTrue(MobileNotifications.show(context, profile, event))
+                    EventPreviewWorker.enqueue(context, profile.id, binding.instance, event)
+                    await("worker must stop on permanent failure") {
+                        WorkManager.getInstance(context)
+                            .getWorkInfosForUniqueWork("push-frame:${profile.id}:${event.eventId}").get(1, TimeUnit.SECONDS)
+                            .any { it.state.isFinished }
+                    }
+                    assertEquals(index + 1, server.requestCount)
+                    assertFalse(hasPicture(card(profile, event)?.notification))
+                }
+            } finally {
+                MobileNotifications.clear(context, profile.id)
+                EventFrameCache.clear(context, profile.id)
                 vault.remove(profile.id)
             }
         }

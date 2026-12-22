@@ -277,12 +277,15 @@ def _pick(db, device, now, defer):
     return chosen, changed or len(batch) == delivery.BATCH
 
 
-def deliver_one(factory, device_id, owner, *, sender=send_push, defer=None):
+def deliver_one(factory, device_id, owner, *, sender=send_push, defer=None,
+                preview_only=False, schedule_preview=None, queued_clock=None):
     """One fenced attempt, with no database transaction held during HTTPS I/O.
 
     A lost response may be resent. The phone deduplicates by NAS + event UUID;
     never claim exactly-once delivery over an unreliable network.
     """
+    started_clock = time.monotonic()
+    lease_key = ("mobile.preview." if preview_only else "mobile.push.") + str(device_id)
     handle = None
     try:
         with factory() as db:
@@ -294,9 +297,9 @@ def deliver_one(factory, device_id, owner, *, sender=send_push, defer=None):
                 if defer:
                     defer(row.retry_at)
                 return False
-            handle = acquire_worker_lease(db, worker_key="mobile.push." + str(device_id), owner_instance_id=owner, lease_seconds=45)
+            handle = acquire_worker_lease(db, worker_key=lease_key, owner_instance_id=owner, lease_seconds=45)
             if handle is None:
-                lease = db.get(StorageWorkerLease, "mobile.push." + str(device_id))
+                lease = db.get(StorageWorkerLease, lease_key)
                 if defer and lease:
                     defer(lease.lease_expires_at)
                 return False
@@ -320,7 +323,7 @@ def deliver_one(factory, device_id, owner, *, sender=send_push, defer=None):
                 db.commit()
                 return True
             revision = row.revision
-            selected, progressed = _pick(db, row, now, defer)
+            selected, progressed = (None, False) if preview_only else _pick(db, row, now, defer)
             if selected:
                 ids, cursor, payload, remember_preview, kind = selected
                 identifier = ids[0]
@@ -330,6 +333,12 @@ def deliver_one(factory, device_id, owner, *, sender=send_push, defer=None):
                 ready_id = previews.next_ready(db, preview, now, defer) if preview is not None else None
                 if ready_id is None:
                     db.commit()
+                    return progressed
+                if schedule_preview is not None:
+                    # Hand off only a wake-up. Re-read authorization, delivery state
+                    # and the pending image under the photo lease before sending.
+                    db.commit()
+                    schedule_preview()
                     return progressed
                 kind = "snapshot_ready"
                 payload = json.dumps({"v": 1, "type": "snapshot_ready", "event_id": ready_id}, separators=(",", ":"))
@@ -353,12 +362,14 @@ def deliver_one(factory, device_id, owner, *, sender=send_push, defer=None):
             failure = PushDeliveryError("push_delivery_unavailable")
         ended = events.now_utc()
         _delivery_log.info(
-            "push_dispatch event=%s state=%s queued=%s sent=%s accepted=%s elapsed_ms=%d type=%s queue_ms=%s reason=%s count=%d",
+            "push_dispatch event=%s state=%s queued=%s sent=%s accepted=%s elapsed_ms=%d type=%s queue_ms=%s reason=%s count=%d worker_wait_ms=%d prepare_ms=%d",
             ready_id or identifier, "failed" if failure else "accepted",
             "-" if ready_id else push_timestamp(cursor), push_timestamp(send_started),
             "-" if failure else push_timestamp(ended), round((time.monotonic() - send_clock) * 1000), kind,
             "-" if ready_id else max(0, round((send_started - cursor).total_seconds() * 1000)),
-            failure.diagnostic if failure else "-", 1 if ready_id else len(ids))
+            failure.diagnostic if failure else "-", 1 if ready_id else len(ids),
+            round((started_clock - queued_clock) * 1000) if queued_clock is not None else 0,
+            round((send_clock - started_clock) * 1000))
         with factory() as db:
             check_worker_lease(db, handle, for_update=True)
             row = store.get(db, device_id, lock=True)

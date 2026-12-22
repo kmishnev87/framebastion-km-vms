@@ -11,24 +11,28 @@ enum class DiagnosticCode {
     PUSH_NO_PROFILE, PUSH_NO_SESSION, PUSH_PARSE_FAILED, PUSH_PARSED,
     PUSH_PERMISSION_BLOCKED, PUSH_CHANNEL_BLOCKED, PUSH_DUPLICATE, PUSH_LIVE_SUPPRESSED,
     PUSH_POSTED, PUSH_POST_FAILED, PUSH_PREVIEW_READY, PUSH_PREVIEW_MISSING, PUSH_STATE, PUSH_UPLOAD_FAILED, API_FAILED,
-    LIVE_FAILED, ARCHIVE_FAILED, UPDATE_FAILED, REPORT_ACCEPTED, REPORT_FAILED, PUSH_PREVIEW_ATTACHED
+    LIVE_FAILED, ARCHIVE_FAILED, UPDATE_FAILED, REPORT_ACCEPTED, REPORT_FAILED, PUSH_PREVIEW_ATTACHED,
+    PUSH_PHOTO_ATTEMPT
 }
 enum class DiagnosticArea { APP, PUSH, AUTH, CAMERAS, LIVE, ARCHIVE, EVENTS, SETTINGS, UPDATE, SUPPORT, OTHER }
 
 data class DiagnosticEntry(val time: Long, val code: DiagnosticCode, val area: DiagnosticArea = DiagnosticArea.APP,
-    val profile: String? = null, val event: String? = null, val camera: Long? = null, val number: Int? = null) {
+    val profile: String? = null, val event: String? = null, val camera: Long? = null, val number: Int? = null,
+    val photo: PhotoAttempt? = null) {
     fun json() = JSONObject().put("time", time).put("code", code.name).put("area", area.name).apply {
         profile?.takeIf { it.matches(Regex("[0-9a-f]{16}")) }?.let { put("profile", it) }
         event?.takeIf { runCatching { UUID.fromString(it).toString() == it }.getOrDefault(false) }?.let { put("event", it) }
         camera?.takeIf { it > 0 }?.let { put("camera", it) }
         number?.let { put("number", it) }
+        if (code == DiagnosticCode.PUSH_PHOTO_ATTEMPT) photo?.let { put("photo", it.json()) }
     }
     companion object {
         fun profileKey(id: String): String = MessageDigest.getInstance("SHA-256").digest(id.toByteArray())
             .take(8).joinToString("") { "%02x".format(it) }
         fun parse(v: JSONObject) = DiagnosticEntry(v.getLong("time"), DiagnosticCode.valueOf(v.getString("code")),
             DiagnosticArea.valueOf(v.getString("area")), v.optString("profile").ifBlank { null }, v.optString("event").ifBlank { null },
-            if (v.has("camera")) v.getLong("camera") else null, if (v.has("number")) v.getInt("number") else null)
+            if (v.has("camera")) v.getLong("camera") else null, if (v.has("number")) v.getInt("number") else null,
+            v.optJSONObject("photo")?.let { runCatching { PhotoAttempt.parse(it) }.getOrNull() })
     }
 }
 

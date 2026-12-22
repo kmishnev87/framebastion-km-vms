@@ -352,6 +352,14 @@ class Feed:
                 target = first
             start = next((index for index in range(len(groups) - 1, -1, -1)
                           if groups[index].samples[0].at <= target < groups[index].video_end), None)
+            if start is None:
+                # The event can fall in a real packet gap just before a keyframe.
+                # Keep the original target (no second allowance after the gap)
+                # and never bridge a reset of the camera's time mapping.
+                start = next((i for i in range(1, len(groups))
+                              if groups[i - 1].video_end <= target < groups[i].samples[0].at
+                              and groups[i].samples[0].at <= target + MATCH_SECONDS
+                              and groups[i - 1].samples[0].clock_revision == groups[i].samples[0].clock_revision), None)
             if start is None or target - groups[start].samples[0].at > 8:
                 return None
             # Include decode-order lookahead so a B-frame near the target is

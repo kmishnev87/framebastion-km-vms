@@ -38,9 +38,9 @@ object AppDiagnostics {
         }
     }
     fun record(code: DiagnosticCode, area: DiagnosticArea = DiagnosticArea.APP, profile: String? = null,
-        event: String? = null, camera: Long? = null, number: Int? = null) {
+        event: String? = null, camera: Long? = null, number: Int? = null, photo: PhotoAttempt? = null) {
         val target = journal ?: return
-        val entry = DiagnosticEntry(System.currentTimeMillis(), code, area, profile?.let(DiagnosticEntry::profileKey), event, camera, number)
+        val entry = DiagnosticEntry(System.currentTimeMillis(), code, area, profile?.let(DiagnosticEntry::profileKey), event, camera, number, photo)
         // Diagnostics must not break playback/push if its bounded queue is full.
         runCatching { executor.execute { runCatching { target.append(entry) } } }
     }

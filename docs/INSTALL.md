@@ -23,11 +23,11 @@ A GPU and `/dev/dri` are **not required**. The shared installer/update/restart l
 
 ## 1. Install a published release
 
-The following commands select **[1.1.0](https://github.com/kmishnev87/framebastion-km-vms/releases/tag/v1.1.0)** explicitly. Run them in a writable directory in the NAS/server terminal or over SSH:
+The following commands select **[1.1.1](https://github.com/kmishnev87/framebastion-km-vms/releases/tag/v1.1.1)** explicitly. Run them in a writable directory in the NAS/server terminal or over SSH:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/kmishnev87/framebastion-km-vms/v1.1.0/scripts/install.sh -o km-vms-install.sh
-sh km-vms-install.sh --branch v1.1.0
+curl -fsSL https://raw.githubusercontent.com/kmishnev87/framebastion-km-vms/v1.1.1/scripts/install.sh -o km-vms-install.sh
+sh km-vms-install.sh --branch v1.1.1
 ```
 
 The first command downloads the installer. You can inspect it before running the second command.
@@ -37,13 +37,13 @@ The interactive default is `$HOME/km-vms` for application files/data and port `8
 To choose your NAS's persistent application directory, replace `/path/to/km-vms` below with your own unused directory:
 
 ```sh
-sh km-vms-install.sh --branch v1.1.0 --app-dir /path/to/km-vms
+sh km-vms-install.sh --branch v1.1.1 --app-dir /path/to/km-vms
 ```
 
 For unattended installation, both an explicit directory and confirmation flag are required:
 
 ```sh
-sh km-vms-install.sh --branch v1.1.0 --app-dir /path/to/km-vms --yes
+sh km-vms-install.sh --branch v1.1.1 --app-dir /path/to/km-vms --yes
 ```
 
 Optional flags:
@@ -68,7 +68,7 @@ The public repository does not require a GitHub token. Git clone is not part of 
 
 ## 2. Let the installer prepare the services
 
-The installer downloads the selected release, prepares Docker services, generates initial configuration and secrets, and starts setup mode. For a release that declares ready images, it verifies `km-vms-images.json` against the annotated tag, selects the entry for the Docker host, and downloads the matching images from GitHub Container Registry. One release can list both `linux/amd64` and `linux/arm64`; there is no separate installer for Intel and AMD. Check the manifest if a host platform is not listed. The NAS does not build the application images or contact PyPI for a ready-image release. The `v1.1.0` example uses this ready-image path. `--source-dir` is the separate developer/testing path.
+The installer downloads the selected release, prepares Docker services, generates initial configuration and secrets, and starts setup mode. For a release that declares ready images, it verifies `km-vms-images.json` against the annotated tag, selects the entry for the Docker host, and downloads the matching images from GitHub Container Registry. One release can list both `linux/amd64` and `linux/arm64`; there is no separate installer for Intel and AMD. Check the manifest if a host platform is not listed. The NAS does not build the application images or contact PyPI for a ready-image release. The `v1.1.1` example uses this ready-image path. `--source-dir` is the separate developer/testing path.
 
 It refuses dangerous application paths and unsuitable pre-existing directories. It does not install Docker, erase unrelated directories, or create a default administrator account.
 
@@ -190,7 +190,7 @@ Calls temporarily use the low-latency video path and preserve the saved sound/PT
 
 KM VMS verifies a new call password before saving it. Rejected sign-ins allow another attempt; network failures do not erase credentials. Calls temporarily enable listening, respect manual speaker mute and restore the previous listening preference on hang-up.
 
-1. Download **km-vms-android-0.9.5.apk** from the [signed Android 0.9.5 asset](https://github.com/kmishnev87/framebastion-km-vms/releases/download/android-v0.9.5/km-vms-android-0.9.5.apk), or open **Settings → Download APK** in the NAS web interface. The web interface lists the APK bundled with that NAS release; the standalone Android release may be newer.
+1. Download **km-vms-android-0.9.6.apk** from the [signed Android 0.9.6 asset](https://github.com/kmishnev87/framebastion-km-vms/releases/download/android-v0.9.6/km-vms-android-0.9.6.apk), or open **Settings → Download APK** in the NAS web interface. The web interface lists the APK bundled with that NAS release; the standalone Android release may be newer.
 2. Install it on Android **8.0 or later**, allowing installation from the selected source when Android asks.
 3. Add the NAS address (a local **IP:port** is sufficient) and sign in with its existing account. Saved server profiles and sessions are separate; no new NAS administrator or camera account is created.
 4. Both HTTP and HTTPS work. HTTP requires confirmation of its unencrypted connection; HTTPS retains normal certificate and hostname verification. Installing the APK does not obtain a certificate, change the NAS site or configure remote access.
@@ -216,7 +216,7 @@ The private journal is capped at 5 MiB and seven days; a report includes the lat
 
 Updates to a release that ships ready images download and verify them before switching over. If that preparation fails, the existing release keeps running. No port, account, archive path, or storage setting needs to be changed to use ready images.
 
-Prefer **Settings → Maintenance** in the web app or **NAS update** in Android's server settings (Android 0.8.28 or later). FrameBastion 1.1.0 uses the same database schema as 1.0.29 and needs no manual backup or migration. The updater runs its own backup where required and verifies activation. Managed database checks and rollback remain in place. Android continues checking an active operation while the update screen is open, including through a short restart or connection failure. A reported failure is not a completed update; inspect the provided status/diagnostics before retrying.
+Prefer **Settings → Maintenance** in the web app or **NAS update** in Android's server settings (Android 0.8.28 or later). FrameBastion 1.1.1 uses the same database schema as 1.1.0 and 1.0.29 and needs no manual backup or migration. The updater runs its own backup where required and verifies activation. Managed database checks and rollback remain in place. Android continues checking an active operation while the update screen is open, including through a short restart or connection failure. A reported failure is not a completed update; inspect the provided status/diagnostics before retrying.
 
 **For the 1.0.3 upgrade from schema 13 to 14, use Settings → Maintenance in the browser or Android app.** The terminal launcher can stop this migration when its operation status is missing and restore the previous release. Do not bypass that safeguard or edit the database.
 

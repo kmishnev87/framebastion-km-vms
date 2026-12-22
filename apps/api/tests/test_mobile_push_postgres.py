@@ -47,6 +47,42 @@ def test_slow_phone_does_not_hold_other_phones_or_duplicate_tasks(monkeypatch):
             slow.set()
 
 
+@pytest.mark.parametrize("kind", ["badge", "photo"])
+def test_silent_traffic_cannot_block_a_new_alarm_on_the_same_phone(monkeypatch, kind):
+    entered, release, alarm = threading.Event(), threading.Event(), threading.Event()
+    calls = []
+
+    def background(*args, **kwargs):
+        entered.set()
+        release.wait(5)
+        return True
+
+    def deliver(*args, **kwargs):
+        if kwargs["preview_only"]:
+            return background()
+        calls.append(args[1])
+        alarm.set()
+        return True
+
+    monkeypatch.setattr(worker, "deliver_one", deliver)
+    monkeypatch.setattr(worker, "deliver_badge", background)
+    monkeypatch.setattr(worker, "_stop", threading.Event())
+    photos = {1: True} if kind == "photo" else {}
+    pending = {} if photos else {1: (False, True)}
+    busy = {}
+    with worker.ThreadPoolExecutor(max_workers=worker.MAX_SENDERS) as pool:
+        try:
+            worker._dispatch(pool, "test", pending, busy, photos)
+            assert entered.wait(2)
+            pending[1] = (True, True)
+            worker._dispatch(pool, "test", pending, busy, photos)
+            assert alarm.wait(2) and not busy[(1, "silent")].done()
+            worker._dispatch(pool, "test", pending, busy, photos)
+            assert calls == [1] and len(busy) == 2
+        finally:
+            release.set()
+
+
 def test_cross_connection_notification_durable_backlog_and_no_idle_polling(monkeypatch):
     address = make_url(TEST_URL)
     name = "mobile_push_" + uuid.uuid4().hex
@@ -117,6 +153,76 @@ def test_cross_connection_notification_durable_backlog_and_no_idle_polling(monke
         worker.stop_mobile_push_worker()
         engine.dispose()
         with admin.connect() as connection: connection.execute(text(f'DROP DATABASE "{name}"'))
+        admin.dispose()
+
+
+def test_real_listener_new_alarm_while_previous_photo_is_in_flight(monkeypatch):
+    address = make_url(TEST_URL)
+    name = "mobile_lanes_" + uuid.uuid4().hex
+    admin = create_engine(address, isolation_level="AUTOCOMMIT")
+    with admin.connect() as connection:
+        connection.execute(text(f'CREATE DATABASE "{name}"'))
+    engine = create_engine(address.set(database=name))
+    factory = sessionmaker(bind=engine, expire_on_commit=False)
+    first, second = str(uuid.uuid4()), str(uuid.uuid4())
+    initial, photo, release, alarm = (threading.Event() for _ in range(4))
+    sent = []
+
+    def notify(identifier):
+        with factory() as db:
+            db.add(AuditEvent(id=identifier, created_at=events.now_utc(), category=events.CATEGORY,
+                event_type="camera.person", severity="info", message_ru="", message_en="",
+                target_type="camera", target_id="1", target_name="Gate", event_metadata={}))
+            push.signal_change(db)
+            db.commit()
+
+    def delivered(_sub, raw):
+        value = json.loads(raw)
+        sent.append((value["event_id"], value["type"]))
+        if value["type"] == "snapshot_ready":
+            photo.set()
+            release.wait(6)
+        elif value["event_id"] == first:
+            initial.set()
+        else:
+            alarm.set()
+
+    try:
+        Base.metadata.create_all(engine)
+        with factory() as db:
+            db.add(User(id=1, username="lanes", password_hash="test-only", role="viewer", is_active=True))
+            db.commit()
+        monkeypatch.setattr(settings, "database_url", address.set(database=name).render_as_string(hide_password=False))
+        monkeypatch.setattr(worker, "SessionLocal", factory)
+        monkeypatch.setattr(worker, "deliver_one", lambda *a, **kw: push.deliver_one(*a, sender=delivered, **kw))
+        raw = ec.generate_private_key(ec.SECP256R1()).public_key().public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
+        encode = lambda data: base64.urlsafe_b64encode(data).decode().rstrip("=")
+        with monkeypatch.context() as dns:
+            dns.setattr(transport.socket, "getaddrinfo", lambda *_a, **_kw: [(2, 1, 6, "", ("8.8.8.8", 443))])
+            with factory() as db:
+                push.register_device(db, 1, str(uuid.uuid4()), 1, "Isolated phone", True,
+                    {"endpoint": "https://push.example.test/a", "keys": {"p256dh": encode(raw),
+                     "auth": encode(b"a" * 16)}}, preview_updates=True)
+        worker.start_mobile_push_worker()
+        assert worker._ready.wait(5)
+        notify(first)
+        assert initial.wait(4)
+        with factory() as db:
+            db.get(AuditEvent, first).event_metadata = {"camera_snapshot": True}
+            push.signal_change(db)
+            db.commit()
+        assert photo.wait(4)
+        notify(second)
+        assert alarm.wait(3), "regular alarm blocked by silent update"
+        release.set()
+        time.sleep(.4)
+        assert sent == [(first, "camera_event"), (first, "snapshot_ready"), (second, "camera_event")]
+    finally:
+        release.set()
+        worker.stop_mobile_push_worker()
+        engine.dispose()
+        with admin.connect() as connection:
+            connection.execute(text(f'DROP DATABASE "{name}"'))
         admin.dispose()
 
 

@@ -249,6 +249,40 @@ def test_existing_preroll_exports_the_trigger_frame_using_the_shipping_pyav():
         assert len(rgb) == 3 and rgb[1] > 170 and rgb[0] < 50 and rgb[2] < 50
 
 
+def test_same_forward_limit_in_preroll_and_archive_across_missing_packets(tmp_path):
+    av = pytest.importorskip("av")
+    assert still_source.MATCH_SECONDS == frames.MATCH_SECONDS == .600
+    assert frames.FIRST_PUSH_SECONDS == 2
+    epoch = 1_800_000_000.
+    feed = Feed(PacketBudget(), 7, None, "tcp", "main", 30)
+    path = tmp_path / "packet-gap.mkv"
+    # 900 ms red, then a gap until the first green keyframe at 2000 ms.
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=red:s=128x72:r=10:d=2",
+        "-f", "lavfi", "-i", "color=lime:s=128x72:r=10:d=2",
+        "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0,select=not(between(t\\,1\\,1.99))[out]",
+        "-map", "[out]", "-fps_mode", "vfr", "-threads", "1", "-g", "10", "-bf", "0",
+        "-c:v", "libx264", str(path)], timeout=10, check=True)
+    with av.open(str(path)) as demuxer:
+        stream = demuxer.streams.video[0]
+        feed.streams = {stream.index: stream}
+        for index, packet in enumerate(demuxer.demux(stream), 1):
+            if packet.pts is not None and packet.size:
+                point = epoch + float(packet.pts * packet.time_base)
+                feed.pool.append(feed, Sample(index, packet, point, .1, True, packet.is_keyframe, point))
+        for delay in (.578328, .600, .601, .9):
+            offset = 2 - delay
+            deadline = frames.utc_now() + timedelta(seconds=3)
+            window = feed.still_window(epoch + offset)
+            archive = frames._from_timed_file(path, offset, deadline)
+            if delay > .600:
+                assert window is None and not archive
+                continue
+            assert window and window.upper == pytest.approx(.600 - delay, abs=1e-6)
+            for frame in (frames._from_recorder(window, deadline), archive):
+                red, green, blue = _pixel(frame)
+                assert green > 170 and red < 50 and blue < 50
+
+
 def test_last_packet_duration_does_not_invent_a_future_frame():
     # The Panorama failure: 960 ms PTS + 40 ms nominal duration, target 998.4 ms.
     av = pytest.importorskip("av")

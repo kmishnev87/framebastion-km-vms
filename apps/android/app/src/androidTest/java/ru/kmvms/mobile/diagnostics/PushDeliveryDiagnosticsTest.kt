@@ -5,6 +5,8 @@ import android.app.NotificationManager
 import android.content.Context
 import android.content.ContextWrapper
 import android.os.Build
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeout
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
@@ -43,16 +45,24 @@ class PushDeliveryDiagnosticsTest {
             fun packet(time: String): ByteArray = JSONObject().put("v", 1).put("type", "camera_event")
                 .put("event_id", UUID.randomUUID().toString().also { ids.add(it) }).put("camera_id", 1).put("camera_name", "Gate")
                 .put("kind", "intrusion").put("occurred_at", time).toString().toByteArray()
-            for (time in listOf("2026-11-16T04:25:38+00:00", "2026-11-16T04:25:38.123456Z")) {
+            // Stale alarms are intentionally collapsed into a silent summary.
+            // Exercise both wire encodings with an actual fresh alarm.
+            val second = Instant.ofEpochSecond(Instant.now().epochSecond - 1).toString().removeSuffix("Z")
+            for (time in listOf("${second}+00:00", "${second}.123456Z")) {
                 service.onMessage(PushMessage(packet(time), true), binding.instance)
             }
             service.onMessage(PushMessage(packet("malformed"), true), binding.instance)
             service.onMessage(PushMessage(packet("2026-11-16T04:25:38Z"), false), binding.instance)
             service.onMessage(PushMessage(packet("2026-11-16T04:25:38Z"), true), "unknown-test-instance")
             val entries = AppDiagnostics.snapshot(context).getJSONArray("journal")
-            val codes = (0 until entries.length()).map { entries.getJSONObject(it).getString("code") }
+            val records = (0 until entries.length()).map { entries.getJSONObject(it) }
+            val codes = records.map { it.getString("code") }
             assertTrue(codes.containsAll(listOf("PUSH_PARSED", "PUSH_POSTED", "PUSH_PARSE_FAILED", "PUSH_NOT_DECRYPTED", "PUSH_NO_BINDING")))
-            for (id in ids.take(2)) assertTrue(manager.activeNotifications.any { it.tag == "${profile.id}:$id" })
+            assertEquals(ids.take(2), records.filter { it.optString("event") in ids && it.getString("code") == "PUSH_POSTED" }
+                .map { it.getString("event") })
+            withTimeout(2000) {
+                while (ids.take(2).any { id -> manager.activeNotifications.none { it.tag == "${profile.id}:$id" } }) delay(25)
+            }
             for (id in ids.drop(2)) assertFalse(manager.activeNotifications.any { it.tag == "${profile.id}:$id" })
             assertFalse(entries.toString().contains("test-only-password"))
             assertFalse(entries.toString().contains("malformed"))

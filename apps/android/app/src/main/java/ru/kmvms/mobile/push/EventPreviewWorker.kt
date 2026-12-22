@@ -25,13 +25,19 @@ import ru.kmvms.mobile.data.ServerProfile
 import ru.kmvms.mobile.diagnostics.AppDiagnostics
 import ru.kmvms.mobile.diagnostics.DiagnosticArea
 import ru.kmvms.mobile.diagnostics.DiagnosticCode
+import ru.kmvms.mobile.diagnostics.PhotoResult
+import ru.kmvms.mobile.diagnostics.PhotoTrace
 import ru.kmvms.mobile.events.EventFrameCache
 import ru.kmvms.mobile.events.validEventId
 import java.util.concurrent.TimeUnit
 
 private const val FRAME_JOB_VERSION = 2
 private const val FRAME_JOB_MAX_AGE_MS = 22_000L
-private const val FRAME_JOB_BUDGET_MS = 7200L
+private const val FRAME_JOB_BUDGET_MS = 20_000L
+private const val PHOTO_QUICK_MS = 3200
+private const val PHOTO_RECOVERY_MS = 9000
+private val recoverySlots = Semaphore(2)
+private class SkipPhoto : Exception()
 private val lateSlots = Semaphore(3)
 private val lateProbeOffsets = longArrayOf(0, 500, 1400, 2800, 4600, 6100)
 
@@ -60,29 +66,71 @@ class EventPreviewWorker(context: Context, parameters: WorkerParameters) : Corou
         if (inputData.getBoolean("immediate", false) && !available()) delay(160)
         if (!available()) return Result.success()
         val start = SystemClock.elapsedRealtime()
-        val bitmap = withTimeoutOrNull(minOf(FRAME_JOB_BUDGET_MS, maxAge - age)) retry@{
-            if (!available()) return@retry null
+        val deadline = minOf(start + FRAME_JOB_BUDGET_MS, born + maxAge)
+        val camera = inputData.getLong("camera", 0L).takeIf { it > 0 }
+        val bitmap = withTimeoutOrNull(deadline - start) retry@{
             val api = runCatching { previewApi(context, profile) }.getOrNull() ?: return@retry null
-            val first = SystemClock.elapsedRealtime()
-            for (offset in lateProbeOffsets) {
-                delay((first + offset - SystemClock.elapsedRealtime()).coerceAtLeast(0))
-                if (!available()) return@retry null
-                try {
-                    return@retry lateSlots.withPermit {
-                        if (!available()) return@withPermit null
-                        EventFrameCache.load(context, profileId, eventId) { api.eventSnapshot(eventId, quick = true) }
-                            ?.also { AppDiagnostics.record(DiagnosticCode.PUSH_PREVIEW_READY, DiagnosticArea.PUSH,
-                                profileId, eventId, inputData.getLong("camera", 0L).takeIf { it > 0 },
-                                (SystemClock.elapsedRealtime() - start).toInt()) }
+            var transientFailures = 0
+            var prolonged = false
+            for (index in 0..lateProbeOffsets.size) {
+                if (!prolonged) {
+                    if (index >= lateProbeOffsets.size) break
+                    delay((start + lateProbeOffsets[index] - SystemClock.elapsedRealtime()).coerceAtLeast(0))
+                }
+                val budget = if (prolonged) PHOTO_RECOVERY_MS else PHOTO_QUICK_MS
+                suspend fun fetch(): Bitmap? = lateSlots.withPermit {
+                    if (!available() || deadline - SystemClock.elapsedRealtime() < budget) return@withPermit null
+                    val trace = PhotoTrace(index + 1, budget)
+                    val began = SystemClock.elapsedRealtime()
+                    var outcome = PhotoResult.INVALID
+                    try {
+                        val image = EventFrameCache.load(context, profileId, eventId, trace) {
+                            // A history view may have held this cache lock. Do not start a
+                            // truncated HTTP call or use a binding revoked in the meantime.
+                            if (!available() || deadline - SystemClock.elapsedRealtime() < budget) {
+                                outcome = if (available()) PhotoResult.EXPIRED else PhotoResult.INACTIVE
+                                throw SkipPhoto()
+                            }
+                            api.eventSnapshot(eventId, quick = true, trace = trace)
+                        }
+                        if (image != null) outcome = PhotoResult.OK
+                        image
+                    } catch (_: SkipPhoto) {
+                        null
+                    } catch (error: NasException) {
+                        outcome = when (error.problem) {
+                            ApiProblem.AUTHENTICATION, ApiProblem.FORBIDDEN -> PhotoResult.AUTH
+                            ApiProblem.CONNECTION -> trace.io ?: PhotoResult.IO
+                            else -> PhotoResult.HTTP
+                        }
+                        throw error
+                    } catch (cancelled: CancellationException) {
+                        outcome = PhotoResult.CANCELLED
+                        throw cancelled
+                    } finally {
+                        AppDiagnostics.record(DiagnosticCode.PUSH_PHOTO_ATTEMPT, DiagnosticArea.PUSH,
+                            profileId, eventId, camera, (SystemClock.elapsedRealtime() - began).toInt(), trace.finish(outcome))
                     }
+                }
+                try {
+                    // Reserve at least one of the three slots for fresh notifications.
+                    return@retry if (prolonged) recoverySlots.withPermit { fetch() } else fetch()
                 } catch (error: NasException) {
-                    if (error.httpStatus != 404 && error.problem != ApiProblem.CONNECTION) return@retry null
+                    if (prolonged) break
+                    if (error.httpStatus == 404) continue // JPEG not ready on older servers
+                    if (error.problem != ApiProblem.CONNECTION &&
+                        error.httpStatus !in setOf(408, 500, 502, 503, 504)) break
+                    transientFailures++
+                    prolonged = transientFailures >= 2 || index == lateProbeOffsets.lastIndex ||
+                        deadline - SystemClock.elapsedRealtime() < PHOTO_QUICK_MS + PHOTO_RECOVERY_MS + 300
+                    if (prolonged) delay(200)
                 } catch (cancelled: CancellationException) { throw cancelled }
-                catch (_: Exception) { return@retry null }
+                catch (_: Exception) { break }
             }
             null
         }
-        val camera = inputData.getLong("camera", 0L).takeIf { it > 0 }
+        if (bitmap != null) AppDiagnostics.record(DiagnosticCode.PUSH_PREVIEW_READY, DiagnosticArea.PUSH,
+            profileId, eventId, camera, (SystemClock.elapsedRealtime() - start).toInt())
         val attached = bitmap != null && available() && MobileNotifications.attachPhoto(context, profileId, eventId, bitmap)
         if (attached || available()) AppDiagnostics.record(
             if (attached) DiagnosticCode.PUSH_PREVIEW_ATTACHED else DiagnosticCode.PUSH_PREVIEW_MISSING,

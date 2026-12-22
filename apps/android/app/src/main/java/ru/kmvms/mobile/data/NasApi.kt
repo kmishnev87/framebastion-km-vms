@@ -111,30 +111,38 @@ class NasApi(val address: ServerAddress, internal val profileId: String? = null)
         require(cameraId > 0)
         return getImage("api/previews/camera-previews/$cameraId.jpg", 4L * 1024 * 1024, true, mayRenew)
     }
-    internal suspend fun eventSnapshot(id: String, quick: Boolean = false): ByteArray {
+    internal suspend fun eventSnapshot(id: String, quick: Boolean = false, trace: PhotoTrace? = null): ByteArray {
         require(id.matches(Regex("[a-fA-F0-9-]{36}")))
-        return getImage("api/camera-events/$id/snapshot", 128L * 1024, false, quick = quick)
+        return getImage("api/camera-events/$id/snapshot", 128L * 1024, false, quick = quick, trace = trace)
     }
     private suspend fun getImage(path: String, maxBytes: Long, allowPng: Boolean, mayRenew: Boolean = true,
-                                 quick: Boolean = false): ByteArray = withContext(Dispatchers.IO) {
+                                 quick: Boolean = false, trace: PhotoTrace? = null): ByteArray = withContext(Dispatchers.IO) {
         val ownAccess = access ?: throw NasException(ApiProblem.AUTHENTICATION)
         val request = Request.Builder().url(address.endpoint(path).toASCIIString())
             .header("Accept", "image/jpeg").header("Authorization", "Bearer $ownAccess").build()
         try {
-            execute(request, quickFrame = quick).use { response ->
+            execute(request, quickFrame = quick, trace = trace).use { response ->
                 if (response.code == 401 && mayRenew && renewal != null) {
+                    trace?.enter(PhotoStage.RENEW)
                     response.close(); renewSession(ownAccess)
-                    return@withContext getImage(path, maxBytes, allowPng, false, quick)
+                    return@withContext getImage(path, maxBytes, allowPng, false, quick, trace)
                 }
                 if (!response.isSuccessful) throw NasException(when (response.code) {
                     401 -> ApiProblem.AUTHENTICATION; 403 -> ApiProblem.FORBIDDEN; else -> ApiProblem.SERVER
                 }, response.code)
                 require(response.body?.contentType()?.let { it.type == "image" && (it.subtype == "jpeg" || allowPng && it.subtype == "png") } == true)
                 val source = response.body?.source() ?: throw NasException(ApiProblem.SERVER)
-                require(!source.request(maxBytes + 1))
+                try {
+                    require(!source.request(maxBytes + 1))
+                } finally {
+                    trace?.bytes = source.buffer.size.coerceAtMost(maxBytes + 1).toInt()
+                }
                 source.readByteArray()
             }
-        } catch (error: IOException) { throw NasException(ApiProblem.CONNECTION) }
+        } catch (error: IOException) {
+            trace?.failed(error)
+            throw NasException(ApiProblem.CONNECTION)
+        }
     }
     internal suspend fun updateCheck(id: String, poll: Boolean): JSONObject =
         request(if (poll) "api/system/update/status" else "api/system/update/check",
@@ -238,8 +246,10 @@ class NasApi(val address: ServerAddress, internal val profileId: String? = null)
             sessionUsername == profile.username
 
     private suspend fun execute(request: Request, longOperation: Boolean = false, longPolling: Boolean = false,
-                                quickFrame: Boolean = false): Response = suspendCancellableCoroutine { continuation ->
-        val client = if (quickFrame) quickFrameClient
+                                quickFrame: Boolean = false, trace: PhotoTrace? = null): Response = suspendCancellableCoroutine { continuation ->
+        val client = if (trace != null) quickFrameClient.newBuilder().eventListener(trace)
+            .callTimeout(trace.budgetMs.toLong(), TimeUnit.MILLISECONDS).build()
+            else if (quickFrame) quickFrameClient
             else if (longOperation) mediaClient.newBuilder().callTimeout(20, TimeUnit.MINUTES).readTimeout(20, TimeUnit.MINUTES).build()
             else if (longPolling) longPollClient else mediaClient
         val call = client.newCall(request)

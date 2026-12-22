@@ -30,6 +30,7 @@ from app.services.recorder_event_still import event_window
 
 WORK_WINDOW_SECONDS = FAST_CAPTURE_SECONDS
 READ_TIMEOUT_SECONDS = 1.6
+MATCH_SECONDS = .600  # Same inclusive forward window as Recorder's still_source.
 LIVE_SCENE_SECONDS = 2.5
 HLS_MAX_GAP_SECONDS = .75
 WORKERS = 2
@@ -127,9 +128,13 @@ def _from_timed_file(path, offset, expires, *, short_segment=False):
     # for archive files so we don't decode minutes of preceding footage.
     # A seek across missing packets can return a frame seconds later.
     # Reject that scene just like a gap in the in-memory Recorder window.
-    limit = offset + .5 if short_segment else .5
+    lower = offset if short_segment else 0.
+    limit = lower + MATCH_SECONDS
+    # Bound input decoding even when there is no frame in the selection.
+    # Allow lookahead for reordered packets without accepting a later scene.
+    source = ["-t", f"{limit + 1.:.6f}", *source]
     return _jpeg(source + seek if short_segment else seek + source, expires, read_paths=(path,),
-                 frame_filter=f"select='lte(t,{limit:.6f})',")
+                 frame_filter=f"select='between(t,{lower:.6f},{limit:.6f})',")
 
 
 def _from_recorder(window, expires):

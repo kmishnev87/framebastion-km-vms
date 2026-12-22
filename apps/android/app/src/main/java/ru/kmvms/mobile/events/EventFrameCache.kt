@@ -12,6 +12,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import ru.kmvms.mobile.diagnostics.DiagnosticEntry
+import ru.kmvms.mobile.diagnostics.PhotoStage
+import ru.kmvms.mobile.diagnostics.PhotoTrace
 import java.io.File
 
 /** Same private JPEG for a saved profile's notification, visible rows and detail sheet. */
@@ -34,7 +36,7 @@ internal object EventFrameCache {
         return memory.get(key)?.takeIf { it.expires > System.currentTimeMillis() }?.bitmap
     }
 
-    suspend fun load(context: Context, profile: String?, id: String, fetch: suspend () -> ByteArray): Bitmap? =
+    suspend fun load(context: Context, profile: String?, id: String, trace: PhotoTrace? = null, fetch: suspend () -> ByteArray): Bitmap? =
         withContext(Dispatchers.IO) {
             val owner = profile ?: return@withContext decode(fetch())
             val key = name(owner, id)
@@ -55,6 +57,7 @@ internal object EventFrameCache {
                     return@withLock cached.bitmap
                 }
                 val bytes = fetch()
+                trace?.enter(PhotoStage.DECODE)
                 val bitmap = decode(bytes) ?: return@withLock null
                 currentCoroutineContext().ensureActive()
                 synchronized(this@EventFrameCache) {

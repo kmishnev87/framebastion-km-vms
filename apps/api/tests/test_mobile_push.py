@@ -178,6 +178,29 @@ def test_late_jpegs_are_delivered_to_the_same_opted_in_phone_without_new_events(
         assert store.get(db, phone).cursor_id == second
 
 
+def test_photo_handoff_allows_an_alarm_and_keeps_its_pending_photo(fixture):
+    _, factory, _, _ = fixture
+    phone = register(fixture, preview=True)
+    sent, wakes = [], []
+    def deliver(**kwargs):
+        return push.deliver_one(factory, phone, "lanes",
+            sender=lambda _sub, payload: sent.append(json.loads(payload)), **kwargs)
+    first = event(factory)
+    assert deliver()
+    mark_snapshot(factory, first)
+    assert not deliver(schedule_preview=lambda: wakes.append(True))
+    assert wakes == [True] and len(sent) == 1
+    def while_sending(_sub, payload):
+        assert json.loads(payload)["event_id"] == first
+        second = event(factory)
+        assert deliver() and sent[-1]["event_id"] == second
+        mark_snapshot(factory, second)
+    assert push.deliver_one(factory, phone, "lanes", sender=while_sending, preview_only=True)
+    assert deliver(preview_only=True) and sent[-1]["type"] == "snapshot_ready"
+    assert sent[-1]["event_id"] == sent[-2]["event_id"] != first
+    assert not deliver(preview_only=True) and not deliver()
+
+
 def test_legacy_phone_keeps_its_original_payload_and_has_no_silent_follow_up(fixture):
     _, factory, _, _ = fixture
     phone = register(fixture)

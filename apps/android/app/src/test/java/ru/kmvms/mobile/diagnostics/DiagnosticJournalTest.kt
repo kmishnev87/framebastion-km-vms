@@ -9,6 +9,22 @@ import java.io.File
 
 class DiagnosticJournalTest {
     @get:Rule val temporary = TemporaryFolder()
+    @Test fun timedOutPhotoIsTypedAndSurvivesJournalRestart() {
+        val directory = temporary.newFolder()
+        val trace = PhotoAttempt(2, 3200, PhotoStage.BODY, PhotoResult.TIMEOUT, 200, 123, 80, 120, 3000, 0)
+        val entry = DiagnosticEntry(System.currentTimeMillis(), DiagnosticCode.PUSH_PHOTO_ATTEMPT,
+            DiagnosticArea.PUSH, number = 3200, photo = trace)
+        DiagnosticJournal(directory).append(entry)
+        val stored = DiagnosticJournal(directory).snapshot().single()
+        stored.getJSONObject("photo").put("cookie", "secret")
+        val parsed = DiagnosticEntry.parse(stored)
+        assertEquals(entry, parsed)
+        assertFalse(parsed.json().toString().contains("secret"))
+        stored.getJSONObject("photo").put("result", "secret")
+        assertNull(DiagnosticEntry.parse(stored).photo)
+        assertFalse(entry.copy(code = DiagnosticCode.PUSH_POSTED).json().has("photo"))
+    }
+
     @Test fun boundsDiskAndSnapshotAndSurvivesRecreation() {
         var now = 1794800000000L
         val directory = temporary.newFolder()
